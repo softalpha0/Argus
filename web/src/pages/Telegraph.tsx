@@ -133,6 +133,10 @@ export default function Telegraph() {
   const [summary, setSummary] = useState<LedgerSummary | null>(null);
   const [checks, setChecks] = useState<{ node: string; data: LedgerEntry[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [agent, setAgent] = useState<{ erc8004: { agentId: number | null; identityRegistry: string; agentURI: string; explorer: string | null }; services: { name: string; endpoint: string }[] } | null>(null);
+  useEffect(() => {
+    api<typeof agent>('/api/agent').then(setAgent).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const load = () =>
@@ -161,6 +165,25 @@ export default function Telegraph() {
           again and compares the miner and value with what Argus recorded. Orders run on {s.venue}; everything here is testnet money.
         </p>
       </header>
+
+      {agent && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ink-700 p-4 text-sm">
+          <div className="grid gap-1">
+            <span className="eyebrow">Agent identity · ERC-8004 · Base Sepolia</span>
+            <span className="text-neutral-300">
+              {agent.erc8004.agentId !== null ? (
+                <>Argus is agent <span className="font-mono text-maker">#{agent.erc8004.agentId}</span> on the Identity Registry, owned by the same wallet that pays these miners.</>
+              ) : (
+                <>Registration pending: Argus's agent card is published and ready to register.</>
+              )}
+            </span>
+          </div>
+          <span className="flex flex-wrap gap-3 text-xs">
+            <a href={agent.erc8004.agentURI} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-neutral-100">Agent card</a>
+            {agent.erc8004.explorer && <a href={agent.erc8004.explorer} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-neutral-100">On Basescan ↗</a>}
+          </span>
+        </section>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile label="Paid requests" value={String(s.paidRequests)} hint={`${s.failedRequests} failed or refused, not charged`} />

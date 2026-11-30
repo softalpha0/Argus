@@ -55,6 +55,10 @@ export interface Config {
   liveNotConfiguredReason: string | null;
   /** Telegraph price check: a paid, ranked price bought before each execution. */
   telegraph: TelegraphSettings;
+  /** Public base URL of this deployment (agent card links). */
+  publicUrl: string;
+  /** Argus's ERC-8004 agent id on Base Sepolia, once registered. */
+  erc8004AgentId: number | null;
   /** Argus as a Telegraph miner for CRYPTO_PRICE_USD (always prices from Strike mainnet). */
   telegraphMiner: { enabled: boolean; apiKey: string | null; restUrl: string };
 }
@@ -183,6 +187,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         ? `Live mode is not configured: set ${missing.join(' and ')} in .env`
         : null,
     telegraph: telegraphSettings(env, dataDir, strikeEnv, (env.SYMBOL ?? 'BTC-USD').trim()),
+    publicUrl: (env.PUBLIC_URL?.trim() || 'https://tradeargusio.xyz').replace(/\/$/, ''),
+    erc8004AgentId: /^\d+$/.test(env.ERC8004_AGENT_ID?.trim() ?? '') ? Number(env.ERC8004_AGENT_ID!.trim()) : null,
     telegraphMiner: {
       enabled: !['0', 'false', 'no', 'off'].includes((env.TELEGRAPH_MINER ?? '').trim().toLowerCase()),
       apiKey: env.TELEGRAPH_MINER_API_KEY?.trim() || null,

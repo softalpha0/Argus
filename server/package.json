@@ -12,7 +12,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "telegraph:ask": "tsx --env-file-if-exists=../.env scripts/telegraph-ask.ts",
     "telegraph:check": "tsx --env-file-if-exists=../.env scripts/telegraph-check.ts",
-    "telegraph:verify": "tsx --env-file-if-exists=../.env scripts/verify-receipts.ts"
+    "telegraph:verify": "tsx --env-file-if-exists=../.env scripts/verify-receipts.ts",
+    "erc8004:register": "tsx --env-file-if-exists=../.env scripts/erc8004-register.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.3",

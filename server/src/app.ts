@@ -29,6 +29,8 @@ import type { Idempotency } from './api/idempotency.js';
 import { registerTelegraph } from './api/telegraph.js';
 import type { TelegraphLedger } from './telegraph/Ledger.js';
 import { MinerStats, StrikePriceMiner, registerMiner } from './telegraph/miner.js';
+import { registerAgentCard } from './telegraph/erc8004.js';
+import { privateKeyToAccount } from 'viem/accounts';
 
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -149,6 +151,21 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     }
     registerMiner(app, miner, { apiKey: config.telegraphMiner.apiKey, yaml, stats: opts.minerStats ?? null, logger: app.log as never });
   }
+
+  // ERC-8004 agent card: only the public address of the paying wallet is derived, never the key itself.
+  let payerAddress: string | null = null;
+  try {
+    payerAddress = config.telegraph.privateKey ? privateKeyToAccount(config.telegraph.privateKey).address : null;
+  } catch {
+    payerAddress = null;
+  }
+  registerAgentCard(app, {
+    baseUrl: config.publicUrl,
+    agentId: config.erc8004AgentId,
+    payerAddress,
+    minerId: config.telegraphMiner.enabled ? config.telegraph.selfMinerId : null,
+    symbols: config.symbols,
+  });
 
   if (opts.telegraphLedger) {
     registerTelegraph(app, opts.telegraphLedger, { nodeUrl: config.telegraph.nodeUrl, network: config.env, mode: config.telegraph.mode, minerStats: opts.minerStats });

@@ -115,6 +115,14 @@ To re-check every payment yourself, run `npm run telegraph:verify -w server` aga
 
 ---
 
+## Agent identity (ERC-8004)
+
+Other Ethereum agents can discover Argus on-chain:
+- **Agent card:** an ERC-8004 registration file at [`/.well-known/agent-registration.json`](https://tradeargusio.xyz/.well-known/agent-registration.json). It lists the web app, the MCP endpoint, the v1 REST API, the Telegraph miner (`CRYPTO_PRICE_USD`), the public Telegraph receipts (`/api/telegraph/checks`), and its `agentWallet`.
+- **Registration:** the card is registered on the ERC-8004 Identity Registry on Base Sepolia (`0x8004A818BFB912233c491871b3d84c89A494BD9e`) with `npm run erc8004:register -w server` (a dry run; add `-- --send` to send).
+- **One address for everything:** registration is done from the same wallet that pays Telegraph miners by x402, so the agent's identity, its payments and its receipts all point to one address.
+- **Proof page:** the agent id goes in `ERC8004_AGENT_ID` and is shown on the proof page. `GET /api/agent` returns the card with the registry details.
+
 ## Markets
 
 Argus trades **BTC-USD, ETH-USD and SOL-USD** perpetuals on Strike, each on its own live L3 book (`SYMBOLS`, the primary `SYMBOL` first). Pick the market with `"symbol": "ETH-USD"` in `POST /v1/executions`, the `symbol` argument of the MCP tools, or the market picker on the Trade page. Each order gets that market's rules, paper fills, Telegraph price check, liquidity plan and deadline re-check. The on-chain pool read is a BTC gauge (WBTC/USDC), so ETH and SOL orders plan from Strike's own book. `GET /api/market?symbol=ETH` returns one market's book.
