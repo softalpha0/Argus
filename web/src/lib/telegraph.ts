@@ -90,6 +90,7 @@ export interface LedgerSummary {
 
 export interface Verification {
   ok: boolean;
+  unreachable?: boolean;
   found: boolean;
   verified: boolean | null;
   intent: boolean | null;

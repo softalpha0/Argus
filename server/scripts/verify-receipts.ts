@@ -31,13 +31,15 @@ console.log(`Verifying ${rows.length} paid answers against ${config.telegraph.no
 const pad = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s.padEnd(n));
 console.log([pad('when (UTC)', 20), pad('check', 10), pad('miner', 22), pad('value', 16), pad('signal', 14), 'result'].join(' '));
 let failed = 0;
+let unreachable = 0;
 // A few at a time, to be gentle with the node.
 for (let k = 0; k < rows.length; k += 4) {
   const batch = rows.slice(k, k + 4);
   const results = await Promise.all(batch.map(({ e, a }) => verifySignal(config.telegraph.nodeUrl, { signalHash: a.signalHash!, intent: e.intent, minerId: a.minerId, value: a.value })));
   results.forEach((r, j) => {
     const { e, a } = batch[j]!;
-    if (!r.ok) failed++;
+    if (r.unreachable) unreachable++;
+    else if (!r.ok) failed++;
     console.log(
       [
         pad(new Date(e.at).toISOString().slice(0, 19).replace('T', ' '), 20),
@@ -45,12 +47,19 @@ for (let k = 0; k < rows.length; k += 4) {
         pad(`${a.minerId ?? '?'} ${a.minerName ?? ''}`, 22),
         pad(a.value ?? '-', 16),
         pad(a.signalHash!, 14),
-        r.ok ? `PASS (node value ${r.nodeValue ?? 'n/a'}, verified ${r.verified ?? 'n/a'})` : `FAIL: ${r.error}`,
+        r.ok
+          ? `PASS (node value ${r.nodeValue ?? 'n/a'}, verified ${r.verified ?? 'n/a'})`
+          : r.unreachable
+            ? `NOT CHECKED: ${r.error}`
+            : `FAIL: ${r.error}`,
       ].join(' '),
     );
   });
 }
 const s = ledger.summary();
-console.log(`\n${rows.length - failed} of ${rows.length} answers verified. ${s.paidRequests} paid requests, $${s.spentUsd.toFixed(2)} test USDC in total.`);
+const passed = rows.length - failed - unreachable;
+if (unreachable) console.log(`\n${unreachable} answer(s) could not be checked because the node didn't answer in time; run this again to check them.`);
+console.log(`\n${passed} of ${rows.length} answers verified, ${failed} failed. ${s.paidRequests} paid requests, $${s.spentUsd.toFixed(2)} test USDC in total.`);
 await db.close();
-process.exit(failed ? 1 : 0);
+// 1: a real mismatch. 2: only some answers could not be checked.
+process.exit(failed ? 1 : unreachable ? 2 : 0);

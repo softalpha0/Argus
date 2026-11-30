@@ -94,7 +94,7 @@ The data is public JSON:
 | `GET /api/telegraph/summary` | Totals, refusals and per-miner statistics |
 | `GET /api/telegraph/verify/{signalHash}` | The re-check of one answer Argus paid for |
 
-To re-check every payment yourself, run `npm run telegraph:verify -w server` against the same store. It prints a pass/fail table and exits 1 if any answer fails.
+To re-check every payment yourself, run `npm run telegraph:verify -w server` against the same store. It prints a pass/fail table and exits 1 if any answer differs from the node. An answer the node is too slow to return (after three tries) is shown as NOT CHECKED, not as a failure, and makes the script exit 2.
 
 | | |
 |---|---|

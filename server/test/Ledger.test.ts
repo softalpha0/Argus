@@ -7,7 +7,7 @@ import Fastify from 'fastify';
 import { TelegraphPriceCheck, type TelegraphAnswer, type TelegraphSettings } from '../src/telegraph/Telegraph.js';
 import { LIQUIDITY_INTENT } from '../src/telegraph/liquidity.js';
 import { TelegraphLedger, publicEntry } from '../src/telegraph/Ledger.js';
-import { signalValue, verifySignal } from '../src/telegraph/verify.js';
+import { nodeValue, signalValue, verifySignal } from '../src/telegraph/verify.js';
 import { registerTelegraph } from '../src/api/telegraph.js';
 import { ExecutionManager } from '../src/engine/ExecutionManager.js';
 import { FileDocStore } from '../src/db/DocStore.js';
@@ -172,6 +172,24 @@ describe('verifySignal', () => {
     expect(await verifySignal('n', { ...rec, minerId: '32002' }, { fetch: async () => json(signal()) })).toMatchObject({ ok: false, error: 'miner differs' });
     expect(await verifySignal('n', rec, { fetch: async () => json(signal({ verification: { verified: false } })) })).toMatchObject({ ok: false, error: 'commitment check failed' });
     expect(await verifySignal('n', rec, { fetch: async () => json({ error: 'not found' }, 404) })).toMatchObject({ ok: false, found: false, error: 'node answered 404' });
+  });
+
+  it('retries a slow node, and reports an unreachable node as not checked rather than a mismatch', async () => {
+    let n = 0;
+    const flaky = vi.fn(async () => {
+      if (++n < 3) throw new Error('The operation was aborted due to timeout');
+      return json(signal());
+    });
+    expect(await verifySignal('n', rec, { fetch: flaky })).toMatchObject({ ok: true, unreachable: false });
+    expect(flaky).toHaveBeenCalledTimes(3);
+    const down = await verifySignal('n', rec, { fetch: async () => Promise.reject(new Error('timeout')), retries: 2 });
+    expect(down).toMatchObject({ ok: false, unreachable: true, error: expect.stringMatching(/could not reach the node/) });
+  });
+
+  it("falls back to the node's own copy of the result when the raw response names the value differently", () => {
+    const body = { payload: { response: { pool: { tvl: 'x' } } }, result: { execution: { result: { data: { liquidity_usd: 18664102.7 } } } } };
+    expect(nodeValue('LIQUIDITY_DEPTH_VERIFY_GENERAL', body)).toBe(18664102.7);
+    expect(nodeValue('CRYPTO_PRICE_USD', { payload: { response: { quote: { price: '59592.015' } } } })).toBe(59592.015);
   });
 
   it('reads the value from the raw miner response for each intent', () => {

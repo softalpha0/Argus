@@ -28,7 +28,7 @@ function VerifyButton({ hash }: { hash: string }) {
       setState({ busy: false, v: null, error: (e as Error).message });
     }
   };
-  if (state.v) {
+  if (state.v && !state.v.unreachable) {
     const v = state.v;
     return v.ok ? (
       <span className="text-emerald-400" title={`Found on the node, commitment ${v.verified ? 'verified' : 'not reported'}, miner and value match${v.nodeValue ? ` (${v.nodeValue})` : ''}`}>✓ matches</span>
@@ -38,7 +38,7 @@ function VerifyButton({ hash }: { hash: string }) {
   }
   return (
     <button onClick={() => void run()} disabled={state.busy} className="rounded border border-ink-600 px-2 py-0.5 text-xs text-neutral-300 hover:bg-ink-800 disabled:opacity-50" title={state.error ?? 'Fetch this signal from the Telegraph node and compare it with what Argus recorded'}>
-      {state.busy ? 'Checking…' : state.error ? 'Retry' : 'Verify'}
+      {state.busy ? 'Checking…' : state.error || state.v?.unreachable ? 'Node slow, retry' : 'Verify'}
     </button>
   );
 }
