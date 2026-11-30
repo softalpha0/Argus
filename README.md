@@ -71,6 +71,8 @@ Before Argus places any order, it buys independent opinions on the price. It ask
 - **Close enough** (within `TELEGRAPH_MAX_DEVIATION_BPS`): the order starts, and every paid answer goes on the execution and its receipt (each miner's price, cost, `signal_hash` and `receipt_hash`, the median, outliers and the gap in bps).
 - **Too far apart, no quorum, or Telegraph can't answer:** in `enforce` mode the order is refused with the reason. In `record` mode it starts anyway, with the result on the receipt.
 
+- **Re-check before an emergency market order:** when the deadline arrives with part of the order unfilled and the fallback is a market order, Argus first cancels its resting order, then buys one fresh price from the top-ranked miner (hard timeout `TELEGRAPH_PRECROSS_TIMEOUT_MS`, 4 s) and compares it with the price the market order would take. If they disagree, or Telegraph doesn't answer in time, enforce mode refuses the market order and cancels the rest ("Deadline reached; refused the market order: …"). The re-check is on the receipt as `telegraph.preCross`.
+
 The limit is 50 bps on Strike mainnet. Strike **testnet** prices drift several percent from the real market (30 Nov: testnet BTC ask $64,197 against $59,640 from Telegraph), so testnet defaults to 1500 bps. A public demo can instead paper trade on mainnet's real order book with `STRIKE_ENV=mainnet` and `ARGUS_PAPER_ONLY=true`, which refuses every live order.
 
 No person approves a payment. Argus's own wallet pays per request, capped per payment (`TELEGRAPH_MAX_PAYMENT_MICRO_USDC`) and per day (`TELEGRAPH_DAILY_LIMIT_MICRO_USDC`); budget is reserved before parallel asks are sent, so they can't overspend. Every check is also added as one line to `data/telegraph/checks.jsonl`.
@@ -81,7 +83,7 @@ No person approves a payment. Argus's own wallet pays per request, capped per pa
 | Intent | `CRYPTO_PRICE_USD` (`{"symbol":"BTC"}`), answer field `result.price_usd` |
 | Payment | x402, Circle test USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, Base Sepolia (`eip155:84532`) |
 | Node | `https://devnode.telegraphprotocol.com/engine/v1/ask/{minerId}` (one direct ask per miner) |
-| Cost | $0.03 per order (three asks at 10000 micro-USDC) |
+| Cost | $0.03 per order (three asks at 10000 micro-USDC), plus $0.01 if the deadline market order runs |
 | Network status | Testnet only. Telegraph testnet with Strike testnet, or paper orders on Strike mainnet's book; not paid production usage |
 
 **Try it**

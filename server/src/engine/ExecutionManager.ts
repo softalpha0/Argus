@@ -6,7 +6,7 @@ import type { Config } from '../config.js';
 import type { Exchange } from '../exchange/Exchange.js';
 import type { Store, StoredExecution } from '../store/Store.js';
 import type { ApiKeyRecord } from '../users/ApiKeys.js';
-import { Execution, type ExecutionParams, type RecordedFill } from './Execution.js';
+import { Execution, type ExecutionDeps, type ExecutionParams, type RecordedFill } from './Execution.js';
 import { PaperVenue } from './PaperVenue.js';
 import type { Venue } from './Venue.js';
 import type { PriceCheck, TelegraphCheck } from '../telegraph/Telegraph.js';
@@ -34,6 +34,8 @@ export interface ExecutionMeta {
   clientRef?: string;
   /** The paid Telegraph price check made before the execution started. */
   telegraph?: TelegraphCheck;
+  /** The single-miner Telegraph re-check made at the deadline, before any market order. */
+  telegraphPreCross?: TelegraphCheck;
 }
 
 export class ExecutionManager extends EventEmitter<ManagerEvents> {
@@ -41,6 +43,8 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
   private paperVenues = new Map<string, PaperVenue>();
   private meta = new Map<string, ExecutionMeta>();
   private priceCheck: PriceCheck | null = null;
+  /** A re-check that finished before the execution's meta was set (only possible in tests with tiny deadlines). */
+  private pendingPreCross = new Map<string, TelegraphCheck>();
 
   constructor(
     private readonly config: Config,
@@ -74,6 +78,29 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       throw new UserError(`Order stopped by the Telegraph price check: ${check.reason}`, check.status === 'blocked' ? 409 : 503);
     }
     return check;
+  }
+
+  /**
+   * The deadline re-check: one fresh price from the top-ranked Telegraph miner, compared with the price the market
+   * order would take. Enforce mode refuses the market order on a gap, a failed lookup or a timeout; record mode only
+   * records it.
+   */
+  private preCrossFor(id: string, symbol: string): Pick<ExecutionDeps, 'preCross' | 'preCrossTimeoutMs' | 'preCrossFailOpen'> {
+    const pc = this.priceCheck;
+    if (!pc) return {};
+    const enforce = pc.mode === 'enforce';
+    return {
+      preCrossTimeoutMs: pc.preCrossTimeoutMs ?? 4000,
+      preCrossFailOpen: !enforce,
+      preCross: async (ref) => {
+        const check = await pc.check(symbol, ref, { quorum: 1 });
+        const meta = this.meta.get(id);
+        if (meta) meta.telegraphPreCross = check;
+        else this.pendingPreCross.set(id, check);
+        if (check.status === 'pass') return { ok: true, reason: `Telegraph's price ${check.consensusPrice} is ${check.deviationBps} bps from Strike's ${ref.toString()}` };
+        return enforce ? { ok: false, reason: check.reason ?? 'Telegraph re-check failed' } : { ok: true, reason: `${check.reason}; record mode, going ahead` };
+      },
+    };
   }
 
   async create(params: ExecutionParams, owner: string | null, opts: CreateOptions = {}): Promise<Execution> {
@@ -121,6 +148,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       logger: this.logger.child({ exec: id }),
       minActionGapMs: 500,
       bookLive: () => market.isLive,
+      ...this.preCrossFor(id, market.symbol ?? this.config.symbol),
     });
     exec.on('change', (e) => this.emit('change', e));
     exec.on('fill', (e, f) => this.emit('fill', e, f));
@@ -137,6 +165,11 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     if (opts.apiKey) meta.apiKeyId = opts.apiKey.id;
     if (opts.clientRef) meta.clientRef = opts.clientRef;
     if (telegraph) meta.telegraph = telegraph;
+    const early = this.pendingPreCross.get(id);
+    if (early) {
+      meta.telegraphPreCross = early;
+      this.pendingPreCross.delete(id);
+    }
     this.meta.set(id, meta);
     this.logger.info({ exec: id, mode: params.mode, side: params.side, size: params.size.toString(), apiKey: opts.apiKey?.id }, 'execution started');
     return exec;
@@ -211,6 +244,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     if (!r) return {};
     const out: ExecutionMeta = { apiKeyId: r.apiKeyId, clientRef: typeof r.clientRef === 'string' ? r.clientRef : undefined };
     if (r.telegraph && typeof r.telegraph === 'object') out.telegraph = r.telegraph as TelegraphCheck;
+    if (r.telegraphPreCross && typeof r.telegraphPreCross === 'object') out.telegraphPreCross = r.telegraphPreCross as TelegraphCheck;
     return out;
   }
 

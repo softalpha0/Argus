@@ -37,6 +37,20 @@ export interface ExecutionDeps {
   minActionGapMs?: number;
   /** Decisions pause while this is false (L3 book resyncing). */
   bookLive?: () => boolean;
+  /**
+   * Called at the deadline, after the resting order is cancelled and before any market order, with the price the
+   * market order would take. Not ok: the market order is refused and the rest is cancelled.
+   */
+  preCross?: (ref: Decimal) => Promise<PreCrossResult>;
+  /** Hard limit on preCross, in ms. */
+  preCrossTimeoutMs?: number;
+  /** On a preCross timeout or error: true goes ahead with the market order (record mode), false refuses it (enforce). */
+  preCrossFailOpen?: boolean;
+}
+
+export interface PreCrossResult {
+  ok: boolean;
+  reason: string;
 }
 
 export interface ExecutionEvent {
@@ -263,6 +277,14 @@ export class Execution extends EventEmitter<ExecutionEvents> {
           await this.finish('done', `Deadline reached with ${this.remaining} BTC left, but ${small.charAt(0).toLowerCase()}${small.slice(1)}`);
           return;
         }
+        if (this.d.preCross) {
+          const check = await this.runPreCross(ref);
+          if (!check.ok) {
+            await this.finish('done', `Deadline reached; refused the market order: ${check.reason}. Cancelled the remaining ${this.remaining} BTC.`);
+            return;
+          }
+          this.log('info', `Re-checked the price before the market order: ${check.reason}`);
+        }
         this.log('action', d.reason);
         const fills = await venue.cross({
           side: this.params.side,
@@ -274,6 +296,25 @@ export class Execution extends EventEmitter<ExecutionEvents> {
         await this.finish('done', got.gt(0) ? `Market order filled ${got} BTC` : 'Market order found no liquidity within your limit');
         return;
       }
+    }
+  }
+
+  /** Runs preCross under its hard timeout; a timeout or error follows preCrossFailOpen. */
+  private async runPreCross(ref: Decimal): Promise<PreCrossResult> {
+    const ms = this.d.preCrossTimeoutMs ?? 4000;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        this.d.preCross!(ref),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+        }),
+      ]);
+    } catch (err) {
+      const why = `the price re-check failed (${(err as Error).message})`;
+      return this.d.preCrossFailOpen ? { ok: true, reason: `${why}; record mode, going ahead` } : { ok: false, reason: why };
+    } finally {
+      clearTimeout(timer);
     }
   }
 

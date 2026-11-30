@@ -40,6 +40,7 @@ export interface ExecutionMeta {
   apiKeyId?: string;
   clientRef?: string;
   telegraph?: TelegraphCheck;
+  telegraphPreCross?: TelegraphCheck;
 }
 
 /** The Telegraph price check as v1 reports it: what was bought, from whom, for how much, and how it compared. */
@@ -83,6 +84,14 @@ export function telegraphView(t: TelegraphCheck | undefined) {
     txHash: t.txHash,
     receipt: t.receipt,
   };
+}
+
+/** The pre-trade consensus check, with the deadline re-check (if one ran) as `preCross`. */
+function telegraphWithPreCross(meta: ExecutionMeta) {
+  const main = telegraphView(meta.telegraph);
+  const preCross = telegraphView(meta.telegraphPreCross);
+  if (!main && !preCross) return null;
+  return { ...(main ?? {}), preCross };
 }
 
 const FINISHED = new Set(['done', 'canceled', 'failed']);
@@ -129,7 +138,7 @@ export function executionView(j: ExecutionSnapshot, venue: VenueInfo, meta: Exec
     message: j.status ?? null,
     error: j.error ?? null,
     fillCount: j.fills?.length ?? 0,
-    telegraph: telegraphView(meta.telegraph),
+    telegraph: telegraphWithPreCross(meta),
     receipt: isFinished(j) ? `/v1/executions/${j.id}/receipt` : null,
   };
 }
@@ -208,7 +217,7 @@ export function buildReceipt(j: ExecutionSnapshot, venue: VenueInfo, meta: Execu
       : null,
     fills,
     venueOrders: orders,
-    telegraph: telegraphView(meta.telegraph),
+    telegraph: telegraphWithPreCross(meta),
     notes: r?.notes ?? [],
   };
 }

@@ -4,7 +4,7 @@ import pino from 'pino';
 import { OrderBook, type L3Update } from '../src/book/OrderBook.js';
 import { MarketModel } from '../src/model/MarketModel.js';
 import { PaperVenue } from '../src/engine/PaperVenue.js';
-import { Execution, type ExecutionParams } from '../src/engine/Execution.js';
+import { Execution, type ExecutionDeps, type ExecutionParams } from '../src/engine/Execution.js';
 import { parseSymbolRules } from '../src/strike/exchangeInfo.js';
 
 const rules = parseSymbolRules(
@@ -24,7 +24,7 @@ let seq = 0;
 let execs: Execution[] = [];
 afterEach(() => execs.forEach((e) => void e.cancel()));
 
-function setup(params: Partial<ExecutionParams> = {}) {
+function setup(params: Partial<ExecutionParams> = {}, deps: Partial<ExecutionDeps> = {}) {
   clock = 1_000_000;
   seq = 0;
   const book = new OrderBook();
@@ -40,6 +40,7 @@ function setup(params: Partial<ExecutionParams> = {}) {
     id: 't1', owner: null, venue, book, model, rules, argusFeeBps: 2, takerFee: new Decimal('0.0005'),
     logger: pino({ level: 'silent' }), now: () => clock, tickMs: 1e9, minActionGapMs: 0,
     params: { mode: 'paper', side: 'buy', size: new Decimal('0.002'), deadlineSec: 60, maxSlippageBps: 10, preset: 'balanced', fallback: 'market', ...params },
+    ...deps,
   });
   execs.push(exec);
   const send = (p: Partial<L3Update>) => {
@@ -136,5 +137,45 @@ describe('Execution (paper)', () => {
     await e2.cancel();
     expect(e2.state).toBe('canceled');
     expect(e2.working).toBeNull();
+  });
+});
+
+describe('Execution: price re-check before the deadline market order', () => {
+  const atDeadline = async (deps: Partial<ExecutionDeps>) => {
+    const t = setup({}, deps);
+    t.exec.start();
+    await flush();
+    expect(t.exec.working).not.toBeNull();
+    clock += 61_000;
+    await t.exec.step();
+    return t;
+  };
+
+  it('sends the market order when the re-check agrees, passing the price it would take', async () => {
+    const seen: string[] = [];
+    const { exec } = await atDeadline({ preCross: async (ref) => (seen.push(ref.toString()), { ok: true, reason: 'Telegraph agrees within 1 bps' }) });
+    expect(seen).toEqual(['100001']);
+    expect(exec.state).toBe('done');
+    expect(exec.fills.map((f) => f.isMaker)).toEqual([false]);
+    expect(exec.events.some((e) => e.text.includes('Re-checked the price before the market order: Telegraph agrees'))).toBe(true);
+  });
+
+  it('refuses the market order and cancels the rest when the re-check disagrees', async () => {
+    const { exec } = await atDeadline({ preCross: async () => ({ ok: false, reason: "Strike's book is 120.0 bps from Telegraph's price" }) });
+    expect(exec.state).toBe('done');
+    expect(exec.fills).toHaveLength(0);
+    expect(exec.working).toBeNull();
+    expect(exec.events.at(-1)!.text).toMatch(/Deadline reached; refused the market order: Strike's book is 120.0 bps .*Cancelled the remaining 0.002 BTC/);
+  });
+
+  it('on a re-check timeout, refuses in enforce mode and goes ahead in record mode', async () => {
+    const hang = () => new Promise<never>(() => {});
+    const enforce = await atDeadline({ preCross: hang, preCrossTimeoutMs: 20, preCrossFailOpen: false });
+    expect(enforce.exec.fills).toHaveLength(0);
+    expect(enforce.exec.events.at(-1)!.text).toMatch(/refused the market order: the price re-check failed \(no answer within 20 ms\)/);
+
+    const record = await atDeadline({ preCross: hang, preCrossTimeoutMs: 20, preCrossFailOpen: true });
+    expect(record.exec.fills).toHaveLength(1);
+    expect(record.exec.events.some((e) => e.text.includes('record mode, going ahead'))).toBe(true);
   });
 });

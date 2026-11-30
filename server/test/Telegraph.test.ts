@@ -25,6 +25,7 @@ const settings = (over: Partial<TelegraphSettings> = {}): TelegraphSettings => (
   quorum: 3,
   outlierBps: 25,
   selfMinerId: null,
+  preCrossTimeoutMs: 4000,
   maxPaymentMicroUsdc: 20000,
   dailyLimitMicroUsdc: 1_000_000,
   timeoutMs: 5000,
@@ -169,6 +170,17 @@ describe('TelegraphPriceCheck consensus', () => {
     expect(asks(fetch)).toHaveLength(3);
   });
 
+  it('asks only the top-ranked miner, directly, for the fast deadline re-check', async () => {
+    const fetch = fakeNode({ '11': 100030, '22': 100000, '33': 100000 });
+    const pc = new TelegraphPriceCheck(settings(), log, { fetch, now: () => NOW });
+    const c = await pc.check('BTC-USD', new Decimal('100001'), { quorum: 1 });
+    expect(asks(fetch)).toEqual(['/engine/v1/ask/11']);
+    expect(c).toMatchObject({ status: 'pass', consensus: 'single_source', consensusPrice: '100030', totalCostUsd: 0.01 });
+    const far = await pc.check('BTC-USD', new Decimal('99000'), { quorum: 1 });
+    expect(far.status).toBe('blocked');
+    expect(far.reason).toMatch(/top-ranked miner miner-11/);
+  });
+
   it('appends every check, with each paid answer, to the evidence log', async () => {
     const file = path.join(tmp(), 'telegraph', 'checks.jsonl');
     const pc = new TelegraphPriceCheck(settings({ logFile: file }), log, { fetch: node(100000), now: () => NOW });
@@ -205,7 +217,7 @@ describe('ExecutionManager with the Telegraph price check', () => {
     expect(buildReceipt(j, venue, meta).telegraph?.telegraphPrice).toBe('100020');
     const view = executionView(j, venue, meta).telegraph!;
     expect(view).toMatchObject({ consensus: 'quorum_met', consensusPrice: '100020', quorum: { asked: 3, agreeing: 3 }, totalCostUsd: 0.03 });
-    expect(view.answers.map((a) => a.receiptHash).sort()).toEqual(['0xreceipt11', '0xreceipt22', '0xreceipt33']);
+    expect(view.answers!.map((a) => a.receiptHash).sort()).toEqual(['0xreceipt11', '0xreceipt22', '0xreceipt33']);
     expect(JSON.stringify(view)).not.toMatch(/privateKey|TELEGRAPH_PRIVATE_KEY/);
   });
 

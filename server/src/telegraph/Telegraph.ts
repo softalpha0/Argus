@@ -29,6 +29,8 @@ export interface TelegraphSettings {
   outlierBps: number;
   /** Argus's own miner id, never asked so Argus does not confirm its own data. */
   selfMinerId: string | null;
+  /** Hard limit for the single-miner re-check before a deadline market order, in ms. */
+  preCrossTimeoutMs: number;
   /** Most one payment may cost, in micro-USDC (10000 = $0.01). */
   maxPaymentMicroUsdc: number;
   /** Most Argus may spend on Telegraph per UTC day, in micro-USDC. */
@@ -102,7 +104,10 @@ export interface TelegraphCheck {
 
 export interface PriceCheck {
   readonly mode: TelegraphMode;
-  check(symbol: string, venueMid: Decimal): Promise<TelegraphCheck>;
+  /** Hard limit for the deadline re-check, in ms. */
+  readonly preCrossTimeoutMs?: number;
+  /** `quorum` overrides how many miners are asked (1 = the single top-ranked miner, for a fast re-check). */
+  check(symbol: string, venueMid: Decimal, opts?: { quorum?: number }): Promise<TelegraphCheck>;
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -314,19 +319,25 @@ export class TelegraphPriceCheck implements PriceCheck {
     return this.client.spentToday;
   }
 
-  async check(symbol: string, venueMid: Decimal): Promise<TelegraphCheck> {
+  get preCrossTimeoutMs(): number {
+    return this.settings.preCrossTimeoutMs;
+  }
+
+  async check(symbol: string, venueMid: Decimal, opts: { quorum?: number } = {}): Promise<TelegraphCheck> {
     const started = this.now();
     const params = { symbol: baseAsset(symbol) };
+    const want = Math.max(1, opts.quorum ?? this.settings.quorum);
 
     let miners: { id: string; name: string }[] = [];
     try {
-      miners = await this.directory.top(PRICE_INTENT, Math.max(1, this.settings.quorum));
+      miners = await this.directory.top(PRICE_INTENT, want);
     } catch (err) {
       this.logger.warn({ err: (err as Error).message }, 'could not list Telegraph miners, falling back to one auto-routed ask');
     }
-    const single = miners.length < MIN_AGREEING;
+    // One miner was asked for (the fast deadline re-check), or fewer than two are listed: a single answer decides.
+    const single = want === 1 || miners.length < MIN_AGREEING;
     const answers = single
-      ? [await this.client.ask(PRICE_INTENT, params)]
+      ? [await this.client.ask(PRICE_INTENT, params, want === 1 ? (miners[0]?.id ?? null) : null).then((a) => ({ ...a, minerName: a.minerName ?? (want === 1 ? miners[0]?.name : undefined) ?? null }))]
       : await Promise.all(miners.map((m) => this.client.ask(PRICE_INTENT, params, m.id).then((a) => ({ ...a, minerName: a.minerName ?? m.name }))));
 
     const priced = answers.filter((a) => a.price !== null);
@@ -381,7 +392,7 @@ export class TelegraphPriceCheck implements PriceCheck {
     } else {
       const deviation = gapBps(consensusPrice, venueMid);
       const ok = deviation.lte(this.settings.maxDeviationBps);
-      const source = single ? 'one auto-routed miner' : `median of ${agreeing.length} miners`;
+      const source = single ? (want === 1 && miners[0] ? `top-ranked miner ${miners[0].name}` : 'one auto-routed miner') : `median of ${agreeing.length} miners`;
       check = {
         ...base,
         status: ok ? 'pass' : 'blocked',
