@@ -8,7 +8,7 @@ const input = { baseUrl: 'https://tradeargusio.xyz/', agentId: null as number | 
 describe('ERC-8004 agent card', () => {
   it('has the registration-v1 fields and lists the services other agents can use', () => {
     const c = agentCard(input);
-    expect(c).toMatchObject({ type: 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1', name: 'Argus', image: 'https://tradeargusio.xyz/argus-logo.svg', x402Support: true, active: true, supportedTrust: ['reputation'] });
+    expect(c).toMatchObject({ type: 'https://eips.ethereum.org/EIPS/eip-8004#registration-v1', name: 'Argus', image: 'https://tradeargusio.xyz/argus-logo.png', x402Support: true, active: true, supportedTrust: ['reputation'] });
     expect(c.services.map((s) => s.name)).toEqual(['web', 'MCP', 'REST', 'risk-check', 'telegraph-miner', 'telegraph-receipts', 'agentWallet']);
     expect(c.services.find((s) => s.name === 'agentWallet')!.endpoint).toBe('eip155:84532:0x834b827fdd9DDe99E96e80066bd666A726fB8C10');
     expect(c.registrations).toEqual([]);

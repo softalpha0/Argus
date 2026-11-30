@@ -32,7 +32,7 @@ export function agentCard(i: AgentCardInput) {
       `Execution layer for AI trading agents. Argus works ${i.symbols.join(', ')} orders as maker orders on Strike Finance's live order books. ` +
       'Before an order risks money it buys the price from independent Telegraph miners (x402), plans from liquidity, and re-checks before any market order; every payment has a public receipt. ' +
       'It also sells Strike order-book prices to the Telegraph network as a CRYPTO_PRICE_USD miner. Testnet payments (Base Sepolia test USDC).',
-    image: `${base}/argus-logo.svg`,
+    image: `${base}/argus-logo.png`,
     services: [
       { name: 'web', endpoint: base },
       { name: 'MCP', endpoint: `${base}/mcp`, version: '2025-06-18' },
