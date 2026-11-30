@@ -36,3 +36,10 @@ services:
         sync: false          # the test wallet that pays the miners
       - key: TELEGRAPH_MINER_API_KEY
         sync: false          # the key Telegraph sends to Argus's miner endpoint
+      # Virtuals ACP seller (optional): from the Argus agent on app.virtuals.io
+      - key: ACP_WALLET_ADDRESS
+        sync: false
+      - key: ACP_WALLET_ID
+        sync: false
+      - key: ACP_SIGNER_KEY
+        sync: false

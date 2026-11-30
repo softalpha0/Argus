@@ -12,6 +12,7 @@ import { Idempotency } from './api/idempotency.js';
 import { Webhooks } from './webhooks/Webhooks.js';
 import { TelegraphLedger } from './telegraph/Ledger.js';
 import { MinerStats } from './telegraph/miner.js';
+import { startAcpSeller } from './acp/seller.js';
 
 async function main() {
   const config = loadConfig();
@@ -54,7 +55,15 @@ async function main() {
   process.on('uncaughtException', (err) => app.log.error({ err }, 'uncaught exception'));
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
+  // Virtuals ACP seller: never blocks the server; a failure is logged and the rest keeps running.
+  let acpSeller: { stop: () => Promise<void> } | null = null;
+  if (config.acp) {
+    startAcpSeller(config.acp, manager, config.publicUrl, logger.child({ mod: 'acp' }))
+      .then((s) => (acpSeller = s))
+      .catch((err) => logger.error({ err: (err as Error).message }, 'acp: seller failed to start'));
+  }
   shutdownHook = async () => {
+    await acpSeller?.stop().catch(() => undefined);
     await manager.shutdown();
     exchange.stop();
     accounts.stop();

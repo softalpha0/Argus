@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { TelegraphMode, TelegraphSettings } from './telegraph/Telegraph.js';
 import type { LiquiditySettings } from './telegraph/liquidity.js';
+import type { AcpSettings } from './acp/seller.js';
 
 export type StrikeEnv = 'mainnet' | 'testnet';
 
@@ -57,6 +58,8 @@ export interface Config {
   telegraph: TelegraphSettings;
   /** Public base URL of this deployment (agent card links). */
   publicUrl: string;
+  /** Argus as a seller on Virtuals ACP (pre-trade risk check), when ACP_WALLET_ADDRESS, ACP_WALLET_ID and ACP_SIGNER_KEY are set. */
+  acp: AcpSettings | null;
   /** Argus's ERC-8004 agent id on Base Sepolia, once registered. */
   erc8004AgentId: number | null;
   /** Argus as a Telegraph miner for CRYPTO_PRICE_USD (always prices from Strike mainnet). */
@@ -188,6 +191,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         : null,
     telegraph: telegraphSettings(env, dataDir, strikeEnv, (env.SYMBOL ?? 'BTC-USD').trim()),
     publicUrl: (env.PUBLIC_URL?.trim() || 'https://tradeargusio.xyz').replace(/\/$/, ''),
+    acp:
+      env.ACP_WALLET_ADDRESS?.trim() && env.ACP_WALLET_ID?.trim() && env.ACP_SIGNER_KEY?.trim()
+        ? {
+            walletAddress: env.ACP_WALLET_ADDRESS.trim(),
+            walletId: env.ACP_WALLET_ID.trim(),
+            signerPrivateKey: env.ACP_SIGNER_KEY.trim(),
+            builderCode: env.ACP_BUILDER_CODE?.trim() || null,
+            priceUsdc: Number(env.ACP_PRICE_USDC ?? '0.01') || 0.01,
+            testnet: ['1', 'true', 'yes'].includes((env.ACP_TESTNET ?? '').trim().toLowerCase()),
+          }
+        : null,
     erc8004AgentId: /^\d+$/.test(env.ERC8004_AGENT_ID?.trim() ?? '') ? Number(env.ERC8004_AGENT_ID!.trim()) : null,
     telegraphMiner: {
       enabled: !['0', 'false', 'no', 'off'].includes((env.TELEGRAPH_MINER ?? '').trim().toLowerCase()),
