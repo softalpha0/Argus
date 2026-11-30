@@ -158,15 +158,22 @@ function Journey() {
 
 const PRODUCTS: { title: string; sub: string; live: boolean; points: string[]; href: string; cta: string }[] = [
   { title: 'Execution engine', sub: 'Maker-first, for agents.', live: true, points: ['Post-only orders from the live L3 queue', 'Never past your price limit', 'A verifiable receipt per run'], href: '#/developers', cta: 'Get API access' },
-  { title: 'Telegraph checks', sub: "Never trade on one venue's word.", live: true, points: ['3 independent paid miners, median price', 'Liquidity plan: keep, slow down or refuse', 'Re-check before any market order'], href: '#/telegraph', cta: 'See every payment' },
+  { title: 'Telegraph checks', sub: "Never trade on one venue's word.", live: true, points: ['3 independent paid miners, median price', 'Liquidity plan: keep, slow down or refuse', 'Re-check before any market order', 'Sold to agents as a risk check'], href: '#/telegraph', cta: 'See every payment' },
   { title: 'Telegraph miner', sub: 'Strike prices, sold back.', live: true, points: ['CRYPTO_PRICE_USD for BTC, ETH, SOL, XRP, BNB', 'Read from Strike mainnet order books', 'Confidence and plain-language reason'], href: 'https://github.com/softalpha0/Argus/blob/telegraph-s2/telegraph/miner.yaml', cta: 'Miner YAML' },
   { title: 'Three markets', sub: 'BTC, ETH and SOL.', live: true, points: ['BTC-USD, ETH-USD and SOL-USD perps on Strike', 'Each order on its own live L3 book', 'Telegraph price check for each asset'], href: '#/trade', cta: 'Trade now' },
+];
+
+const PLACES: { role: string; title: string; id: string; text: string; href: string }[] = [
+  { role: 'Buys', title: 'Telegraph network', id: '3 miners per order', text: 'Pays independent miners by x402 for the price and liquidity before every trade.', href: '#/telegraph' },
+  { role: 'Sells', title: 'Telegraph miner', id: 'Registration 6262', text: 'CRYPTO_PRICE_USD for BTC, ETH, SOL, XRP and BNB from Strike’s order books. Active and approved.', href: '/telegraph/miner.yaml' },
+  { role: 'Sells', title: 'Virtuals ACP', id: 'pre_trade_risk_check', text: 'Other agents commission a risk check for $0.01 and get the verdict with receipts.', href: 'https://app.virtuals.io/acp' },
+  { role: 'Identity', title: 'ERC-8004', id: 'Agent #11002', text: 'On Base Sepolia, owned by the wallet that pays Telegraph. Its card lists every service.', href: '/.well-known/agent-registration.json' },
 ];
 
 const STORY: [string, string, string][] = [
   ['01', 'Built', 'Won the Strike Hackathon with maker-first execution for AI agents on Strike’s live L3 order book: queue-aware orders, receipts, an MCP server and webhooks.'],
   ['02', 'Verified', 'Added Telegraph. Before any order risks money, Argus pays independent miners for the price and the liquidity, and re-checks before every deadline market order.'],
-  ['03', 'Two-way', 'Argus now sells Strike’s live prices back to the Telegraph network as a miner, so other agents can use the same book.'],
+  ['03', 'Two-way', 'Argus now sells what it knows: Strike’s live prices as a Telegraph miner, and its pre-trade risk check to other agents over REST, MCP and Virtuals ACP. It is ERC-8004 agent #11002.'],
   ['04', 'Next', 'More venues behind one API, an on-chain pool venue, and live trading on Strike mainnet.'],
 ];
 
@@ -253,6 +260,25 @@ export default function Landing() {
             </a>
           </div>
         ))}
+      </section>
+
+      {/* Where Argus lives */}
+      <section className="grid gap-6">
+        <div className="grid gap-3">
+          <span className="tag text-neutral-500">Find Argus on</span>
+          <h2 className="display text-4xl sm:text-5xl">Buyer and seller of intelligence.</h2>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {PLACES.map((p) => (
+            <a key={p.title} href={p.href} target={p.href.startsWith('http') ? '_blank' : undefined} rel="noreferrer" className="group relative grid content-start gap-2 border border-ink-700 bg-ink-900 p-5 hover:border-maker/50">
+              <span className="tag text-maker"><span className="tag-dot bg-maker" /> {p.role}</span>
+              <span className="display text-xl text-neutral-100">{p.title}</span>
+              <span className="font-mono text-sm text-maker">{p.id}</span>
+              <span className="text-sm leading-6 text-neutral-400">{p.text}</span>
+              <span className="mt-1 text-xs text-neutral-500 group-hover:text-neutral-200">Open ↗</span>
+            </a>
+          ))}
+        </div>
       </section>
 
       {/* How it works */}

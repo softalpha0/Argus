@@ -34,7 +34,8 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>On Strike, a market order pays a 0.050% taker fee and a resting limit order earns a 0.005% maker rebate. Argus takes your order and works it as a maker order, so you earn the rebate instead of paying the fee.</p>
-        <p>What makes this possible is Strike's <b>L3 feed</b>: every resting order on the BTC-USD book, in true queue order. Argus reads it to see exactly how much is ahead of you, how fast that line is moving, and when to move your price.</p>
+        <p>What makes this possible is Strike's <b>L3 feed</b>: every resting order on the BTC-USD, ETH-USD and SOL-USD books, in true queue order. Argus reads it to see exactly how much is ahead of you, how fast that line is moving, and when to move your price.</p>
+        <p>Before it risks money, Argus checks the price with independent <b>Telegraph</b> miners and plans from liquidity, and it re-checks before any market order. Every paid check is public on the <a href="#/telegraph" className="underline">proof page</a>.</p>
         <p>Every order goes through Strike Builder Codes with the <code>argus</code> code, so Argus's fee is visible on each order in Strike's own records.</p>
       </>
     ),
@@ -49,7 +50,8 @@ const SECTIONS: Section[] = [
         <Table
           head={['Setting', 'What it does']}
           rows={[
-            ['Size', 'BTC amount. Strike requires steps of 0.00001 BTC and an order value of at least $10 on mainnet, $100 on testnet.'],
+            ['Market', 'BTC-USD, ETH-USD or SOL-USD. Each order works on its own live L3 book.'],
+            ['Size', 'Amount in the asset. Strike requires its step size (0.00001 BTC, 0.001 ETH, 0.01 SOL) and an order value of at least $10 on mainnet, $100 on testnet.'],
             ['Finish within', 'Deadline: 1, 5 or 15 minutes. At the deadline the fallback runs.'],
             ['Max price move', 'Your limit in basis points from the mid price when you start. A buy never rests above it, a sell never below it.'],
             ['Style', 'Patient, Balanced or Fast: how long Argus waits in line before jumping it by one tick.'],
@@ -153,6 +155,62 @@ const SECTIONS: Section[] = [
     ),
   },
   {
+    id: 'telegraph',
+    title: 'Telegraph checks',
+    body: (
+      <>
+        <p>Argus won't trade on one exchange's word. Before an order starts it pays three independent <b>Telegraph</b> miners for the USD price ($0.01 each, x402 on Base Sepolia), takes the median, ignores any answer more than 25 bps from it, and needs two that agree. If Strike's price is further than the limit from that consensus, the order is refused.</p>
+        <Table
+          head={['Check', 'When', 'What it does']}
+          rows={[
+            ['Price consensus', 'Before the order', 'Median of independent paid miners vs Strike; 50 bps limit on mainnet'],
+            ['Liquidity plan', 'Before the order', "Walks Strike's book for the size and buys an on-chain pool read: refuse, work patiently, or keep the plan"],
+            ['Re-check', 'Before any deadline market order', 'A fresh price from the two fastest miners, bought 20 s ahead; a gap or no answer cancels instead of crossing'],
+          ]}
+        />
+        <p>Every paid answer (miner, price, cost, <code>signal_hash</code>, <code>receipt_hash</code>) is on the order's receipt and on the <a href="#/telegraph" className="underline">proof page</a>, where <b>Verify</b> re-fetches it from Telegraph. Spending is capped per payment and per day.</p>
+      </>
+    ),
+  },
+  {
+    id: 'risk',
+    title: 'Pre-trade risk check',
+    body: (
+      <>
+        <p>The same checks, for any planned trade, with no order placed. Use <b>Check risk first</b> on the Trade page, <code>POST /v1/risk-check</code>, or the MCP tool <code>argus_risk_check</code>.</p>
+        <Code>{`POST /v1/risk-check
+{ "symbol": "ETH-USD", "side": "buy", "size": "0.5", "maxSlippageBps": 10 }`}</Code>
+        <Table
+          head={['Verdict', 'Meaning']}
+          rows={[
+            [<code key="a">trade</code>, 'Price verified and the book is deep'],
+            [<code key="b">work_slowly</code>, 'Thin: use a patient maker order'],
+            [<code key="c">do_not_trade</code>, "Strike disagrees with Telegraph, or the book can't fill the size (decided from Strike's book first, with nothing paid)"],
+            [<code key="d">unverified</code>, 'No consensus price'],
+          ]}
+        />
+        <p>The answer includes each miner's price and receipt and <code>fulfilmentCostUsd</code>, what the check cost Argus. It is also sold to other agents on <b>Virtuals ACP</b> as <code>pre_trade_risk_check</code> ($0.01 USDC on Base mainnet).</p>
+      </>
+    ),
+  },
+  {
+    id: 'miner',
+    title: 'Argus as a Telegraph miner',
+    body: (
+      <>
+        <p>Argus also sells data to the Telegraph network: it is a <code>CRYPTO_PRICE_USD</code> miner (registration 6262, active) answering with the live USD price of BTC, ETH, SOL, XRP and BNB, read from Strike Finance's mainnet order books, with the spread, the time, a confidence score and a plain-language reason. Unsupported symbols, one-sided or stale books are refused, never guessed. Argus never asks its own miner during its own checks.</p>
+        <p>YAML: <a href="/telegraph/miner.yaml" className="underline">/telegraph/miner.yaml</a></p>
+      </>
+    ),
+  },
+  {
+    id: 'identity',
+    title: 'Agent identity (ERC-8004)',
+    body: (
+      <p>Argus is agent <b>#11002</b> on the ERC-8004 Identity Registry on Base Sepolia. Its card at <a href="/.well-known/agent-registration.json" className="underline">/.well-known/agent-registration.json</a> lists its web app, MCP and REST endpoints, the risk check, its Telegraph miner, its public receipts and the wallet that pays Telegraph, so other Ethereum agents can discover it and check what it paid for.</p>
+    ),
+  },
+  {
     id: 'wallets',
     title: 'Wallets and funds',
     body: (
@@ -194,7 +252,8 @@ const SECTIONS: Section[] = [
     title: 'Limits',
     body: (
       <>
-        <p><b>BTC-USD only.</b> Strike's L3 feed currently covers one market.</p>
+        <p><b>Three markets.</b> BTC-USD, ETH-USD and SOL-USD. The on-chain pool read in the liquidity check is a BTC gauge; ETH and SOL plan from Strike's own book.</p>
+        <p><b>Testnet payments.</b> Telegraph checks are paid in test USDC on Base Sepolia, and this deployment places paper orders only.</p>
         <p><b>Maker orders are not guaranteed to fill.</b> When few takers trade, an order can wait the whole time and finish with the deadline fallback. Reports show it.</p>
         <p><b>Waiting has a cost.</b> Price can move while your order rests.</p>
         <p><b>Testnet is thin.</b> Its book has few orders and a $100 minimum, so orders mostly rest unfilled. They still show the builder code and fee on Strike.</p>
@@ -233,12 +292,17 @@ npm run dev               # http://localhost:5173`}</Code>
       <Table
         head={['Endpoint', 'Does']}
         rows={[
-          ['GET /api/market', 'Book with every order in queue order, spread, fill rates'],
+          ['GET /api/market?symbol=ETH', 'Book with every order in queue order, spread, fill rates (BTC by default)'],
           ['POST /api/executions', 'Start a paper or live run'],
           ['GET /api/executions/:id', 'Live state, queue position, fills'],
           ['POST /api/executions/:id/cancel', 'Stop and cancel'],
           ['GET /api/reports/:id', 'Report with every step of the math'],
           ['GET /api/stats', 'Totals across runs'],
+          ['GET /api/telegraph/checks, /summary', 'Every paid Telegraph check, and totals (public)'],
+          ['GET /api/telegraph/verify/:signalHash', 'Re-check one paid answer against Telegraph'],
+          ['POST /api/risk-check', 'The pre-trade risk check for the Trade page (rate-limited)'],
+          ['GET /telegraph/miner/price?symbol=BTC', 'Argus as a Telegraph miner (X-API-Key)'],
+          ['GET /.well-known/agent-registration.json', 'ERC-8004 agent card (agent #11002)'],
           ['POST /api/connect/start, /finish', 'Builder Connect'],
           ['POST /api/funds/deposit/*, /withdraw/*', 'Deposits and withdrawals'],
           ['WS /live', 'Market, execution, fill and report updates'],
