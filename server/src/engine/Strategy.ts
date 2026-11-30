@@ -88,8 +88,12 @@ function pick(inp: StrategyInput, guard: Decimal): { price: Decimal; reason: str
   return { price: c.join, reason: `joined best ${sideWord} (can't improve; expected ${fmt(joinEta)})` };
 }
 
-function fmt(sec: number): string {
-  return Number.isFinite(sec) ? `${Math.round(sec)} s` : 'no recent fills';
+/** A fill-time estimate in plain words: seconds or minutes, and "over an hour" beyond that (the queue is barely moving). */
+export function fmt(sec: number): string {
+  if (!Number.isFinite(sec)) return 'no recent fills';
+  if (sec < 120) return `${Math.round(sec)} s`;
+  if (sec < 3600) return `${Math.round(sec / 60)} min`;
+  return 'over an hour at the current fill rate';
 }
 
 export function decide(inp: StrategyInput): Decision {

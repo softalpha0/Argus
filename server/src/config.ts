@@ -83,7 +83,7 @@ function liquiditySettings(env: NodeJS.ProcessEnv, symbol: string): LiquiditySet
   return {
     pool: pool || DEFAULT_LIQUIDITY_POOL,
     chain: env.TELEGRAPH_LIQUIDITY_CHAIN?.trim() || 'ethereum',
-    preferredMiners: (env.TELEGRAPH_LIQUIDITY_MINERS ?? '77081').split(',').map((x) => x.trim()).filter(Boolean),
+    preferredMiners: (env.TELEGRAPH_LIQUIDITY_MINERS ?? '77081,9002').split(',').map((x) => x.trim()).filter(Boolean),
     quorum: intVar(env, 'TELEGRAPH_LIQUIDITY_QUORUM', 2),
     agreePct: Number(decimalVar(env, 'TELEGRAPH_LIQUIDITY_AGREE_PCT', '10')),
     minPoolLiquidityUsd: intVar(env, 'TELEGRAPH_MIN_POOL_LIQUIDITY_USD', 5_000_000),

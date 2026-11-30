@@ -135,3 +135,13 @@ describe('decide', () => {
     expect(decide(input({ timeLeftSec: -1 }, { fallback: 'cancel' })).type).toBe('cancel');
   });
 });
+
+describe('fill-time wording', async () => {
+  const { fmt } = await import('../src/engine/Strategy.js');
+  it('says seconds, minutes, or "over an hour" instead of millions of seconds', () => {
+    expect(fmt(42)).toBe('42 s');
+    expect(fmt(600)).toBe('10 min');
+    expect(fmt(13_553_002)).toBe('over an hour at the current fill rate');
+    expect(fmt(Infinity)).toBe('no recent fills');
+  });
+});
