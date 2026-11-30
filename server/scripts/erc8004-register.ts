@@ -49,6 +49,11 @@ if (!process.argv.includes('--send')) {
   console.log('\nDry run only. Run again with -- --send to register.');
   process.exit(0);
 }
+if (balance === 0n) {
+  console.error(`\nThe wallet has no Base Sepolia ETH for the transaction fee. Send a little to ${account.address}`);
+  console.error('(Coinbase faucet: portal.cdp.coinbase.com/products/faucet, or console.optimism.io/faucet), then run this again.');
+  process.exit(1);
+}
 const wallet = createWalletClient({ account, chain: baseSepolia, transport });
 const hash = await wallet.writeContract(sim.request);
 console.log(`Sent:      ${hash}`);
