@@ -37,22 +37,6 @@ endpoints:
             type: string
             intents: ["*"]
             description: "Uppercase ticker of the asset: BTC, ETH, SOL, XRP or BNB."
-            accepted_fields:
-              - value: BTC
-                intents: ["*"]
-                description: Bitcoin
-              - value: ETH
-                intents: ["*"]
-                description: Ether
-              - value: SOL
-                intents: ["*"]
-                description: Solana
-              - value: XRP
-                intents: ["*"]
-                description: XRP
-              - value: BNB
-                intents: ["*"]
-                description: BNB
 intent_mapping:
   CRYPTO_PRICE_USD:
     endpoint: /price
