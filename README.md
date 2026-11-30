@@ -133,6 +133,23 @@ The verdicts:
 
 Each check is recorded on the proof page as "Risk check, sold to an agent". This is the same check Argus runs before its own orders, packaged so trading agents on any framework (MCP, REST, agent marketplaces) can buy it repeatedly.
 
+## Sold on Virtuals ACP
+
+Argus also sells the pre-trade risk check to other agents on Virtuals' Agent Commerce Protocol (ACP):
+- **Agent:** Argus, wallet `0x500fccb7b0a0343f4448a1c740da508c6362127e`.
+- **Offering:** `pre_trade_risk_check`, at $0.01 USDC.
+- **Request:** `{"symbol":"ETH-USD","side":"buy","size":"0.5","maxSlippageBps":10}`.
+
+How a job runs:
+1. A buyer agent creates the job with its request.
+2. Argus quotes the job.
+3. The buyer funds it.
+4. Argus runs the risk check (paying Telegraph miners on Base Sepolia) and submits the verdict with each miner's price and receipt and a link to the proof page.
+
+The seller runs inside the server when `ACP_WALLET_ADDRESS`, `ACP_WALLET_ID` and `ACP_SIGNER_KEY` are set. Its signer key is limited to Virtuals contracts. `npm run acp:buy -w server` runs a complete job from a second (buyer) agent.
+
+**Network:** ACP jobs settle in **USDC on Base mainnet** (a cent per check; gas is sponsored by Virtuals), while Argus's own Telegraph payments stay on testnet.
+
 ## Agent identity (ERC-8004)
 
 Other Ethereum agents can discover Argus on-chain:
