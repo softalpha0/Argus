@@ -123,6 +123,8 @@ Other Ethereum agents can discover Argus on-chain:
 - **One address for everything:** registration is done from the same wallet that pays Telegraph miners by x402, so the agent's identity, its payments and its receipts all point to one address.
 - **Proof page:** the agent id goes in `ERC8004_AGENT_ID` and is shown on the proof page. `GET /api/agent` returns the card with the registry details.
 
+Registered on 30 Nov 2026 as **agent #11002** ([transaction](https://sepolia.basescan.org/tx/0x91a70b571a2d9ab8a2d1b7d5a024a4b5789f173bdd1a761a8a3724a14884cce3)). The owner is the Telegraph payment wallet `0x834b827fdd9DDe99E96e80066bd666A726fB8C10`, and the `tokenURI` is the agent card above.
+
 ## Markets
 
 Argus trades **BTC-USD, ETH-USD and SOL-USD** perpetuals on Strike, each on its own live L3 book (`SYMBOLS`, the primary `SYMBOL` first). Pick the market with `"symbol": "ETH-USD"` in `POST /v1/executions`, the `symbol` argument of the MCP tools, or the market picker on the Trade page. Each order gets that market's rules, paper fills, Telegraph price check, liquidity plan and deadline re-check. The on-chain pool read is a BTC gauge (WBTC/USDC), so ETH and SOL orders plan from Strike's own book. `GET /api/market?symbol=ETH` returns one market's book.
