@@ -10,7 +10,8 @@
     "start": "cross-env NODE_ENV=production node --env-file-if-exists=../.env dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "telegraph:ask": "tsx --env-file-if-exists=../.env scripts/telegraph-ask.ts"
+    "telegraph:ask": "tsx --env-file-if-exists=../.env scripts/telegraph-ask.ts",
+    "telegraph:check": "tsx --env-file-if-exists=../.env scripts/telegraph-check.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.3",

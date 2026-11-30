@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import { Decimal } from 'decimal.js';
-import { TelegraphPriceCheck, extractPrice, baseAsset, type TelegraphSettings } from '../src/telegraph/Telegraph.js';
+import { TelegraphPriceCheck, extractPrice, baseAsset, median, type TelegraphSettings } from '../src/telegraph/Telegraph.js';
 import { ExecutionManager } from '../src/engine/ExecutionManager.js';
 import { FileDocStore } from '../src/db/DocStore.js';
 import { Store } from '../src/store/Store.js';
@@ -22,6 +22,9 @@ const settings = (over: Partial<TelegraphSettings> = {}): TelegraphSettings => (
   nodeUrl: 'https://devnode.example',
   privateKey: null,
   maxDeviationBps: 50,
+  quorum: 3,
+  outlierBps: 25,
+  selfMinerId: null,
   maxPaymentMicroUsdc: 20000,
   dailyLimitMicroUsdc: 1_000_000,
   timeoutMs: 5000,
@@ -29,16 +32,43 @@ const settings = (over: Partial<TelegraphSettings> = {}): TelegraphSettings => (
   ...over,
 });
 
-const receiptHeader = Buffer.from(JSON.stringify({ receipt_hash: '0xreceipt', tx_hash: '0xtx', epoch_id: 0 })).toString('base64');
+const receiptHeader = (id: string) => Buffer.from(JSON.stringify({ receipt_hash: `0xreceipt${id}`, tx_hash: '0xtx', epoch_id: 0 })).toString('base64');
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
-/** A Telegraph node that answers one paid ask with the given price. */
-const node = (price: unknown, status = 200) =>
-  vi.fn(async () =>
-    new Response(JSON.stringify(status === 200 ? { result: { symbol: 'BTC', price_usd: price }, result_shape: 'intent', cost_usd: 0.01, miner_id: 7, miner_name: 'ranked-miner', signal_hash: '0xsignal' } : { error: 'no miner' }), {
-      status,
-      headers: status === 200 ? { 'content-type': 'application/json', 'x-telegraph-receipt': receiptHeader } : { 'content-type': 'application/json' },
-    }),
-  );
+type Answer = number | 'error' | 'timeout' | 'noprice';
+/**
+ * A Telegraph node: lists `listed` miners (leaderboard ranks them in that order), answers a direct ask to each
+ * miner with its entry in `prices`, and an auto-routed ask with `auto`.
+ */
+function fakeNode(prices: Record<string, Answer>, opts: { listed?: string[]; auto?: Answer; boardDown?: boolean } = {}) {
+  const listed = opts.listed ?? Object.keys(prices);
+  const answer = (id: string, a: Answer | undefined) => {
+    if (a === undefined || a === 'error') return json({ error: 'miner unavailable' }, 503);
+    if (a === 'timeout') throw new Error('The operation was aborted due to timeout');
+    const result = a === 'noprice' ? { note: 'n/a' } : { price_usd: a };
+    return json({ result, result_shape: 'intent', cost_usd: 0.01, miner_id: id, miner_name: `miner-${id}`, signal_hash: `0xsignal${id}` }, 200, { 'x-telegraph-receipt': receiptHeader(id) });
+  };
+  return vi.fn(async (url: string, init?: RequestInit) => {
+    const u = new URL(url);
+    if (u.pathname === '/engine/v1/intents/CRYPTO_PRICE_USD/miners') {
+      return json({ count: listed.length, miners: listed.map((id) => ({ id, name: `miner-${id}`, slug: `slug-${id}`, compatible: true })) });
+    }
+    if (u.pathname === '/leaderboard/miners') {
+      if (opts.boardDown) return json({ error: 'down' }, 500);
+      return json({ epoch: 1, intents: { CRYPTO_PRICE_USD: listed.map((id, i) => ({ miner_slug: `slug-${id}`, score: 1 - i / 100, rank: i + 1, activation_status: 'active' })) } });
+    }
+    if (u.pathname === '/engine/v1/ask') return answer('auto', opts.auto);
+    const m = /^\/engine\/v1\/ask\/(.+)$/.exec(u.pathname);
+    if (m && init?.method === 'POST') return answer(m[1]!, prices[m[1]!]);
+    return json({ error: 'not found' }, 404);
+  });
+}
+
+/** Three listed miners that all answer `price`. */
+const node = (price: number) => fakeNode({ '11': price, '22': price, '33': price });
+const asks = (fetch: ReturnType<typeof fakeNode>) =>
+  fetch.mock.calls.map((c) => c as unknown as [string, RequestInit]).filter(([, init]) => init?.method === 'POST').map(([url]) => new URL(url).pathname);
 
 describe('extractPrice', () => {
   it('reads the schema field price_usd and nothing else', () => {
@@ -54,46 +84,98 @@ describe('extractPrice', () => {
   });
 });
 
-describe('TelegraphPriceCheck', () => {
-  it('passes when the ranked price is close to the venue mid, keeping the receipt and provider', async () => {
-    const fetch = node(100010);
+describe('median', () => {
+  it('takes the middle value, or the mean of the two middle values', () => {
+    expect(median([3, 1, 2].map((n) => new Decimal(n))).toString()).toBe('2');
+    expect(median([4, 1, 3, 2].map((n) => new Decimal(n))).toString()).toBe('2.5');
+  });
+});
+
+describe('TelegraphPriceCheck consensus', () => {
+  it('asks the top three ranked miners directly, in parallel, and passes on the median', async () => {
+    const fetch = fakeNode({ '11': 100010, '22': 100030, '33': 100020, '44': 100000 });
     const pc = new TelegraphPriceCheck(settings(), log, { fetch, now: () => NOW });
-    const c = await pc.check('BTC-USD', new Decimal('100000.5'));
-    expect(c.status).toBe('pass');
-    expect(c.deviationBps).toBe('0.95');
-    expect(c).toMatchObject({ minerId: 7, minerName: 'ranked-miner', signalHash: '0xsignal', receiptHash: '0xreceipt', txHash: '0xtx', costUsd: 0.01 });
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://devnode.example/engine/v1/ask');
-    expect(JSON.parse(init.body as string)).toMatchObject({ intent: 'CRYPTO_PRICE_USD', params: { symbol: 'BTC' } });
-    expect(pc.spentToday).toBe(10000);
+    const c = await pc.check('BTC-USD', new Decimal('100000'));
+    expect(asks(fetch).sort()).toEqual(['/engine/v1/ask/11', '/engine/v1/ask/22', '/engine/v1/ask/33']);
+    expect(c).toMatchObject({ status: 'pass', consensus: 'quorum_met', consensusPrice: '100020', deviationBps: '2', outliers: [], totalCostUsd: 0.03 });
+    expect(c.quorum).toEqual({ asked: 3, answered: 3, agreeing: 3, required: 2 });
+    expect(c.answers.map((a) => a.receiptHash).sort()).toEqual(['0xreceipt11', '0xreceipt22', '0xreceipt33']);
+    expect(c).toMatchObject({ minerId: '33', receiptHash: '0xreceipt33' });
+    expect(pc.spentToday).toBe(30000);
+    const body = JSON.parse((fetch.mock.calls.find((call) => (call[1] as RequestInit | undefined)?.method === 'POST')![1] as RequestInit).body as string);
+    expect(body).toMatchObject({ intent: 'CRYPTO_PRICE_USD', params: { symbol: 'BTC' } });
+    expect(body).not.toHaveProperty('max_budget_usdc');
   });
 
-  it('blocks when the venue is too far from the ranked price', async () => {
+  it('ignores an outlier miner, so one bad answer cannot move the price', async () => {
+    const pc = new TelegraphPriceCheck(settings(), log, { fetch: fakeNode({ '11': 100000, '22': 100010, '33': 90000 }), now: () => NOW });
+    const c = await pc.check('BTC-USD', new Decimal('100000'));
+    expect(c).toMatchObject({ status: 'pass', consensus: 'quorum_met', consensusPrice: '100005', outliers: ['33'] });
+    expect(c.quorum.agreeing).toBe(2);
+  });
+
+  it('blocks when the consensus price is too far from the venue mid', async () => {
     const pc = new TelegraphPriceCheck(settings(), log, { fetch: node(101000), now: () => NOW });
     const c = await pc.check('BTC-USD', new Decimal('100000.5'));
     expect(c.status).toBe('blocked');
-    expect(c.reason).toMatch(/bps from Telegraph's ranked price/);
+    expect(c.reason).toMatch(/bps from Telegraph's consensus price 101000.00 \(median of 3 miners, limit 50 bps\)/);
   });
 
-  it('reports unavailable on an error answer, and stops paying past the daily limit', async () => {
-    const failing = new TelegraphPriceCheck(settings(), log, { fetch: node(0, 503), now: () => NOW });
-    expect((await failing.check('BTC-USD', new Decimal(100000))).reason).toMatch(/503: no miner/);
+  it('still reaches a quorum when one miner times out', async () => {
+    const pc = new TelegraphPriceCheck(settings(), log, { fetch: fakeNode({ '11': 100000, '22': 'timeout', '33': 100002 }), now: () => NOW });
+    const c = await pc.check('BTC-USD', new Decimal('100000'));
+    expect(c).toMatchObject({ status: 'pass', consensus: 'quorum_met', consensusPrice: '100001' });
+    expect(c.quorum).toMatchObject({ asked: 3, answered: 2, agreeing: 2 });
+    expect(c.answers.find((a) => a.requestedMinerId === '22')?.error).toMatch(/timeout/);
+    expect(pc.spentToday).toBe(20000);
+  });
 
+  it('is unavailable without a quorum: two miners down, or no two answers agreeing', async () => {
+    const down = new TelegraphPriceCheck(settings(), log, { fetch: fakeNode({ '11': 100000, '22': 'error', '33': 'noprice' }), now: () => NOW });
+    const c = await down.check('BTC-USD', new Decimal('100000'));
+    expect(c).toMatchObject({ status: 'unavailable', consensus: 'no_quorum', consensusPrice: null });
+    expect(c.reason).toMatch(/No consensus: 1 of 3 miners agreed within 25 bps \(need 2\)/);
+
+    const split = new TelegraphPriceCheck(settings(), log, { fetch: fakeNode({ '11': 100000, '22': 101000, '33': 102000 }), now: () => NOW });
+    expect((await split.check('BTC-USD', new Decimal('101000'))).consensus).toBe('no_quorum');
+  });
+
+  it('falls back to one auto-routed ask when fewer than two miners are listed', async () => {
+    const fetch = fakeNode({ '11': 100000 }, { auto: 100005 });
+    const pc = new TelegraphPriceCheck(settings(), log, { fetch, now: () => NOW });
+    const c = await pc.check('BTC-USD', new Decimal('100000'));
+    expect(asks(fetch)).toEqual(['/engine/v1/ask']);
+    expect(c).toMatchObject({ status: 'pass', consensus: 'single_source', consensusPrice: '100005' });
+    expect(c.quorum).toMatchObject({ asked: 1, agreeing: 1, required: 1 });
+  });
+
+  it('never asks Argus\'s own miner, and ranks by id when the leaderboard is down', async () => {
+    const fetch = fakeNode({ '30': 100000, '10': 100000, '20': 100000, '5': 100000 }, { boardDown: true });
+    const pc = new TelegraphPriceCheck(settings({ selfMinerId: '5' }), log, { fetch, now: () => NOW });
+    await pc.check('BTC-USD', new Decimal('100000'));
+    expect(asks(fetch).sort()).toEqual(['/engine/v1/ask/10', '/engine/v1/ask/20', '/engine/v1/ask/30']);
+  });
+
+  it('stops asking once the daily budget would be passed, counting parallel asks', async () => {
     const fetch = node(100000);
-    const capped = new TelegraphPriceCheck(settings({ dailyLimitMicroUsdc: 25000 }), log, { fetch, now: () => NOW });
-    expect((await capped.check('BTC-USD', new Decimal(100000))).status).toBe('pass');
-    const second = await capped.check('BTC-USD', new Decimal(100000));
-    expect(second.status).toBe('unavailable');
-    expect(second.reason).toMatch(/Daily Telegraph spending limit/);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    const pc = new TelegraphPriceCheck(settings({ dailyLimitMicroUsdc: 50000 }), log, { fetch, now: () => NOW });
+    // Each ask reserves the 20000 per-payment cap: two fit in 50000, the third is refused before sending.
+    const c = await pc.check('BTC-USD', new Decimal(100000));
+    expect(asks(fetch)).toHaveLength(2);
+    expect(c.answers.filter((a) => /Daily Telegraph spending limit/.test(a.error ?? ''))).toHaveLength(1);
+    expect(c).toMatchObject({ status: 'pass', consensus: 'quorum_met' });
+    const next = await pc.check('BTC-USD', new Decimal(100000));
+    expect(next.status).toBe('unavailable');
+    expect(asks(fetch)).toHaveLength(3);
   });
 
-  it('appends every check to the evidence log', async () => {
+  it('appends every check, with each paid answer, to the evidence log', async () => {
     const file = path.join(tmp(), 'telegraph', 'checks.jsonl');
     const pc = new TelegraphPriceCheck(settings({ logFile: file }), log, { fetch: node(100000), now: () => NOW });
     await pc.check('BTC-USD', new Decimal(100000));
-    const lines = fs.readFileSync(file, 'utf8').trim().split('\n');
-    expect(JSON.parse(lines[0]!)).toMatchObject({ status: 'pass', receiptHash: '0xreceipt' });
+    const row = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n')[0]!);
+    expect(row).toMatchObject({ status: 'pass', consensus: 'quorum_met' });
+    expect(row.answers).toHaveLength(3);
   });
 });
 
@@ -119,8 +201,12 @@ describe('ExecutionManager with the Telegraph price check', () => {
     expect(meta.telegraph?.status).toBe('pass');
     const venue = { exchange: 'strike', network: 'testnet' as const, symbol: 'BTC-USD' };
     const j = e.toJSON() as unknown as ExecutionSnapshot;
-    expect(executionView(j, venue, meta).telegraph).toMatchObject({ intent: 'CRYPTO_PRICE_USD', status: 'pass', receiptHash: '0xreceipt', provider: { minerId: 7 } });
+    expect(executionView(j, venue, meta).telegraph).toMatchObject({ intent: 'CRYPTO_PRICE_USD', status: 'pass', receiptHash: '0xreceipt11', provider: { minerName: 'miner-11' } });
     expect(buildReceipt(j, venue, meta).telegraph?.telegraphPrice).toBe('100020');
+    const view = executionView(j, venue, meta).telegraph!;
+    expect(view).toMatchObject({ consensus: 'quorum_met', consensusPrice: '100020', quorum: { asked: 3, agreeing: 3 }, totalCostUsd: 0.03 });
+    expect(view.answers.map((a) => a.receiptHash).sort()).toEqual(['0xreceipt11', '0xreceipt22', '0xreceipt33']);
+    expect(JSON.stringify(view)).not.toMatch(/privateKey|TELEGRAPH_PRIVATE_KEY/);
   });
 
   it('refuses the order in enforce mode when the prices disagree', async () => {
