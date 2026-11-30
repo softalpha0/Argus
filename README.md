@@ -127,7 +127,7 @@ Argus also sells data to the Telegraph network. It is a miner for `CRYPTO_PRICE_
 - **Proof:** requests served are counted on the proof page (`argusMiner` in `/api/telegraph/summary`).
 - **No self-checking:** Argus never asks its own miner (id `7311042`) during its own price checks.
 
-On 30 Nov the endpoint's answers were within 15 to 24 bps of CoinGecko spot for all five assets; Telegraph scores this intent with a 100 bps tolerance. Registration is done from the owner's wallet at https://anjoman.ai/dashboard/earn.
+On 30 Nov the endpoint's answers were within 15 to 24 bps of CoinGecko spot for all five assets; Telegraph scores this intent with a 100 bps tolerance. Registered on 30 Nov 2026 from the owner's wallet at https://anjoman.ai/dashboard/earn: **registration ID `6262`** (miner id `7311042`, slug `argus-strike-price`, floor $0.01, YAML hash `0x40175ef9…e36790`). Check its status with `GET https://devnode.telegraphprotocol.com/api/miners/6262`.
 
 ## Run it yourself
 
