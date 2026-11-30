@@ -9,6 +9,7 @@ import Stats from './pages/Stats';
 import Landing from './pages/Landing';
 import Docs from './pages/Docs';
 import Developers from './pages/Developers';
+import Telegraph from './pages/Telegraph';
 import WalletModal from './components/WalletModal';
 import FundsModal from './components/FundsModal';
 import { useRef, useState as useLocalState } from 'react';
@@ -49,12 +50,13 @@ function Header({ env }: { env: string }) {
         </svg>
         <span className="text-lg font-semibold tracking-tight">Argus</span>
       </a>
-      <nav className="flex items-center gap-1">
+      <nav className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         {link('#/', 'Product', route.page === 'home')}
         {link('#/developers', 'Developers', route.page === 'developers')}
         {link('#/trade', 'Trade', route.page === 'trade' || route.page === 'execution' || route.page === 'report')}
         {link('#/docs', 'Docs', route.page === 'docs')}
         {link('#/stats', 'Stats', route.page === 'stats')}
+        {link('#/telegraph', 'Proof', route.page === 'telegraph')}
       </nav>
       <div className="flex items-center gap-3 font-mono text-xs text-neutral-400">
         <span className="flex items-center gap-1.5">
@@ -97,6 +99,7 @@ function Body({ config }: { config: ServerConfig }) {
   if (route.page === 'execution') return <Execution id={route.id} />;
   if (route.page === 'report') return <Report id={route.id} />;
   if (route.page === 'stats') return <Stats />;
+  if (route.page === 'telegraph') return <Telegraph />;
   if (route.page === 'developers') return <Developers />;
   if (route.page === 'docs') return <Docs section={route.section} />;
   if (route.page === 'trade') return <Trade config={config} />;

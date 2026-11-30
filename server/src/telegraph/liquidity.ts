@@ -67,6 +67,12 @@ export interface LiquidityPlan {
   thinDepthPct: number;
 }
 
+/** A share of depth in %, with enough decimals that a small order doesn't read as 0.0%. */
+const share = (order: Decimal, depth: Decimal) => {
+  const p = order.div(depth).mul(100);
+  return p.gte(1) ? p.toFixed(1) : p.toSignificantDigits(2).toString();
+};
+
 const bps = (a: Decimal, ref: Decimal) => a.minus(ref).abs().div(ref).mul(10_000);
 
 /** Walks the side a market order would take: buy → asks, sell → bids. */
@@ -141,8 +147,8 @@ export function planLiquidity(
   if (!reasons.length) {
     reasons.push(
       market?.status === 'ok'
-        ? `Deep enough: the order is ${depth.gt(0) ? order.div(depth).mul(100).toFixed(1) : '?'}% of Strike's depth within 10 bps, and the on-chain reference pool holds $${new Decimal(market.liquidityUsd!).toFixed(0)}`
-        : `Deep enough on Strike (the order is ${depth.gt(0) ? order.div(depth).mul(100).toFixed(1) : '?'}% of the depth within 10 bps); the market-wide read was unavailable`,
+        ? `Deep enough: the order is ${depth.gt(0) ? share(order, depth) : '?'}% of Strike's depth within 10 bps, and the on-chain reference pool holds $${new Decimal(market.liquidityUsd!).toFixed(0)}`
+        : `Deep enough on Strike (the order is ${depth.gt(0) ? share(order, depth) : '?'}% of the depth within 10 bps); the market-wide read was unavailable`,
     );
   }
   const presetAfter = action === 'patient' ? 'patient' : opts.preset;

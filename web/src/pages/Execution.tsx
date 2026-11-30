@@ -5,10 +5,12 @@ import { isFinished, type Execution as Ex } from '../lib/types';
 import { btc, duration, time, usd } from '../lib/format';
 import Ladder from '../components/Ladder';
 import QueueMeter from '../components/QueueMeter';
+import TelegraphPanel from '../components/TelegraphPanel';
+import type { TgExecutionView } from '../lib/telegraph';
 
 export default function Execution({ id }: { id: string }) {
   const { executions, market } = useLive();
-  const [initial, setInitial] = useState<Ex | null>(null);
+  const [initial, setInitial] = useState<(Ex & { telegraph?: TgExecutionView | null }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
 
@@ -17,6 +19,11 @@ export default function Execution({ id }: { id: string }) {
   }, [id]);
 
   const ex = executions[id] ?? initial;
+  const finished = ex ? isFinished(ex) : false;
+  // The live feed doesn't carry the Telegraph checks: fetch them again once the order finishes (the re-check runs last).
+  useEffect(() => {
+    if (finished) api<Ex & { telegraph?: TgExecutionView | null }>(`/api/executions/${id}`).then(setInitial).catch(() => undefined);
+  }, [id, finished]);
   if (error && !ex) return <p className="text-red-400">{error}</p>;
   if (!ex) return <p className="text-neutral-500">Loading…</p>;
 
@@ -68,6 +75,8 @@ export default function Execution({ id }: { id: string }) {
           {!ex.working && !done && <p className="pt-2 text-sm text-neutral-400">{ex.status ?? 'Deciding where to place…'}</p>}
           {ex.error && <p className="text-sm text-red-400">{ex.error}</p>}
         </div>
+
+        <TelegraphPanel t={initial?.telegraph} />
 
         <section className="grid gap-2">
           <h2 className="text-sm uppercase tracking-wider text-neutral-500">What Argus did</h2>

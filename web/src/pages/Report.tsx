@@ -3,6 +3,8 @@ import { api } from '../lib/api';
 import type { ExecEvent, ExecFill, Report as R } from '../lib/types';
 import { btc, pct, time, usd } from '../lib/format';
 import SavingsBreakdown from '../components/SavingsBreakdown';
+import TelegraphPanel from '../components/TelegraphPanel';
+import type { TgExecutionView } from '../lib/telegraph';
 
 interface ReportResponse {
   id: string;
@@ -19,6 +21,7 @@ interface ReportResponse {
   report: R;
   fills: ExecFill[];
   events: ExecEvent[];
+  telegraph?: TgExecutionView | null;
   audit?: { orders?: { clientOrderId: string; id?: number; status?: string; builder?: { Code?: string; FeeBps?: number } | null; error?: string; raw?: Record<string, unknown> }[] } | null;
 }
 
@@ -87,6 +90,8 @@ export default function Report({ id }: { id: string }) {
         <h2 className="text-sm uppercase tracking-wider text-neutral-500">The math, step by step</h2>
         <SavingsBreakdown steps={rep.steps} />
       </section>
+
+      <TelegraphPanel t={r.telegraph} />
 
       <section className="grid gap-2">
         <h2 className="text-sm uppercase tracking-wider text-neutral-500">Fills</h2>

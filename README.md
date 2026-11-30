@@ -79,6 +79,23 @@ The limit is 50 bps on Strike mainnet. Strike **testnet** prices drift several p
 
 No person approves a payment. Argus's own wallet pays per request, capped per payment (`TELEGRAPH_MAX_PAYMENT_MICRO_USDC`) and per day (`TELEGRAPH_DAILY_LIMIT_MICRO_USDC`); budget is reserved before parallel asks are sent, so they can't overspend. Every check is also added as one line to `data/telegraph/checks.jsonl`.
 
+**Public proof.** Every check is kept in a ledger (the `telegraph-checks` collection, in Postgres on Render) and shown at [`#/telegraph`](https://tradeargusio.xyz/#/telegraph) ("Proof" in the menu), with no sign-in:
+
+- **Summary tiles:** paid requests, test USDC spent, orders stopped, and market orders refused at the deadline.
+- **Miners table:** each miner Argus paid, how often it answered, its median gap to the consensus, and its median answer time.
+- **Checks table:** every check with what Argus did because of it. Each miner's answer links to its signal on the Telegraph node. **Verify** fetches the signal again and checks that it exists, that the node's commitment check passed, and that the miner and value match what Argus recorded.
+- **Order pages:** each order's page and report show its own Telegraph panel.
+
+The data is public JSON:
+
+| Endpoint | What it returns |
+|---|---|
+| `GET /api/telegraph/checks?limit=100` | Every check, newest first (no wallet or key; live order ids withheld) |
+| `GET /api/telegraph/summary` | Totals, refusals and per-miner statistics |
+| `GET /api/telegraph/verify/{signalHash}` | The re-check of one answer Argus paid for |
+
+To re-check every payment yourself, run `npm run telegraph:verify -w server` against the same store. It prints a pass/fail table and exits 1 if any answer fails.
+
 | | |
 |---|---|
 | Mission | 01 Exchange |
