@@ -1,0 +1,143 @@
+{
+  "fetched_at": "2026-11-30",
+  "node": "https://devnode.telegraphprotocol.com",
+  "intents": {
+    "CRYPTO_PRICE_USD": {
+      "intent_name": "CRYPTO_PRICE_USD",
+      "family": "CRYPTO_PRICE",
+      "class": "deterministic",
+      "version": 1,
+      "miner_count": 62,
+      "lifecycle": {
+        "reasons": [],
+        "since": "2026-11-17T06:32:10.008959Z",
+        "state": "active"
+      },
+      "request": {
+        "params": [
+          {
+            "name": "symbol",
+            "type": "string",
+            "required": true,
+            "description": "Asset symbol, e.g. BTC"
+          }
+        ],
+        "schema_version": 3,
+        "served_by": "CRYPTO_PRICE"
+      },
+      "response": {
+        "fields": [
+          {
+            "name": "price_usd",
+            "description": "Current price of {key}, in US dollars",
+            "type": "number",
+            "unit": "US dollars",
+            "range": [
+              1e-06,
+              10000000
+            ],
+            "scored": true
+          }
+        ],
+        "format_version": 1,
+        "served_by": "CRYPTO_PRICE_USD"
+      }
+    },
+    "LIQUIDITY_DEPTH_VERIFY_GENERAL": {
+      "intent_name": "LIQUIDITY_DEPTH_VERIFY_GENERAL",
+      "family": "LIQUIDITY_DEPTH_VERIFY",
+      "class": "judgment",
+      "version": 2,
+      "miner_count": 47,
+      "lifecycle": {
+        "reasons": [],
+        "since": "2026-11-29T18:45:08.275386Z",
+        "state": "active"
+      },
+      "request": {
+        "params": [
+          {
+            "name": "pool",
+            "type": "string",
+            "required": true,
+            "description": "DEX pool address or name"
+          },
+          {
+            "name": "chain",
+            "type": "string",
+            "required": true,
+            "description": "Chain of the pool"
+          }
+        ],
+        "schema_version": 3,
+        "served_by": "LIQUIDITY_DEPTH_VERIFY"
+      },
+      "response": {
+        "fields": [
+          {
+            "name": "liquidity_usd",
+            "description": "Total liquidity (reserve) in US dollars of the DEX pool {pool_name} on {chain}, pool address {address}",
+            "type": "number",
+            "unit": "USD",
+            "range": [
+              1,
+              1000000000000
+            ],
+            "scored": true,
+            "decimals": 6
+          }
+        ],
+        "format_version": 3,
+        "served_by": "LIQUIDITY_DEPTH_VERIFY"
+      }
+    },
+    "OPTIMAL_EXECUTION_ROUTE_GENERAL": {
+      "intent_name": "OPTIMAL_EXECUTION_ROUTE_GENERAL",
+      "family": "OPTIMAL_EXECUTION_ROUTE",
+      "class": "judgment",
+      "version": 1,
+      "miner_count": 45,
+      "lifecycle": {
+        "reasons": [],
+        "since": "2026-11-29T18:45:08.328324Z",
+        "state": "active"
+      },
+      "request": {
+        "params": [
+          {
+            "name": "pair",
+            "type": "enum",
+            "required": true,
+            "description": "Swap to route: sell exactly 1 ETH for USDC on Ethereum",
+            "allowed": [
+              "ETH/USDC"
+            ]
+          }
+        ],
+        "schema_version": 4,
+        "served_by": "OPTIMAL_EXECUTION_ROUTE"
+      },
+      "response": {
+        "fields": [
+          {
+            "name": "amount_out",
+            "description": "Amount of USDC received for selling exactly 1 ETH (1000000000000000000 wei) on Ethereum mainnet, in USDC base units (1 USDC = 1000000)",
+            "type": "number",
+            "unit": "USDC base units (6 decimals)",
+            "unit_aliases": {
+              "USDC": 1000000
+            },
+            "range": [
+              100000000,
+              100000000000
+            ],
+            "scored": true,
+            "decimals": 0
+          }
+        ],
+        "format_version": 4,
+        "served_by": "OPTIMAL_EXECUTION_ROUTE"
+      }
+    }
+  }
+}

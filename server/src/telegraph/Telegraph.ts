@@ -61,6 +61,8 @@ export interface PriceCheck {
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+// CRYPTO_PRICE_USD's schema names its only response field `price_usd` (see schemas.json). The other keys stay
+// as a fallback until a paid answer confirms where the node puts it inside `result`.
 const PRICE_KEYS = ['price_usd', 'priceUsd', 'usd', 'price', 'value', 'last', 'close'];
 
 /** Finds the USD price in an Intent result: a number, or the first price-like field, searched depth first. */
