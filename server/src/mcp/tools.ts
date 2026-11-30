@@ -69,9 +69,9 @@ export function createArgusMcpServer(client: ArgusClient, opts: { pollMs?: numbe
     { name: 'argus', version: VERSION },
     {
       instructions:
-        'Argus executes crypto orders for you as maker orders on Strike Finance (BTC-USD perpetuals) and returns a receipt for each run. ' +
+        'Argus executes crypto orders for you as maker orders on Strike Finance perpetuals (BTC-USD, ETH-USD, SOL-USD) and returns a receipt for each run. ' +
         'Use paper mode unless the user explicitly asks to trade live with real funds. Check argus_quote before large orders. ' +
-        'Sizes are in BTC as decimal strings. After starting an execution, follow it with argus_status or wait for it with waitSeconds, then report the receipt.',
+        'Sizes are in the asset (BTC, ETH or SOL) as decimal strings; pass symbol to pick the market (BTC-USD by default). After starting an execution, follow it with argus_status or wait for it with waitSeconds, then report the receipt.',
     },
   );
 
@@ -79,13 +79,13 @@ export function createArgusMcpServer(client: ArgusClient, opts: { pollMs?: numbe
     'argus_market',
     {
       title: 'Market snapshot',
-      description: 'Current BTC-USD mid price, spread, trading rules (tick size, minimum size and order value) and the top of the order book on Strike.',
-      inputSchema: {},
+      description: 'Current mid price, spread, trading rules (tick size, minimum size and order value) and the top of the order book on Strike, for BTC-USD, ETH-USD or SOL-USD.',
+      inputSchema: { symbol: z.string().optional().describe('Market, e.g. "ETH-USD" (default BTC-USD)') },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    () =>
+    ({ symbol }) =>
       run(async () => {
-        const m = await client.market();
+        const m = await client.market(symbol);
         const top = (side: MarketLevel[] | undefined) => (side ?? []).slice(0, 5).map((l) => ({ price: l.price, size: l.total }));
         return ok(`${m.symbol}: mid ${m.mid ?? 'unknown'}, spread ${m.spread ?? 'unknown'}${m.live ? '' : ' (order book resyncing)'}.`, {
           symbol: m.symbol,
@@ -107,13 +107,14 @@ export function createArgusMcpServer(client: ArgusClient, opts: { pollMs?: numbe
         'Estimates what a market order would cost right now by walking the live order book, and what working it as a maker order through Argus would cost instead. Use before deciding on size or urgency.',
       inputSchema: {
         side: z.enum(['buy', 'sell']).describe('buy or sell'),
-        size: z.string().regex(/^\d+(\.\d+)?$/).describe('Size in BTC, e.g. "0.002"'),
+        size: z.string().regex(/^\d+(\.\d+)?$/).describe('Size in the asset, e.g. "0.002" BTC'),
+        symbol: z.string().optional().describe('Market, e.g. "ETH-USD" (default BTC-USD)'),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    ({ side, size }) =>
+    ({ side, size, symbol }) =>
       run(async () => {
-        const [m, cfg] = await Promise.all([client.market(), client.config()]);
+        const [m, cfg] = await Promise.all([client.market(symbol), client.config()]);
         const qty = Number(size);
         const mid = Number(m.mid);
         if (!m.book || !m.mid) throw new ArgusApiError(503, 'unavailable', 'The order book is not available right now');
@@ -150,7 +151,7 @@ export function createArgusMcpServer(client: ArgusClient, opts: { pollMs?: numbe
           minimumOrderUsd: m.rules ? Number(m.rules.minNotional) : null,
         };
         return ok(
-          `A market ${side} of ${size} BTC would cost about ${data.marketOrder.totalCostBps} bps ($${data.marketOrder.totalCostUsd}); filled as maker through Argus about ${data.makerThroughArgus.totalCostBps} bps.`,
+          `A market ${side} of ${size} ${(m.symbol ?? 'BTC-USD').split('-')[0]} would cost about ${data.marketOrder.totalCostBps} bps ($${data.marketOrder.totalCostUsd}); filled as maker through Argus about ${data.makerThroughArgus.totalCostBps} bps.`,
           data,
         );
       }),
@@ -161,12 +162,13 @@ export function createArgusMcpServer(client: ArgusClient, opts: { pollMs?: numbe
     {
       title: 'Start an execution',
       description:
-        'Works a BTC-USD order as a post-only maker order on Strike, moving when outbid but never past maxSlippageBps from the price at the start, and finishing at the deadline with the chosen fallback. ' +
+        'Works a BTC-USD, ETH-USD or SOL-USD order as a post-only maker order on Strike, moving when outbid but never past maxSlippageBps from the price at the start, and finishing at the deadline with the chosen fallback. ' +
         'mode "paper" trades against the real order book without placing orders and is the default; use "live" only when the user explicitly asks to trade real funds. ' +
         'Set waitSeconds (up to 120) to wait for it to finish and get the receipt in the same call.',
       inputSchema: {
         side: z.enum(['buy', 'sell']),
-        size: z.string().regex(/^\d+(\.\d+)?$/).describe('Size in BTC, e.g. "0.002"'),
+        symbol: z.string().optional().describe('Market, e.g. "ETH-USD" (default BTC-USD)'),
+        size: z.string().regex(/^\d+(\.\d+)?$/).describe('Size in the asset, e.g. "0.002" BTC or "0.05" ETH'),
         mode: z.enum(['paper', 'live']).default('paper'),
         deadlineSec: z.number().int().min(10).max(3600).default(300).describe('Seconds to work the order before the fallback'),
         maxSlippageBps: z.number().min(1).max(500).default(10).describe('Never pay more (or sell for less) than this many bps from the price at the start'),

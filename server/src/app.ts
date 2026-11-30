@@ -8,7 +8,7 @@ import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import type { Config } from './config.js';
 import type { FastifyRequest } from 'fastify';
-import type { Exchange } from './exchange/Exchange.js';
+import { marketOf, type Exchange } from './exchange/Exchange.js';
 import type { ExecutionManager } from './engine/ExecutionManager.js';
 import type { Store } from './store/Store.js';
 import { registerRoutes } from './api/routes.js';
@@ -81,6 +81,7 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     makerFee: config.makerFee,
     liveConfigured: config.liveConfigured,
     liveNotConfiguredReason: config.liveNotConfiguredReason,
+    symbols: opts.exchange?.markets?.size ? [...opts.exchange.markets.keys()] : [config.symbol],
   }));
 
   if (opts.exchange && opts.manager && opts.store) {
@@ -92,9 +93,14 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     }
     if (opts.apiKeys) registerKeys(app, opts.apiKeys, opts.manager, auth.sessionOwner);
     const market = opts.exchange.market;
-    app.get('/api/market', async () => ({ ...marketView(market, config.symbol), ...market.health() }));
+    app.get<{ Querystring: { symbol?: string } }>('/api/market', async (req, reply) => {
+      const q = req.query.symbol?.trim().toUpperCase();
+      const m = q ? marketOf(opts.exchange!, q.endsWith('-USD') ? q : `${q}-USD`) : market;
+      if (!m) return reply.code(404).send({ error: `Argus doesn't follow ${q}` });
+      return { ...marketView(m, m.symbol), ...m.health() };
+    });
     registerRoutes(app, { config, manager: opts.manager, store: opts.store, ownerOf: auth.ownerOf, callerOf: auth.caller });
-    registerLive(app, market, opts.manager, config.symbol, auth.ownerOf);
+    registerLive(app, opts.exchange.markets?.size ? [...opts.exchange.markets.values()] : [market], opts.manager, auth.ownerOf);
     if (opts.idempotency) {
       registerV1(app, {
         manager: opts.manager,

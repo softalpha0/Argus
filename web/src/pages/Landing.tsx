@@ -160,14 +160,14 @@ const PRODUCTS: { title: string; sub: string; live: boolean; points: string[]; h
   { title: 'Execution engine', sub: 'Maker-first, for agents.', live: true, points: ['Post-only orders from the live L3 queue', 'Never past your price limit', 'A verifiable receipt per run'], href: '#/developers', cta: 'Get API access' },
   { title: 'Telegraph checks', sub: "Never trade on one venue's word.", live: true, points: ['3 independent paid miners, median price', 'Liquidity plan: keep, slow down or refuse', 'Re-check before any market order'], href: '#/telegraph', cta: 'See every payment' },
   { title: 'Telegraph miner', sub: 'Strike prices, sold back.', live: true, points: ['CRYPTO_PRICE_USD for BTC, ETH, SOL, XRP, BNB', 'Read from Strike mainnet order books', 'Confidence and plain-language reason'], href: 'https://github.com/softalpha0/Argus/blob/telegraph-s2/telegraph/miner.yaml', cta: 'Miner YAML' },
-  { title: 'More markets', sub: 'One API, many books.', live: false, points: ['ETH and SOL perps on Strike', 'More venues behind the same API', 'Live mainnet trading'], href: '#/docs', cta: 'Read the docs' },
+  { title: 'Three markets', sub: 'BTC, ETH and SOL.', live: true, points: ['BTC-USD, ETH-USD and SOL-USD perps on Strike', 'Each order on its own live L3 book', 'Telegraph price check for each asset'], href: '#/trade', cta: 'Trade now' },
 ];
 
 const STORY: [string, string, string][] = [
   ['01', 'Built', 'Won the Strike Hackathon with maker-first execution for AI agents on Strike’s live L3 order book: queue-aware orders, receipts, an MCP server and webhooks.'],
   ['02', 'Verified', 'Added Telegraph. Before any order risks money, Argus pays independent miners for the price and the liquidity, and re-checks before every deadline market order.'],
   ['03', 'Two-way', 'Argus now sells Strike’s live prices back to the Telegraph network as a miner, so other agents can use the same book.'],
-  ['04', 'Next', 'ETH and SOL markets, more venues behind one API, and live trading on Strike mainnet.'],
+  ['04', 'Next', 'More venues behind one API, an on-chain pool venue, and live trading on Strike mainnet.'],
 ];
 
 export default function Landing() {

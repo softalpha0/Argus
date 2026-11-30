@@ -23,6 +23,7 @@ interface ServerConfig {
   makerFee: string;
   liveConfigured: boolean;
   liveNotConfiguredReason: string | null;
+  symbols?: string[];
 }
 
 function Header({ env }: { env: string }) {

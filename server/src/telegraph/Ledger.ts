@@ -35,6 +35,8 @@ export interface LedgerEntry {
   /** The execution it belongs to, or null when the order was refused before it started. */
   executionId: string | null;
   mode: 'paper' | 'live';
+  /** The market, e.g. "ETH-USD". */
+  symbol?: string;
   side: 'buy' | 'sell';
   size: string;
   kind: LedgerKind;
@@ -63,6 +65,7 @@ export interface OrderContext {
   executionId: string | null;
   network: 'mainnet' | 'testnet';
   mode: 'paper' | 'live';
+  symbol?: string;
   side: 'buy' | 'sell';
   size: string;
 }

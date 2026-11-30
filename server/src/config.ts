@@ -33,7 +33,10 @@ export const HOSTS: Record<StrikeEnv, StrikeHosts> = {
 export interface Config {
   env: StrikeEnv;
   hosts: StrikeHosts;
+  /** The primary market (the default for orders and the landing page). */
   symbol: string;
+  /** Every market this server follows and trades (SYMBOLS, comma-separated; the primary first). */
+  symbols: string[];
   port: number;
   dataDir: string;
   /** Postgres connection string; when unset, data is kept in files under dataDir. */
@@ -122,6 +125,13 @@ function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: S
   };
 }
 
+/** SYMBOLS (default BTC-USD, ETH-USD, SOL-USD), with SYMBOL first and no duplicates. */
+function marketList(env: NodeJS.ProcessEnv): string[] {
+  const primary = (env.SYMBOL ?? 'BTC-USD').trim().toUpperCase();
+  const rest = (env.SYMBOLS ?? 'BTC-USD,ETH-USD,SOL-USD').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+  return [...new Set([primary, ...rest])];
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const strikeEnv = (env.STRIKE_ENV ?? 'mainnet').trim() as StrikeEnv;
   if (strikeEnv !== 'mainnet' && strikeEnv !== 'testnet') {
@@ -153,6 +163,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     env: strikeEnv,
     hosts: HOSTS[strikeEnv],
     symbol: (env.SYMBOL ?? 'BTC-USD').trim(),
+    symbols: marketList(env),
     port: intVar(env, 'PORT', 8080),
     dataDir,
     databaseUrl: env.DATABASE_URL?.trim() || null,

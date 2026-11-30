@@ -40,7 +40,13 @@ export function parseExecutionBody(body: unknown): ExecutionParams {
   if (typeof preset !== 'string' || !Object.hasOwn(PATIENCE, preset)) throw new UserError('preset must be patient, balanced or fast');
   const fallback = b.fallback ?? 'market';
   if (fallback !== 'market' && fallback !== 'cancel') throw new UserError('fallback must be "market" or "cancel"');
-  return { mode, side: b.side, size, deadlineSec, maxSlippageBps, preset, fallback };
+  let symbol: string | undefined;
+  if (b.symbol !== undefined && b.symbol !== null && b.symbol !== '') {
+    if (typeof b.symbol !== 'string' || !/^[A-Za-z0-9]{2,10}(-USD)?$/i.test(b.symbol.trim())) throw new UserError('symbol must look like "BTC-USD", "ETH-USD" or "SOL-USD"');
+    const s = b.symbol.trim().toUpperCase();
+    symbol = s.endsWith('-USD') ? s : `${s}-USD`;
+  }
+  return { mode, symbol, side: b.side, size, deadlineSec, maxSlippageBps, preset, fallback };
 }
 
 /** Live executions are private to their owner; paper ones are public. */
@@ -76,9 +82,9 @@ export function registerRoutes(app: FastifyInstance, d: RouteDeps): void {
       .filter((e) => canSee(e, viewer))
       .slice(-20)
       .reverse()
-      .map(({ id, mode, side, size, state, createdAt, endedAt, report }) => {
+      .map(({ id, mode, symbol, side, size, state, createdAt, endedAt, report }) => {
         const r = report as { savings?: string | null; filledSize?: string } | null | undefined;
-        return { id, mode, side, size, state, createdAt, endedAt, savings: r?.savings ?? null, filled: r?.filledSize ?? null };
+        return { id, mode, symbol: symbol ?? null, side, size, state, createdAt, endedAt, savings: r?.savings ?? null, filled: r?.filledSize ?? null };
       });
     return { running, recent };
   });
@@ -119,6 +125,7 @@ export function registerRoutes(app: FastifyInstance, d: RouteDeps): void {
     return {
       id: j.id,
       mode: j.mode,
+      symbol: j.symbol ?? null,
       side: j.side,
       size: j.size,
       state: j.state,

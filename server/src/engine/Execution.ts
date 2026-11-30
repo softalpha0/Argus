@@ -10,6 +10,8 @@ import { PostOnlyRejected, type Fill, type Venue, type WorkingOrder } from './Ve
 
 export interface ExecutionParams {
   mode: 'paper' | 'live';
+  /** The market, e.g. "ETH-USD"; the server's primary market when omitted. */
+  symbol?: string;
   side: Side;
   size: Decimal;
   deadlineSec: number;
@@ -99,6 +101,11 @@ export class Execution extends EventEmitter<ExecutionEvents> {
   guard!: Decimal;
   deadline!: number;
   private prefetched = false;
+
+  /** The traded asset, e.g. "BTC", for messages. */
+  get asset(): string {
+    return (this.params.symbol ?? 'BTC-USD').split(/[-/_]/)[0]!.toUpperCase();
+  }
   working: WorkingOrder | null = null;
   filled = new Decimal(0);
   fills: RecordedFill[] = [];
@@ -152,7 +159,7 @@ export class Execution extends EventEmitter<ExecutionEvents> {
     this.d.venue.on('fill', (f) => this.onFill(f));
     this.d.venue.on('error', (e) => void this.fail(e.message));
     this.d.venue.on('update', () => this.emit('change', this));
-    this.log('info', `Started: ${this.params.side} ${this.params.size} BTC within ${this.params.deadlineSec} s, limit ${this.guard} (arrival mid ${mid.toDecimalPlaces(2)})`);
+    this.log('info', `Started: ${this.params.side} ${this.params.size} ${this.asset} within ${this.params.deadlineSec} s, limit ${this.guard} (arrival mid ${mid.toDecimalPlaces(2)})`);
     for (const note of this.d.startNotes ?? []) this.log('info', note);
     this.timer = setInterval(() => void this.step(), this.d.tickMs ?? 250);
     void this.step();
@@ -180,7 +187,7 @@ export class Execution extends EventEmitter<ExecutionEvents> {
     };
     rec.checks = f.checks; // same object; the venue fills it in later and fires 'update'
     this.fills.push(rec);
-    this.log('fill', `Filled ${f.size} BTC at ${f.price} as ${f.isMaker ? 'maker' : 'taker'} (${this.filled}/${this.params.size})`);
+    this.log('fill', `Filled ${f.size} ${this.asset} at ${f.price} as ${f.isMaker ? 'maker' : 'taker'} (${this.filled}/${this.params.size})`);
     this.emit('fill', this, rec);
     if (this.remaining.lte(0) && this.state === 'working') void this.finish('done', 'Fully filled');
   }
@@ -255,7 +262,7 @@ export class Execution extends EventEmitter<ExecutionEvents> {
         const small = this.tooSmall(d.price, 'limit');
         if (small) {
           await this.cancelWorking();
-          await this.finish('done', `Stopped with ${this.remaining} BTC left: ${small}`);
+          await this.finish('done', `Stopped with ${this.remaining} ${this.asset} left: ${small}`);
           return;
         }
         const clientId = `argus-${this.id}-${++this.orderSeq}`;
@@ -292,13 +299,13 @@ export class Execution extends EventEmitter<ExecutionEvents> {
         const ref = (this.params.side === 'buy' ? this.d.book.bestAsk() : this.d.book.bestBid())?.price ?? this.arrivalMid;
         const small = this.tooSmall(ref, 'market');
         if (small) {
-          await this.finish('done', `Deadline reached with ${this.remaining} BTC left, but ${small.charAt(0).toLowerCase()}${small.slice(1)}`);
+          await this.finish('done', `Deadline reached with ${this.remaining} ${this.asset} left, but ${small.charAt(0).toLowerCase()}${small.slice(1)}`);
           return;
         }
         if (this.d.preCross) {
           const check = await this.runPreCross(ref);
           if (!check.ok) {
-            await this.finish('done', `Deadline reached; refused the market order: ${check.reason}. Cancelled the remaining ${this.remaining} BTC.`);
+            await this.finish('done', `Deadline reached; refused the market order: ${check.reason}. Cancelled the remaining ${this.remaining} ${this.asset}.`);
             return;
           }
           this.log('info', `Re-checked the price before the market order: ${check.reason}`);
@@ -311,7 +318,7 @@ export class Execution extends EventEmitter<ExecutionEvents> {
           clientId: `argus-${this.id}-m${++this.orderSeq}`,
         });
         const got = fills.reduce((s, f) => s.plus(f.size), new Decimal(0));
-        await this.finish('done', got.gt(0) ? `Market order filled ${got} BTC` : 'Market order found no liquidity within your limit');
+        await this.finish('done', got.gt(0) ? `Market order filled ${got} ${this.asset}` : 'Market order found no liquidity within your limit');
         return;
       }
     }
@@ -341,7 +348,7 @@ export class Execution extends EventEmitter<ExecutionEvents> {
     try {
       this.state = 'finishing';
       await this.cancelWorking();
-      await this.finish('done', `Deadline passed while the order book was offline. Cancelled the remaining ${this.remaining} BTC instead of trading on stale data.`);
+      await this.finish('done', `Deadline passed while the order book was offline. Cancelled the remaining ${this.remaining} ${this.asset} instead of trading on stale data.`);
     } catch (err) {
       await this.fail(`Deadline passed while the order book was offline and the cancel failed: ${(err as Error).message}`);
     } finally {
@@ -389,6 +396,7 @@ export class Execution extends EventEmitter<ExecutionEvents> {
     this.report = buildReport({
       side: this.params.side,
       requestedSize: this.params.size,
+      asset: this.asset,
       arrivalMid: this.arrivalMid,
       fills: this.rawFills,
       argusFeeBps: this.d.argusFeeBps,
@@ -425,6 +433,7 @@ export class Execution extends EventEmitter<ExecutionEvents> {
     return {
       id: this.id,
       mode: this.params.mode,
+      symbol: this.params.symbol ?? null,
       side: this.params.side,
       size: this.params.size.toString(),
       deadlineSec: this.params.deadlineSec,

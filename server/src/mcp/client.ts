@@ -59,7 +59,7 @@ export class ArgusClient {
     return json as T;
   }
 
-  market = () => this.call<MarketSnapshot>('GET', '/api/market');
+  market = (symbol?: string) => this.call<MarketSnapshot>('GET', `/api/market${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ''}`);
   config = () => this.call<ServerConfig>('GET', '/api/config');
   execute = (body: Record<string, unknown>, idempotencyKey: string = randomUUID()) =>
     this.call<Record<string, unknown>>('POST', '/v1/executions', body, { 'idempotency-key': idempotencyKey });

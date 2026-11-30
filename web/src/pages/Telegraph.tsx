@@ -53,7 +53,7 @@ function Entry({ e, node }: { e: LedgerEntry; node: string }) {
         <td className="py-2 pr-3 text-sm">
           {KIND[e.kind]}
           <div className="text-xs text-neutral-500">
-            {e.mode} {e.side} {e.size} BTC ·{' '}
+            {e.mode} {e.side} {e.size} {(e.symbol ?? 'BTC-USD').split('-')[0]} ·{' '}
             {e.executionId ? (
               <a href={`#/x/${e.executionId}`} onClick={(ev) => ev.stopPropagation()} className="underline underline-offset-2 hover:text-neutral-200">
                 {e.executionId}

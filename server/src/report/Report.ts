@@ -18,6 +18,8 @@ export interface BookLevelLite {
 export interface ReportInput {
   side: Side;
   requestedSize: Decimal;
+  /** Asset name for notes, e.g. "ETH" (default BTC). */
+  asset?: string;
   arrivalMid: Decimal;
   fills: ReportFill[];
   argusFeeBps: number;
@@ -100,7 +102,7 @@ export function buildReport(inp: ReportInput): ExecutionReport {
     if (shortfall.gt(0)) {
       const last = inp.arrivalOpposite.at(-1)!.price;
       baselineCost = baselineCost.plus(last.minus(inp.arrivalMid).mul(shortfall).mul(sign)).plus(last.mul(shortfall).mul(inp.takerFee));
-      notes.push(`The stored book at arrival only covered ${walk.filled} BTC; the remaining ${shortfall} BTC is priced at the deepest level seen.`);
+      notes.push(`The stored book at arrival only covered ${walk.filled} ${inp.asset ?? 'BTC'}; the remaining ${shortfall} ${inp.asset ?? 'BTC'} is priced at the deepest level seen.`);
     }
   }
   const savings = baselineCost ? baselineCost.minus(totalCost) : null;
@@ -108,7 +110,7 @@ export function buildReport(inp: ReportInput): ExecutionReport {
   const makerShare = Q.gt(0) ? makerSize.div(Q) : ZERO;
 
   if (Q.isZero()) notes.push('Nothing filled, so there is nothing to compare.');
-  else if (Q.lt(inp.requestedSize)) notes.push(`Only ${Q} of ${inp.requestedSize} BTC filled. The comparison covers the filled part.`);
+  else if (Q.lt(inp.requestedSize)) notes.push(`Only ${Q} of ${inp.requestedSize} ${inp.asset ?? 'BTC'} filled. The comparison covers the filled part.`);
 
   const pcWord = inp.side === 'buy' ? '(avg − arrival mid) × Q' : '(arrival mid − avg) × Q';
   const steps: ReportStep[] = [

@@ -50,6 +50,7 @@ export interface LedgerEntry {
   network: string;
   executionId: string | null;
   mode: 'paper' | 'live';
+  symbol?: string;
   side: 'buy' | 'sell';
   size: string;
   kind: 'pre-trade' | 'liquidity' | 'pre-cross';

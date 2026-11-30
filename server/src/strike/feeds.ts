@@ -14,9 +14,9 @@ export class MarketFeeds {
   rules: SymbolRules | null = null;
   private rulesTimer: NodeJS.Timeout | null = null;
 
-  constructor(private readonly config: Config, private readonly logger: Logger) {
-    this.l3 = new L3Client({ symbol: config.symbol, wsUrl: config.hosts.l3Ws, restUrl: config.hosts.rest, logger: logger.child({ mod: 'l3' }) });
-    this.tape = new TapeClient({ symbol: config.symbol, wsUrl: config.hosts.priceWs, logger: logger.child({ mod: 'tape' }) });
+  constructor(private readonly config: Config, private readonly logger: Logger, readonly symbol: string = config.symbol) {
+    this.l3 = new L3Client({ symbol, wsUrl: config.hosts.l3Ws, restUrl: config.hosts.rest, logger: logger.child({ mod: 'l3' }) });
+    this.tape = new TapeClient({ symbol, wsUrl: config.hosts.priceWs, logger: logger.child({ mod: 'tape' }) });
     this.model = new MarketModel(this.l3.book);
     // Listeners registered here run before any added later, so the model is current for executions.
     this.l3.on('update', (u, res) => this.model.onUpdate(u, res));
@@ -40,9 +40,9 @@ export class MarketFeeds {
     const backoff = new Backoff(1000, 30_000);
     for (;;) {
       try {
-        this.rules = await fetchSymbolRules(this.config.hosts.marketRest, this.config.symbol);
+        this.rules = await fetchSymbolRules(this.config.hosts.marketRest, this.symbol);
         this.logger.info(
-          { tick: this.rules.tickSize.toString(), step: this.rules.stepSize.toString(), minQty: this.rules.minQty.toString(), minNotional: this.rules.minNotional.toString() },
+          { symbol: this.symbol, tick: this.rules.tickSize.toString(), step: this.rules.stepSize.toString(), minQty: this.rules.minQty.toString(), minNotional: this.rules.minNotional.toString() },
           'exchange info loaded',
         );
         // Refresh hourly in case filters change.

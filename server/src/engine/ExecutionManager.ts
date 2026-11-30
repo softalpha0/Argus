@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Decimal } from 'decimal.js';
 import type { Logger } from 'pino';
 import type { Config } from '../config.js';
-import type { Exchange } from '../exchange/Exchange.js';
+import { assetOf, marketOf, type Exchange, type MarketData } from '../exchange/Exchange.js';
 import type { Store, StoredExecution } from '../store/Store.js';
 import type { ApiKeyRecord } from '../users/ApiKeys.js';
 import { Execution, type ExecutionDeps, type ExecutionParams, type RecordedFill } from './Execution.js';
@@ -44,7 +44,8 @@ export interface ExecutionMeta {
 
 export class ExecutionManager extends EventEmitter<ManagerEvents> {
   private active = new Map<string, Execution>();
-  private paperVenues = new Map<string, PaperVenue>();
+  /** Paper venues by execution id, each fed by its own market's book. */
+  private paperVenues = new Map<string, { venue: PaperVenue; symbol: string }>();
   private meta = new Map<string, ExecutionMeta>();
   private priceCheck: PriceCheck | null = null;
   private ledger: TelegraphLedger | null = null;
@@ -59,12 +60,15 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     private readonly now: () => number = Date.now,
   ) {
     super();
-    exchange.market.on('update', (u, res) => {
-      for (const v of this.paperVenues.values()) v.onUpdate(u, res);
-    });
-    exchange.market.on('synced', () => {
-      for (const v of this.paperVenues.values()) v.onResync();
-    });
+    const markets = exchange.markets?.size ? [...exchange.markets.values()] : [exchange.market];
+    for (const m of markets) {
+      m.on('update', (u, res) => {
+        for (const v of this.paperVenues.values()) if (v.symbol === m.symbol) v.venue.onUpdate(u, res);
+      });
+      m.on('synced', () => {
+        for (const v of this.paperVenues.values()) if (v.symbol === m.symbol) v.venue.onResync();
+      });
+    }
   }
 
   /** Buy a ranked price from Telegraph before every execution (see TELEGRAPH_MODE). */
@@ -78,16 +82,31 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
   }
 
   /** Buys Telegraph's consensus price for the venue mid. Enforcement happens in create(). */
-  private async runPriceCheck(): Promise<TelegraphCheck | undefined> {
+  private async runPriceCheck(market: MarketData): Promise<TelegraphCheck | undefined> {
     const pc = this.priceCheck;
     if (!pc) return undefined;
-    const mid = this.exchange.market.book.mid();
+    const mid = market.book.mid();
     if (!mid) throw new UserError('No market price yet, try again in a moment');
-    return pc.check(this.exchange.market.symbol ?? this.config.symbol, new Decimal(mid.toString()));
+    return pc.check(market.symbol, new Decimal(mid.toString()));
+  }
+
+  /** The market an order trades on; a symbol this server doesn't follow is a 400. */
+  marketFor(symbol?: string | null): MarketData {
+    const m = marketOf(this.exchange, symbol);
+    if (!m) {
+      const list = this.exchange.markets?.size ? [...this.exchange.markets.keys()].join(', ') : this.exchange.market.symbol;
+      throw new UserError(`Argus doesn't trade ${symbol} here. Markets: ${list}`);
+    }
+    return m;
+  }
+
+  /** The on-chain pool read is a BTC reference (WBTC/USDC); other markets plan from Strike's own book. */
+  private poolReadFits(market: MarketData): boolean {
+    return assetOf(market.symbol) === assetOf(this.config.symbol);
   }
 
   private orderContext(id: string | null, params: ExecutionParams): OrderContext {
-    return { executionId: id, network: this.config.env, mode: params.mode, side: params.side, size: params.size.toString() };
+    return { executionId: id, network: this.config.env, mode: params.mode, symbol: params.symbol ?? this.config.symbol, side: params.side, size: params.size.toString() };
   }
 
   /**
@@ -100,6 +119,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     id: string,
     symbol: string,
     params: ExecutionParams,
+    market: MarketData = this.exchange.market,
   ): Pick<ExecutionDeps, 'preCross' | 'preCrossTimeoutMs' | 'preCrossFailOpen' | 'preCrossPrefetch' | 'preCrossLeadMs'> {
     const pc = this.priceCheck;
     if (!pc) return {};
@@ -120,7 +140,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       preCrossFailOpen: !enforce,
       preCrossLeadMs: timeoutMs,
       preCrossPrefetch: () => {
-        const mid = this.exchange.market.book.mid();
+        const mid = market.book.mid();
         if (!mid) return;
         const check = buy(new Decimal(mid.toString()));
         check.catch(() => undefined);
@@ -150,23 +170,26 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
    * The liquidity plan: walks Strike's book for this order and buys the market-wide read in parallel with the price
    * check. Enforce mode refuses an order a market fill would push past its limit; thin depth switches to "patient".
    */
-  private async runLiquidity(params: ExecutionParams): Promise<LiquidityPlan | undefined> {
+  private async runLiquidity(params: ExecutionParams, book: MarketData): Promise<LiquidityPlan | undefined> {
     const pc = this.priceCheck;
     if (!pc?.liquidity) return undefined;
     let market = null;
-    try {
-      market = await pc.liquidity.read();
-    } catch (err) {
-      this.logger.warn({ err: (err as Error).message }, 'liquidity read failed');
+    if (this.poolReadFits(book)) {
+      try {
+        market = await pc.liquidity.read();
+      } catch (err) {
+        this.logger.warn({ err: (err as Error).message }, 'liquidity read failed');
+      }
     }
-    const strike = walkStrikeBook(this.exchange.market.book, params.side, params.size);
+    const strike = walkStrikeBook(book.book, params.side, params.size);
     const plan = planLiquidity(strike, market, { maxSlippageBps: params.maxSlippageBps, preset: params.preset, settings: pc.liquidity.config });
     this.logger.info({ action: plan.action, reasons: plan.reasons, poolUsd: market?.liquidityUsd, slipBps: strike.slippageBps }, 'telegraph liquidity plan');
     return plan;
   }
 
   async create(params: ExecutionParams, owner: string | null, opts: CreateOptions = {}): Promise<Execution> {
-    const market = this.exchange.market;
+    const market = this.marketFor(params.symbol);
+    params = { ...params, symbol: market.symbol };
     const rules = market.rules;
     if (!rules) throw new UserError('Market rules are still loading, try again in a moment');
     if (!market.isLive) throw new UserError('The order book is resyncing, try again in a moment');
@@ -197,7 +220,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       }
     }
     const checkedAt = this.now();
-    const [priceRes, liquidityRes] = await Promise.allSettled([this.runPriceCheck(), this.runLiquidity(params)]);
+    const [priceRes, liquidityRes] = await Promise.allSettled([this.runPriceCheck(market), this.runLiquidity(params, market)]);
     const telegraph = priceRes.status === 'fulfilled' ? priceRes.value : undefined;
     const liquidity = liquidityRes.status === 'fulfilled' ? liquidityRes.value : undefined;
     const liquidityRefused = enforce && liquidity?.action === 'refuse';
@@ -230,7 +253,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     let venue: Venue;
     if (params.mode === 'live') {
       try {
-        venue = await this.exchange.createLiveVenue(owner!, id);
+        venue = await this.exchange.createLiveVenue(owner!, id, market.symbol);
       } catch (err) {
         if (err instanceof UserError) throw err;
         const status = (err as { status?: number }).status;
@@ -238,7 +261,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       }
     } else {
       const pv = new PaperVenue(market.book, { makerFee: this.config.makerFee, takerFee: this.config.takerFee });
-      this.paperVenues.set(id, pv);
+      this.paperVenues.set(id, { venue: pv, symbol: market.symbol });
       venue = pv;
     }
 
@@ -255,7 +278,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       logger: this.logger.child({ exec: id }),
       minActionGapMs: 500,
       bookLive: () => market.isLive,
-      ...this.preCrossFor(id, market.symbol ?? this.config.symbol, params),
+      ...this.preCrossFor(id, market.symbol, params, market),
       startNotes: liquidity
         ? [`Telegraph liquidity read: ${liquidity.action === 'patient' ? 'working slowly. ' : liquidity.action === 'refuse' ? 'record mode, going ahead. ' : ''}${liquidity.reasons.join('. ')}`]
         : [],
@@ -288,7 +311,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
 
   /** Per-order and per-day USD limits for executions started with an API key. */
   private checkLimits(key: ApiKeyRecord, params: ExecutionParams): void {
-    const mid = this.exchange.market.book.mid();
+    const mid = this.marketFor(params.symbol).book.mid();
     if (!mid) throw new UserError('No market price yet, try again in a moment');
     const notional = params.size.mul(mid).toNumber();
     if (notional > key.limits.maxOrderUsd) {

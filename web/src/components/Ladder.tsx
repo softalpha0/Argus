@@ -5,12 +5,14 @@ interface Props {
   bids: BookLevel[];
   asks: BookLevel[];
   rows?: number;
+  /** Size column header, e.g. "ETH". */
+  asset?: string;
   /** Highlight our resting order. */
   ours?: { side: 'buy' | 'sell'; price: string; publicLinked?: boolean; place?: number | null; size?: string } | null;
 }
 
 /** L3 ladder: each price level shows its orders in queue order as segments. */
-export default function Ladder({ bids, asks, rows = 8, ours }: Props) {
+export default function Ladder({ bids, asks, rows = 8, ours, asset }: Props) {
   const a = asks.slice(0, rows).reverse();
   const b = bids.slice(0, rows);
   const max = Math.max(...[...a, ...b].map((l) => Number(l.total)), 0.000001);
@@ -38,7 +40,7 @@ export default function Ladder({ bids, asks, rows = 8, ours }: Props) {
       <div className="grid grid-cols-[5.5rem_1fr_5.5rem] gap-2 px-2 pb-1 text-[11px] uppercase tracking-wider text-neutral-500">
         <span>Price</span>
         <span>Orders in line</span>
-        <span className="text-right">BTC</span>
+        <span className="text-right">{asset ?? 'BTC'}</span>
       </div>
       {a.map((l) => <Row key={`a${l.price}`} l={l} side="sell" />)}
       <div className="my-1 border-t border-dashed border-ink-600" />

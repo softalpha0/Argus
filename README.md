@@ -115,6 +115,10 @@ To re-check every payment yourself, run `npm run telegraph:verify -w server` aga
 
 ---
 
+## Markets
+
+Argus trades **BTC-USD, ETH-USD and SOL-USD** perpetuals on Strike, each on its own live L3 book (`SYMBOLS`, the primary `SYMBOL` first). Pick the market with `"symbol": "ETH-USD"` in `POST /v1/executions`, the `symbol` argument of the MCP tools, or the market picker on the Trade page. Each order gets that market's rules, paper fills, Telegraph price check, liquidity plan and deadline re-check. The on-chain pool read is a BTC gauge (WBTC/USDC), so ETH and SOL orders plan from Strike's own book. `GET /api/market?symbol=ETH` returns one market's book.
+
 ## Telegraph miner
 
 Argus also sells data to the Telegraph network. It is a miner for `CRYPTO_PRICE_USD` (YAML: [`telegraph/miner.yaml`](telegraph/miner.yaml), served at `/telegraph/miner.yaml`). It answers with the live USD price of BTC, ETH, SOL, XRP or BNB, taken from Strike Finance's mainnet perpetual order books. That is a different source from the spot-exchange miners Argus itself pays.

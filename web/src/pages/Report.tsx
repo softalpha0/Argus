@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import type { ExecEvent, ExecFill, Report as R } from '../lib/types';
-import { btc, pct, time, usd } from '../lib/format';
+import { pct, qty, time, usd } from '../lib/format';
 import SavingsBreakdown from '../components/SavingsBreakdown';
 import TelegraphPanel from '../components/TelegraphPanel';
 import type { TgExecutionView } from '../lib/telegraph';
@@ -9,6 +9,7 @@ import type { TgExecutionView } from '../lib/telegraph';
 interface ReportResponse {
   id: string;
   mode: string;
+  symbol?: string | null;
   side: 'buy' | 'sell';
   size: string;
   state: string;
@@ -56,7 +57,7 @@ export default function Report({ id }: { id: string }) {
     <div className="grid gap-6">
       <header className="grid gap-1">
         <h1 className="text-xl font-semibold">
-          {r.side === 'buy' ? 'Bought' : 'Sold'} {btc(rep.filledSize)} <span className="text-neutral-500">of {btc(r.size)}</span>
+          {r.side === 'buy' ? 'Bought' : 'Sold'} {qty(rep.filledSize, r.symbol)} <span className="text-neutral-500">of {qty(r.size, r.symbol)}</span>
         </h1>
         <p className="text-sm text-neutral-400">
           {live ? 'Live' : 'Paper'} · {time(r.createdAt)}–{time(r.endedAt)} · {r.state}

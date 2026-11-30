@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useLive } from '../lib/live';
 import { isFinished, type Execution as Ex } from '../lib/types';
-import { btc, duration, time, usd } from '../lib/format';
+import { assetOf, duration, qty, time, usd } from '../lib/format';
 import Ladder from '../components/Ladder';
 import QueueMeter from '../components/QueueMeter';
 import TelegraphPanel from '../components/TelegraphPanel';
 import type { TgExecutionView } from '../lib/telegraph';
 
 export default function Execution({ id }: { id: string }) {
-  const { executions, market } = useLive();
+  const { executions, markets } = useLive();
   const [initial, setInitial] = useState<(Ex & { telegraph?: TgExecutionView | null }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -20,6 +20,7 @@ export default function Execution({ id }: { id: string }) {
 
   const ex = executions[id] ?? initial;
   const finished = ex ? isFinished(ex) : false;
+  const market = markets[ex?.symbol ?? 'BTC-USD'] ?? null;
   // The live feed doesn't carry the Telegraph checks: fetch them again once the order finishes (the re-check runs last).
   useEffect(() => {
     if (finished) api<Ex & { telegraph?: TgExecutionView | null }>(`/api/executions/${id}`).then(setInitial).catch(() => undefined);
@@ -43,7 +44,7 @@ export default function Execution({ id }: { id: string }) {
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-semibold">
-              <span className={ex.side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}>{ex.side === 'buy' ? 'Buying' : 'Selling'}</span> {btc(ex.size)}
+              <span className={ex.side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}>{ex.side === 'buy' ? 'Buying' : 'Selling'}</span> {qty(ex.size, ex.symbol)}
             </h1>
             <p className="text-sm text-neutral-400">
               {ex.mode === 'paper' ? 'Paper' : 'Live'} · limit {usd(ex.limitPrice, 0)} · arrival {usd(ex.arrivalMid, 1)} · {ex.preset}
@@ -60,7 +61,7 @@ export default function Execution({ id }: { id: string }) {
 
         <div className="grid gap-2 rounded-lg border border-ink-700 p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-            <span className="font-mono tabular-nums">{ex.filled} / {ex.size} BTC filled</span>
+            <span className="font-mono tabular-nums">{ex.filled} / {ex.size} {assetOf(ex.symbol)} filled</span>
             <span className="font-mono tabular-nums text-neutral-400">{done ? ex.state : `${duration(ex.timeLeftSec)} left`}</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-neutral-800">
@@ -69,7 +70,7 @@ export default function Execution({ id }: { id: string }) {
           {ex.working && q && !done && (
             <div className="grid gap-1 pt-2">
               <span className="text-xs uppercase tracking-wider text-neutral-500">Resting at {usd(ex.working.price, 0)}</span>
-              <QueueMeter place={q.place} sizeAhead={q.sizeAhead} estimating={q.estimating} etaSec={q.etaSec} />
+              <QueueMeter place={q.place} sizeAhead={q.sizeAhead} estimating={q.estimating} etaSec={q.etaSec} asset={assetOf(ex.symbol)} />
             </div>
           )}
           {!ex.working && !done && <p className="pt-2 text-sm text-neutral-400">{ex.status ?? 'Deciding where to place…'}</p>}
@@ -92,9 +93,10 @@ export default function Execution({ id }: { id: string }) {
       </div>
 
       <aside className="grid min-w-0 content-start gap-3">
-        <h2 className="text-sm uppercase tracking-wider text-neutral-500">Live order book</h2>
+        <h2 className="text-sm uppercase tracking-wider text-neutral-500">Live order book · {ex.symbol ?? 'BTC-USD'}</h2>
         {market?.book ? (
           <Ladder
+            asset={assetOf(ex.symbol)}
             bids={market.book.bids}
             asks={market.book.asks}
             rows={10}

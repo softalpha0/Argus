@@ -48,7 +48,8 @@ export class StrikeExchange implements Exchange {
   readonly id = 'strike';
   readonly name = 'Strike Finance';
   readonly market: StrikeMarket;
-  private readonly feeds: MarketFeeds;
+  readonly markets = new Map<string, StrikeMarket>();
+  private readonly feeds = new Map<string, MarketFeeds>();
   private clockTimer: NodeJS.Timeout | null = null;
 
   /** `accounts` is needed for live trading; scripts that only paper trade can pass null. */
@@ -57,8 +58,12 @@ export class StrikeExchange implements Exchange {
     private readonly accounts: Accounts | null,
     private readonly logger: Logger,
   ) {
-    this.feeds = new MarketFeeds(config, logger);
-    this.market = new StrikeMarket(this.feeds, config.symbol);
+    for (const symbol of config.symbols?.length ? config.symbols : [config.symbol]) {
+      const f = new MarketFeeds(config, symbol === config.symbol ? logger : logger.child({ market: symbol }), symbol);
+      this.feeds.set(symbol, f);
+      this.markets.set(symbol, new StrikeMarket(f, symbol));
+    }
+    this.market = this.markets.get(config.symbol)!;
   }
 
   async start(): Promise<void> {
@@ -78,21 +83,23 @@ export class StrikeExchange implements Exchange {
     this.clockTimer = setInterval(() => void resync(), 10 * 60_000);
     this.clockTimer.unref();
     // Feeds retry in the background until rules load; don't hold up the server for them.
-    void this.feeds.start();
+    for (const f of this.feeds.values()) void f.start();
   }
 
-  async createLiveVenue(owner: string, executionId: string): Promise<Venue> {
+  async createLiveVenue(owner: string, executionId: string, symbol: string = this.config.symbol): Promise<Venue> {
+    const feeds = this.feeds.get(symbol);
+    if (!feeds) throw new Error(`Argus doesn't trade ${symbol} here`);
     if (!this.accounts) throw new Error('Live trading is not available here');
     const rest = this.accounts.restFor(owner);
     const stream = this.accounts.streamFor(owner);
     // The stream must be up before the first order, or we'd miss its confirmation.
     await stream.waitReady(10_000);
     return new LiveVenue({
-      symbol: this.config.symbol,
+      symbol,
       rest,
       stream,
-      l3: this.feeds.l3,
-      tape: this.feeds.tape,
+      l3: feeds.l3,
+      tape: feeds.tape,
       argusFeeBps: this.config.argusFeeBps,
       logger: this.logger.child({ mod: 'live', exec: executionId }),
     });
@@ -100,6 +107,6 @@ export class StrikeExchange implements Exchange {
 
   stop(): void {
     if (this.clockTimer) clearInterval(this.clockTimer);
-    this.feeds.stop();
+    for (const f of this.feeds.values()) f.stop();
   }
 }

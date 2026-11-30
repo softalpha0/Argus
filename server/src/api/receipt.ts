@@ -9,6 +9,8 @@ export const RECEIPT_SCHEMA = 'argus.receipt.v1';
 export interface ExecutionSnapshot {
   id: string;
   mode: 'paper' | 'live';
+  /** The market, e.g. "ETH-USD" (absent on records from before multi-market). */
+  symbol?: string | null;
   side: 'buy' | 'sell';
   size: string;
   deadlineSec?: number;
@@ -146,7 +148,8 @@ function outcome(j: ExecutionSnapshot): 'filled' | 'partially_filled' | 'not_fil
 }
 
 /** The v1 view of an execution: stable field names for programs, no UI-only detail. */
-export function executionView(j: ExecutionSnapshot, venue: VenueInfo, meta: ExecutionMeta = {}) {
+export function executionView(j: ExecutionSnapshot, venueIn: VenueInfo, meta: ExecutionMeta = {}) {
+  const venue = j.symbol ? { ...venueIn, symbol: j.symbol } : venueIn;
   const w = j.working;
   return {
     object: 'execution' as const,
@@ -217,7 +220,8 @@ export function fillView(f: RecordedFill) {
  * a market order placed at the moment the execution started. Amounts are decimal
  * strings in USD; sizes in the base asset.
  */
-export function buildReceipt(j: ExecutionSnapshot, venue: VenueInfo, meta: ExecutionMeta = {}) {
+export function buildReceipt(j: ExecutionSnapshot, venueIn: VenueInfo, meta: ExecutionMeta = {}) {
+  const venue = j.symbol ? { ...venueIn, symbol: j.symbol } : venueIn;
   const r = j.report ?? null;
   const fills = (j.fills ?? []).map(fillView);
   const orders = (j.audit as { orders?: unknown[] } | null | undefined)?.orders ?? null;

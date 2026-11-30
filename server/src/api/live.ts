@@ -37,9 +37,8 @@ export function marketView(market: MarketData, symbol: string, depth = 20) {
 /** WS /live: market (≤ 4/s), execution (on change, ≤ 4/s each), fill, report. */
 export function registerLive(
   app: FastifyInstance,
-  market: MarketData,
+  markets: MarketData[],
   manager: ExecutionManager,
-  symbol: string,
   ownerOf: (req: FastifyRequest) => string | null,
 ): void {
   const clients = new Set<Client>();
@@ -56,9 +55,12 @@ export function registerLive(
     for (const c of clients) if (canSee({ mode: e.params.mode, owner: e.owner }, c.owner)) send(c, msg);
   };
 
-  let marketDirty = true;
-  market.on('update', () => (marketDirty = true));
-  market.on('state', () => (marketDirty = true));
+  // Each market is sent as its own "market" message (it carries its symbol), at most 4 times a second.
+  const dirty = new Set<MarketData>(markets);
+  for (const m of markets) {
+    m.on('update', () => dirty.add(m));
+    m.on('state', () => dirty.add(m));
+  }
   const dirtyExecs = new Map<string, Execution>();
   manager.on('change', (e) => dirtyExecs.set(e.id, e));
   manager.on('fill', (e, f) => broadcastExec(e, { type: 'fill', executionId: e.id, fill: f }));
@@ -70,9 +72,8 @@ export function registerLive(
 
   const timer = setInterval(() => {
     if (clients.size === 0) return;
-    if (marketDirty) {
-      marketDirty = false;
-      const text = JSON.stringify({ type: 'market', market: marketView(market, symbol) });
+    for (const m of dirty) {
+      const text = JSON.stringify({ type: 'market', market: marketView(m, m.symbol) });
       for (const c of clients) {
         if (c.ws.readyState !== 1) continue;
         try {
@@ -82,6 +83,7 @@ export function registerLive(
         }
       }
     }
+    dirty.clear();
     for (const e of dirtyExecs.values()) broadcastExec(e, { type: 'execution', execution: e.toJSON() });
     dirtyExecs.clear();
   }, 250);
@@ -105,7 +107,7 @@ export function registerLive(
     }
     const c: Client = { ws: socket, owner };
     clients.add(c);
-    send(c, { type: 'market', market: marketView(market, symbol) });
+    for (const m of markets) send(c, { type: 'market', market: marketView(m, m.symbol) });
     socket.on('close', () => clients.delete(c));
     socket.on('error', () => clients.delete(c));
   });

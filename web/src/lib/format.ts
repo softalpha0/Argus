@@ -5,6 +5,10 @@ export const usd = (v: string | number | null | undefined, digits?: number) => {
   return `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}`;
 };
 export const num = (v: string | number, digits = 2) => Number(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+/** "ETH-USD" -> "ETH". */
+export const assetOf = (symbol?: string | null) => (symbol ?? 'BTC-USD').split('-')[0]!.toUpperCase();
+/** A size with its asset, e.g. "0.05 ETH". */
+export const qty = (v: string | number, symbol?: string | null) => `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 8 })} ${assetOf(symbol)}`;
 export const btc = (v: string | number) => `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 8 })} BTC`;
 export const pct = (v: string | number, digits = 0) => `${(Number(v) * 100).toFixed(digits)}%`;
 export const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });

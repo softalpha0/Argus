@@ -58,10 +58,22 @@ export interface Exchange {
   /** Short stable ID, e.g. "strike". */
   readonly id: string;
   readonly name: string;
+  /** The primary market. */
   readonly market: MarketData;
+  /** Every market the exchange follows, by symbol (the primary included). */
+  readonly markets?: ReadonlyMap<string, MarketData>;
   /** A venue that places real orders for a connected user, or throws with a user-facing message. */
-  createLiveVenue(owner: string, executionId: string): Promise<Venue>;
+  createLiveVenue(owner: string, executionId: string, symbol?: string): Promise<Venue>;
   /** Connects feeds and loads fees; returns once the server can start serving. */
   start(): Promise<void>;
   stop(): void;
 }
+
+/** The market for `symbol` (the primary when omitted), or null when the exchange doesn't follow it. */
+export function marketOf(exchange: Exchange, symbol?: string | null): MarketData | null {
+  if (!symbol || symbol === exchange.market.symbol) return exchange.market;
+  return exchange.markets?.get(symbol) ?? null;
+}
+
+/** "ETH-USD" -> "ETH". */
+export const assetOf = (symbol: string | null | undefined) => (symbol ?? 'BTC-USD').split(/[-/_]/)[0]!.toUpperCase();

@@ -2,16 +2,19 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { Execution, Market } from './types';
 
 interface LiveState {
+  /** The primary market (BTC-USD). */
   market: Market | null;
+  /** Every market the server follows, by symbol. */
+  markets: Record<string, Market>;
   connected: boolean;
   executions: Record<string, Execution>;
 }
 
-const Ctx = createContext<LiveState>({ market: null, connected: false, executions: {} });
+const Ctx = createContext<LiveState>({ market: null, markets: {}, connected: false, executions: {} });
 
 /** One websocket to /live for the whole app; reconnects with backoff. */
 export function LiveProvider({ children }: { children: ReactNode }) {
-  const [market, setMarket] = useState<Market | null>(null);
+  const [markets, setMarkets] = useState<Record<string, Market>>({});
   const [connected, setConnected] = useState(false);
   const [executions, setExecutions] = useState<Record<string, Execution>>({});
   const retry = useRef(1000);
@@ -34,7 +37,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         } catch {
           return;
         }
-        if (msg.type === 'market' && msg.market) setMarket(msg.market);
+        if (msg.type === 'market' && msg.market) {
+          const m = msg.market;
+          setMarkets((prev) => ({ ...prev, [m.symbol ?? 'BTC-USD']: m }));
+        }
         else if (msg.type === 'execution' && msg.execution) {
           const e = msg.execution;
           setExecutions((prev) => ({ ...prev, [e.id]: e }));
@@ -55,7 +61,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  return <Ctx.Provider value={{ market, connected, executions }}>{children}</Ctx.Provider>;
+  const market = markets['BTC-USD'] ?? Object.values(markets)[0] ?? null;
+  return <Ctx.Provider value={{ market, markets, connected, executions }}>{children}</Ctx.Provider>;
 }
 
 export const useLive = () => useContext(Ctx);

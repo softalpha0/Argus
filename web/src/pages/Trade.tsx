@@ -3,13 +3,13 @@ import { api } from '../lib/api';
 import { useLive } from '../lib/live';
 import { go } from '../lib/router';
 import { useWallet } from '../lib/wallet';
-import { usd, time } from '../lib/format';
+import { assetOf, usd, time } from '../lib/format';
 import Connect from './Connect';
 import Ladder from '../components/Ladder';
 import type { Execution } from '../lib/types';
 
 interface Props {
-  config: { liveConfigured: boolean; liveNotConfiguredReason: string | null; argusFeeBps: number; takerFee: string; makerFee: string };
+  config: { liveConfigured: boolean; liveNotConfiguredReason: string | null; argusFeeBps: number; takerFee: string; makerFee: string; symbols?: string[] };
 }
 
 const DEADLINES = [
@@ -20,12 +20,22 @@ const DEADLINES = [
 
 interface Recent {
   running: Execution[];
-  recent: { id: string; mode: string; side: string; size: string; state: string; createdAt: number; savings: string | null; filled: string | null }[];
+  recent: { id: string; mode: string; symbol?: string | null; side: string; size: string; state: string; createdAt: number; savings: string | null; filled: string | null }[];
 }
 
 export default function Trade({ config }: Props) {
-  const { market } = useLive();
+  const { markets } = useLive();
   const { me } = useWallet();
+  const symbols = config.symbols?.length ? config.symbols : ['BTC-USD'];
+  const [symbol, setSymbol] = useState(symbols[0]!);
+  const market = markets[symbol] ?? null;
+  const asset = assetOf(symbol);
+  // A sensible starting size per market (a little over Strike's $10 minimum).
+  const pickMarket = (s: string) => {
+    setSymbol(s);
+    const m = markets[s]?.mid ? Number(markets[s]!.mid) : null;
+    if (m) setSize(String(Number((25 / m).toPrecision(2))));
+  };
   const [mode, setMode] = useState<'paper' | 'live'>('paper');
   const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [size, setSize] = useState('0.0002');
@@ -59,7 +69,7 @@ export default function Trade({ config }: Props) {
     setError(null);
     setBusy(true);
     try {
-      const ex = await api<Execution>('/api/executions', { method: 'POST', json: { mode, side, size, deadlineSec, maxSlippageBps, preset, fallback } });
+      const ex = await api<Execution>('/api/executions', { method: 'POST', json: { mode, symbol, side, size, deadlineSec, maxSlippageBps, preset, fallback } });
       go(`/x/${ex.id}`);
     } catch (err) {
       setError((err as Error).message);
@@ -84,6 +94,20 @@ export default function Trade({ config }: Props) {
               : 'Live mode places real post-only orders on Strike from your connected account.'}
           </p>
 
+          {symbols.length > 1 && (
+            <div className="grid gap-1">
+              <span className="text-xs uppercase tracking-wider text-neutral-500">Market</span>
+              <div className="flex gap-1 rounded-lg bg-ink-800 p-1" role="group" aria-label="Market">
+                {symbols.map((s) => (
+                  <button key={s} type="button" className={seg(symbol === s)} onClick={() => pickMarket(s)}>
+                    {s}
+                    <span className="ml-2 font-mono text-xs opacity-60">{markets[s]?.mid ? usd(markets[s]!.mid!, Number(markets[s]!.mid) < 100 ? 2 : 0) : ''}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1">
               <span className="text-xs uppercase tracking-wider text-neutral-500">Side</span>
@@ -93,7 +117,7 @@ export default function Trade({ config }: Props) {
               </div>
             </div>
             <label className="grid gap-1" htmlFor="size">
-              <span className="text-xs uppercase tracking-wider text-neutral-500">Size (BTC)</span>
+              <span className="text-xs uppercase tracking-wider text-neutral-500">Size ({asset})</span>
               <input id="size" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value.trim())} className="rounded-md border border-ink-600 bg-ink-800 px-3 py-2 font-mono tabular-nums" />
               <span className={`text-xs ${tooSmall ? 'text-amber-400' : 'text-neutral-500'}`}>
                 {usdEstimate !== null ? `≈ ${usd(usdEstimate, 2)}` : '—'}
@@ -155,7 +179,7 @@ export default function Trade({ config }: Props) {
           {liveBlocked && <p className="text-sm text-amber-400">{!config.liveConfigured ? config.liveNotConfiguredReason : 'Connect your wallet below to trade live.'}</p>}
           {error && <p className="text-sm text-red-400">{error}</p>}
           <button type="submit" disabled={busy || liveBlocked || !market?.live} className={`rounded-md px-4 py-3 font-medium text-neutral-950 disabled:opacity-40 ${side === 'buy' ? 'bg-maker hover:bg-[#4ce3ae]' : 'bg-rose-500 hover:bg-rose-400'}`}>
-            {busy ? 'Starting…' : `${mode === 'live' ? 'Start live' : 'Start paper'} ${side} of ${size || '0'} BTC`}
+            {busy ? 'Starting…' : `${mode === 'live' ? 'Start live' : 'Start paper'} ${side} of ${size || '0'} ${asset}`}
           </button>
           {!market?.live && <p className="text-xs text-neutral-500">Waiting for the order book to sync…</p>}
         </form>
@@ -166,11 +190,11 @@ export default function Trade({ config }: Props) {
           <section className="grid gap-2">
             <h2 className="text-sm uppercase tracking-wider text-neutral-500">Recent runs</h2>
             <ul className="divide-y divide-ink-700 rounded-lg border border-ink-700 text-sm">
-              {[...recent.running.map((e) => ({ id: e.id, mode: e.mode, side: e.side, size: e.size, state: e.state, createdAt: e.createdAt, savings: null as string | null })), ...recent.recent].slice(0, 10).map((r) => (
+              {[...recent.running.map((e) => ({ id: e.id, mode: e.mode, symbol: e.symbol ?? null, side: e.side, size: e.size, state: e.state, createdAt: e.createdAt, savings: null as string | null })), ...recent.recent].slice(0, 10).map((r) => (
                 <li key={r.id}>
                   <a href={r.state === 'working' ? `#/x/${r.id}` : `#/r/${r.id}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 hover:bg-ink-800">
                     <span className="font-mono text-xs text-neutral-500">{time(r.createdAt)}</span>
-                    <span className={r.side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}>{r.side} {r.size}</span>
+                    <span className={r.side === 'buy' ? 'text-emerald-400' : 'text-rose-400'}>{r.side} {r.size} {assetOf(r.symbol)}</span>
                     <span className="rounded bg-neutral-800 px-1.5 text-xs">{r.mode}</span>
                     <span className="text-neutral-400">{r.state}</span>
                     <span className="font-mono tabular-nums">{r.savings !== null ? `saved ${usd(r.savings)}` : ''}</span>
@@ -184,10 +208,10 @@ export default function Trade({ config }: Props) {
 
       <aside className="grid min-w-0 content-start gap-3">
         <div className="flex items-baseline justify-between">
-          <h2 className="text-sm uppercase tracking-wider text-neutral-500">BTC-USD order book</h2>
-          <span className="font-mono text-sm tabular-nums">{mid ? usd(mid, 1) : '—'}</span>
+          <h2 className="text-sm uppercase tracking-wider text-neutral-500">{symbol} order book</h2>
+          <span className="font-mono text-sm tabular-nums">{mid ? usd(mid, mid < 100 ? 3 : 1) : '—'}</span>
         </div>
-        {market?.book ? <Ladder bids={market.book.bids} asks={market.book.asks} rows={10} /> : <p className="text-sm text-neutral-500">Syncing order book…</p>}
+        {market?.book ? <Ladder asset={asset} bids={market.book.bids} asks={market.book.asks} rows={10} /> : <p className="text-sm text-neutral-500">Syncing order book…</p>}
         <p className="text-xs text-neutral-500">Every bar is one resting order, in true queue order. That's Strike's L3 feed.</p>
       </aside>
     </div>

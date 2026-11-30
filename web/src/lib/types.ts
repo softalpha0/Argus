@@ -40,6 +40,7 @@ export interface Report {
 export interface Execution {
   id: string;
   mode: 'paper' | 'live';
+  symbol?: string | null;
   side: 'buy' | 'sell';
   size: string;
   deadlineSec: number;
