@@ -1,9 +1,10 @@
 /**
  * One paid Telegraph lookup, printed in full. Use it to prove the wallet, USDC and
- * x402 payment work before running Argus with TELEGRAPH_MODE set.
+ * x402 payment work, or to see what a miner returns for an Intent.
  *
- *   npm run telegraph:ask -w server            (BTC)
+ *   npm run telegraph:ask -w server                                   (CRYPTO_PRICE_USD, BTC)
  *   npm run telegraph:ask -w server -- ETH
+ *   npm run telegraph:ask -w server -- --intent LIQUIDITY_DEPTH_VERIFY_GENERAL --param pool=BTC-USD --param chain=coinbase --miner 190139
  */
 import { wrapFetchWithPaymentFromConfig, decodePaymentResponseHeader } from '@x402/fetch';
 import { ExactEvmScheme } from '@x402/evm';
@@ -16,7 +17,22 @@ if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) {
   process.exit(1);
 }
 const node = (process.env.TELEGRAPH_NODE_URL?.trim() || 'https://devnode.telegraphprotocol.com').replace(/\/$/, '');
-const symbol = (process.argv[2] ?? 'BTC').toUpperCase();
+// Flags: --intent NAME, --param key=value (repeatable), --miner ID. A bare word is the price symbol.
+const args = process.argv.slice(2);
+let intent = PRICE_INTENT;
+let minerId: string | null = null;
+const params: Record<string, string> = {};
+let symbol = 'BTC';
+for (let i = 0; i < args.length; i++) {
+  const a = args[i]!;
+  if (a === '--intent') intent = args[++i]!;
+  else if (a === '--miner') minerId = args[++i]!;
+  else if (a === '--param') {
+    const [k, ...v] = args[++i]!.split('=');
+    params[k!] = v.join('=');
+  } else symbol = a.toUpperCase();
+}
+if (intent === PRICE_INTENT && !Object.keys(params).length) params.symbol = symbol;
 const account = privateKeyToAccount(key as `0x${string}`);
 
 const paidFetch = wrapFetchWithPaymentFromConfig(fetch, {
@@ -25,13 +41,13 @@ const paidFetch = wrapFetchWithPaymentFromConfig(fetch, {
 });
 
 console.log(`Payer wallet: ${account.address}`);
-console.log(`Asking ${node} for ${PRICE_INTENT} ${symbol} (max $0.02)...\n`);
+console.log(`Asking ${node} for ${intent} ${JSON.stringify(params)}${minerId ? ` from miner ${minerId}` : ' (auto-routed)'} (max $0.02)...\n`);
 
 const started = Date.now();
-const res = await paidFetch(`${node}/engine/v1/ask`, {
+const res = await paidFetch(`${node}/engine/v1/ask${minerId ? `/${encodeURIComponent(minerId)}` : ''}`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ intent: PRICE_INTENT, params: { symbol } }),
+  body: JSON.stringify({ intent, params }),
 });
 const text = await res.text();
 console.log(`Status: ${res.status} in ${Date.now() - started} ms`);
