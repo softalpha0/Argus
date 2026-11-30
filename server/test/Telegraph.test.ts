@@ -37,7 +37,7 @@ const receiptHeader = (id: string) => Buffer.from(JSON.stringify({ receipt_hash:
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
-type Answer = number | 'error' | 'timeout' | 'noprice';
+type Answer = number | 'error' | 'timeout' | 'noprice' | 'hang';
 /**
  * A Telegraph node: lists `listed` miners (leaderboard ranks them in that order), answers a direct ask to each
  * miner with its entry in `prices`, and an auto-routed ask with `auto`.
@@ -47,6 +47,7 @@ function fakeNode(prices: Record<string, Answer>, opts: { listed?: string[]; aut
   const answer = (id: string, a: Answer | undefined) => {
     if (a === undefined || a === 'error') return json({ error: 'miner unavailable' }, 503);
     if (a === 'timeout') throw new Error('The operation was aborted due to timeout');
+    if (a === 'hang') return new Promise<Response>(() => {});
     const result = a === 'noprice' ? { note: 'n/a' } : { price_usd: a };
     return json({ result, result_shape: 'intent', cost_usd: 0.01, miner_id: id, miner_name: `miner-${id}`, signal_hash: `0xsignal${id}` }, 200, { 'x-telegraph-receipt': receiptHeader(id) });
   };
@@ -129,6 +130,15 @@ describe('TelegraphPriceCheck consensus', () => {
     expect(c.quorum).toMatchObject({ asked: 3, answered: 2, agreeing: 2 });
     expect(c.answers.find((a) => a.requestedMinerId === '22')?.error).toMatch(/timeout/);
     expect(pc.spentToday).toBe(20000);
+  });
+
+  it('drops a miner that never answers after TELEGRAPH_TIMEOUT_MS instead of holding the order', async () => {
+    const pc = new TelegraphPriceCheck(settings({ timeoutMs: 50 }), log, { fetch: fakeNode({ '11': 100000, '22': 'hang', '33': 100002 }) });
+    const started = Date.now();
+    const c = await pc.check('BTC-USD', new Decimal('100000'));
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(c).toMatchObject({ status: 'pass', consensus: 'quorum_met' });
+    expect(c.answers.find((a) => a.requestedMinerId === '22')?.error).toMatch(/no answer within 50 ms/);
   });
 
   it('is unavailable without a quorum: two miners down, or no two answers agreeing', async () => {

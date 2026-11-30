@@ -227,17 +227,27 @@ export class TelegraphClient {
     try {
       const url = `${this.settings.nodeUrl.replace(/\/$/, '')}/engine/v1/ask${minerId ? `/${encodeURIComponent(minerId)}` : ''}`;
       let res: Response;
+      // The x402 wrapper does not carry an abort signal into its paid retry, so the limit is enforced here: a miner
+      // that hangs is dropped after TELEGRAPH_TIMEOUT_MS instead of holding the order up.
+      const limitMs = this.settings.timeoutMs;
+      let timer: NodeJS.Timeout | undefined;
       try {
-        res = await this.paidFetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ intent, params, deadline_ms: Math.min(Math.max(this.settings.timeoutMs, 2000), 60_000) }),
-          // The wrapped fetch makes two requests (the 402 challenge, then the paid retry) and waits for settlement,
-          // so the local limit leaves room beyond the miner deadline the node enforces.
-          signal: AbortSignal.timeout(this.settings.timeoutMs + 15_000),
-        });
+        res = await Promise.race([
+          this.paidFetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            // Ask the node to give up on the miner a little before our own limit.
+            body: JSON.stringify({ intent, params, deadline_ms: Math.min(Math.max(limitMs - 3000, 2000), 60_000) }),
+            signal: AbortSignal.timeout(limitMs),
+          }),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`no answer within ${limitMs} ms`)), limitMs);
+          }),
+        ]);
       } catch (err) {
         return done({ ...answer, error: `Telegraph request failed: ${(err as Error).message}` });
+      } finally {
+        clearTimeout(timer);
       }
 
       let body: Record<string, unknown> = {};
