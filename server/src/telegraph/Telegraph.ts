@@ -33,6 +33,8 @@ export interface TelegraphSettings {
   outlierBps: number;
   /** Argus's own miner id, never asked so Argus does not confirm its own data. */
   selfMinerId: string | null;
+  /** Price miners to ask when the node's miner listing can't be loaded (best first). */
+  fallbackMiners: string[];
   /** Hard limit for the single-miner re-check before a deadline market order, in ms. */
   preCrossTimeoutMs: number;
   /** Most one payment may cost, in micro-USDC (10000 = $0.01). */
@@ -348,7 +350,10 @@ export class TelegraphPriceCheck implements PriceCheck {
     try {
       listed = await this.directory.miners(PRICE_INTENT);
     } catch (err) {
-      this.logger.warn({ err: (err as Error).message }, 'could not list Telegraph miners, falling back to one auto-routed ask');
+      this.logger.warn({ err: (err as Error).message, fallback: this.settings.fallbackMiners }, 'could not list Telegraph miners, using the fallback miners');
+    }
+    if (!listed.length) {
+      listed = this.settings.fallbackMiners.filter((id) => id !== this.settings.selfMinerId).map((id) => ({ id, name: `miner ${id}` }));
     }
     // One miner was asked for (the fast deadline re-check), or fewer than two are listed: a single answer decides.
     const miners = listed.slice(0, want);

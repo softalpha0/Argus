@@ -107,6 +107,9 @@ function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: S
     quorum: intVar(env, 'TELEGRAPH_QUORUM', 3),
     outlierBps: Number(decimalVar(env, 'TELEGRAPH_OUTLIER_BPS', '25')),
     selfMinerId: env.TELEGRAPH_SELF_MINER_ID?.trim() || null,
+    // Top CRYPTO_PRICE_USD miners on 30 Nov 2026 (Bitstamp, Coinbase, Nightshift, Preflight, ChainSight),
+    // asked directly when the node's listing can't be loaded.
+    fallbackMiners: (env.TELEGRAPH_PRICE_MINERS ?? '32005,32002,914004,20260828,302').split(',').map((x) => x.trim()).filter(Boolean),
     preCrossTimeoutMs: intVar(env, 'TELEGRAPH_PRECROSS_TIMEOUT_MS', 12000),
     liquidity: liquiditySettings(env, symbol),
     maxPaymentMicroUsdc: maxPayment,

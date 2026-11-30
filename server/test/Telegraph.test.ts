@@ -25,6 +25,7 @@ const settings = (over: Partial<TelegraphSettings> = {}): TelegraphSettings => (
   quorum: 3,
   outlierBps: 25,
   selfMinerId: null,
+  fallbackMiners: [],
   preCrossTimeoutMs: 4000,
   maxPaymentMicroUsdc: 20000,
   dailyLimitMicroUsdc: 1_000_000,
@@ -176,6 +177,18 @@ describe('TelegraphPriceCheck consensus', () => {
     const c = await pc.check('BTC-USD', new Decimal('100000'));
     expect(c).toMatchObject({ status: 'pass', consensus: 'quorum_met' });
     expect(c.answers.map((a) => a.requestedMinerId).sort()).toEqual(['11', '22', '33']);
+  });
+
+  it('asks the fallback miners directly when the node\'s listing cannot be loaded', async () => {
+    const healthy = fakeNode({ '11': 100000, '22': 100004, '33': 100002 });
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (/\/miners|leaderboard/.test(url)) throw new Error('The operation was aborted due to timeout');
+      return healthy(url, init);
+    });
+    const pc = new TelegraphPriceCheck(settings({ fallbackMiners: ['22', '11', '33', '44'] }), log, { fetch, now: () => NOW });
+    const c = await pc.check('BTC-USD', new Decimal('100000'));
+    expect(asks(fetch).sort()).toEqual(['/engine/v1/ask/11', '/engine/v1/ask/22', '/engine/v1/ask/33']);
+    expect(c).toMatchObject({ status: 'pass', consensus: 'quorum_met', consensusPrice: '100002' });
   });
 
   it('falls back to one auto-routed ask when fewer than two miners are listed', async () => {

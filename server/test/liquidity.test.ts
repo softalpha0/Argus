@@ -39,6 +39,7 @@ const tg = (over: Partial<TelegraphSettings> = {}): TelegraphSettings => ({
   quorum: 3,
   outlierBps: 25,
   selfMinerId: null,
+  fallbackMiners: [],
   preCrossTimeoutMs: 4000,
   maxPaymentMicroUsdc: 20000,
   dailyLimitMicroUsdc: 1_000_000,
