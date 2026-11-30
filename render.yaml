@@ -13,8 +13,11 @@ services:
         value: "22"
       - key: NODE_ENV
         value: production
+      # Telegraph demo: paper orders on Strike mainnet's real order book; every live order is refused.
       - key: STRIKE_ENV
-        value: testnet
+        value: mainnet
+      - key: ARGUS_PAPER_ONLY
+        value: "true"
       - key: SYMBOL
         value: BTC-USD
       - key: ARGUS_FEE_BPS
@@ -28,3 +31,8 @@ services:
         sync: false
       - key: ARGUS_MASTER_KEY
         sync: false          # 64 hex chars; generate with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+      # Telegraph (testnet payments, Base Sepolia test USDC). Set both in the Render dashboard, never in Git.
+      - key: TELEGRAPH_PRIVATE_KEY
+        sync: false          # the test wallet that pays the miners
+      - key: TELEGRAPH_MINER_API_KEY
+        sync: false          # the key Telegraph sends to Argus's miner endpoint
