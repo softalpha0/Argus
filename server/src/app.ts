@@ -26,6 +26,8 @@ import type { Webhooks } from './webhooks/Webhooks.js';
 import { buildReceipt, executionView, type ExecutionSnapshot } from './api/receipt.js';
 import type { Execution } from './engine/Execution.js';
 import type { Idempotency } from './api/idempotency.js';
+import { registerTelegraph } from './api/telegraph.js';
+import type { TelegraphLedger } from './telegraph/Ledger.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Works from both src/ (tsx) and dist/ (built).
@@ -44,6 +46,8 @@ export interface AppDeps {
   /** MCP execute polling interval; tests shorten it. */
   mcpPollMs?: number;
   webhooks?: Webhooks;
+  /** The public Telegraph proof ledger, when Telegraph is on. */
+  telegraphLedger?: TelegraphLedger;
 }
 
 export async function buildApp(config: Config, opts: AppDeps = {}): Promise<FastifyInstance> {
@@ -114,6 +118,10 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
         manager.off('done', onDone);
       });
     }
+  }
+
+  if (opts.telegraphLedger) {
+    registerTelegraph(app, opts.telegraphLedger, { nodeUrl: config.telegraph.nodeUrl, network: config.env, mode: config.telegraph.mode });
   }
 
   if (fs.existsSync(path.join(webDist, 'index.html'))) {

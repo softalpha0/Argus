@@ -9,8 +9,9 @@ import type { ApiKeyRecord } from '../users/ApiKeys.js';
 import { Execution, type ExecutionDeps, type ExecutionParams, type RecordedFill } from './Execution.js';
 import { PaperVenue } from './PaperVenue.js';
 import type { Venue } from './Venue.js';
-import { rebaseCheck, type PriceCheck, type TelegraphCheck } from '../telegraph/Telegraph.js';
+import { rebaseCheck, type PriceCheck, type TelegraphAnswer, type TelegraphCheck } from '../telegraph/Telegraph.js';
 import { planLiquidity, walkStrikeBook, type LiquidityPlan } from '../telegraph/liquidity.js';
+import { liquidityEntry, priceEntry, type OrderContext, type TelegraphLedger } from '../telegraph/Ledger.js';
 
 interface ManagerEvents {
   change: [Execution];
@@ -46,6 +47,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
   private paperVenues = new Map<string, PaperVenue>();
   private meta = new Map<string, ExecutionMeta>();
   private priceCheck: PriceCheck | null = null;
+  private ledger: TelegraphLedger | null = null;
   /** A re-check that finished before the execution's meta was set (only possible in tests with tiny deadlines). */
   private pendingPreCross = new Map<string, TelegraphCheck>();
 
@@ -70,17 +72,22 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     this.priceCheck = pc && pc.mode !== 'off' ? pc : null;
   }
 
-  /** Telegraph's price against the venue mid. In "enforce" mode a gap or a failed lookup stops the order. */
+  /** Keep every Telegraph check in the public ledger (the /telegraph proof page). */
+  setLedger(ledger: TelegraphLedger | null): void {
+    this.ledger = ledger;
+  }
+
+  /** Buys Telegraph's consensus price for the venue mid. Enforcement happens in create(). */
   private async runPriceCheck(): Promise<TelegraphCheck | undefined> {
     const pc = this.priceCheck;
     if (!pc) return undefined;
     const mid = this.exchange.market.book.mid();
     if (!mid) throw new UserError('No market price yet, try again in a moment');
-    const check = await pc.check(this.exchange.market.symbol ?? this.config.symbol, new Decimal(mid.toString()));
-    if (pc.mode === 'enforce' && check.status !== 'pass') {
-      throw new UserError(`Order stopped by the Telegraph price check: ${check.reason}`, check.status === 'blocked' ? 409 : 503);
-    }
-    return check;
+    return pc.check(this.exchange.market.symbol ?? this.config.symbol, new Decimal(mid.toString()));
+  }
+
+  private orderContext(id: string | null, params: ExecutionParams): OrderContext {
+    return { executionId: id, network: this.config.env, mode: params.mode, side: params.side, size: params.size.toString() };
   }
 
   /**
@@ -92,12 +99,22 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
   private preCrossFor(
     id: string,
     symbol: string,
+    params: ExecutionParams,
   ): Pick<ExecutionDeps, 'preCross' | 'preCrossTimeoutMs' | 'preCrossFailOpen' | 'preCrossPrefetch' | 'preCrossLeadMs'> {
     const pc = this.priceCheck;
     if (!pc) return {};
     const enforce = pc.mode === 'enforce';
     const timeoutMs = pc.preCrossTimeoutMs ?? 20000;
     let early: { at: number; check: Promise<TelegraphCheck> } | null = null;
+    const entryId = `${id}-recheck`;
+    const ctx = this.orderContext(id, params);
+    const onLate = (a: TelegraphAnswer) => this.ledger?.addLate(entryId, a);
+    const buy = (ref: Decimal) => {
+      const check = pc.check(symbol, ref, { quorum: 1, onLate });
+      // Recorded as soon as it is paid for, even if the order finishes before the deadline and never uses it.
+      void check.then((c) => this.ledger?.record(priceEntry(entryId, 'pre-cross', c, ctx, 'Bought ahead of the deadline; not used yet', false))).catch(() => undefined);
+      return check;
+    };
     return {
       preCrossTimeoutMs: timeoutMs,
       preCrossFailOpen: !enforce,
@@ -105,7 +122,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       preCrossPrefetch: () => {
         const mid = this.exchange.market.book.mid();
         if (!mid) return;
-        const check = pc.check(symbol, new Decimal(mid.toString()), { quorum: 1 });
+        const check = buy(new Decimal(mid.toString()));
         check.catch(() => undefined);
         early = { at: Date.now(), check };
       },
@@ -113,11 +130,17 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
         // Use the price bought just before the deadline when it is recent; otherwise buy one now.
         const fresh = early && Date.now() - early.at < 2 * timeoutMs + 30_000 ? early.check : null;
         early = null;
-        const check = rebaseCheck(await (fresh ?? pc.check(symbol, ref, { quorum: 1 })), ref);
+        const check = rebaseCheck(await (fresh ?? buy(ref)), ref);
         const meta = this.meta.get(id);
         if (meta) meta.telegraphPreCross = check;
         else this.pendingPreCross.set(id, check);
-        if (check.status === 'pass') return { ok: true, reason: `Telegraph's price ${check.consensusPrice} is ${check.deviationBps} bps from Strike's ${ref.toString()}` };
+        const pass = check.status === 'pass';
+        const decision = pass ? 'Market order sent' : enforce ? 'Market order refused; the rest was cancelled' : 'Market order sent (record mode)';
+        // Keep the answers already recorded for it (they include a slower miner's late answer).
+        const entry = priceEntry(entryId, 'pre-cross', check, ctx, decision, !pass && enforce);
+        const prior = this.ledger?.get(entryId);
+        this.ledger?.record(prior ? { ...entry, answers: prior.answers, totalCostUsd: prior.totalCostUsd } : entry);
+        if (pass) return { ok: true, reason: `Telegraph's price ${check.consensusPrice} is ${check.deviationBps} bps from Strike's ${ref.toString()}` };
         return enforce ? { ok: false, reason: check.reason ?? 'Telegraph re-check failed' } : { ok: true, reason: `${check.reason}; record mode, going ahead` };
       },
     };
@@ -160,7 +183,8 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     // Strike's own book decides first, for free: an order it can't fill within the limit is refused before Argus pays
     // any miner.
     const pc = this.priceCheck;
-    if (pc?.liquidity && pc.mode === 'enforce') {
+    const enforce = pc?.mode === 'enforce';
+    if (pc?.liquidity && enforce) {
       const strikeOnly = planLiquidity(walkStrikeBook(market.book, params.side, params.size), null, {
         maxSlippageBps: params.maxSlippageBps,
         preset: params.preset,
@@ -168,18 +192,39 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       });
       if (strikeOnly.action === 'refuse') {
         this.logger.info({ reasons: strikeOnly.reasons, slipBps: strikeOnly.strike.slippageBps }, 'telegraph liquidity plan: refused from Strike\'s book, no miner paid');
+        this.ledger?.record(liquidityEntry(`${id}-liquidity`, this.now(), strikeOnly, this.orderContext(null, params), "Order refused from Strike's book (no miner paid)", true));
         throw new UserError(`Order stopped by the liquidity check: ${strikeOnly.reasons[0]}`, 409);
       }
     }
-    // A liquidity refusal is definite, a failed price lookup may be the network: report the refusal first.
+    const checkedAt = this.now();
     const [priceRes, liquidityRes] = await Promise.allSettled([this.runPriceCheck(), this.runLiquidity(params)]);
+    const telegraph = priceRes.status === 'fulfilled' ? priceRes.value : undefined;
     const liquidity = liquidityRes.status === 'fulfilled' ? liquidityRes.value : undefined;
-    if (liquidity?.action === 'refuse' && this.priceCheck?.mode === 'enforce') {
-      throw new UserError(`Order stopped by the liquidity check: ${liquidity.reasons[0]}`, 409);
+    const liquidityRefused = enforce && liquidity?.action === 'refuse';
+    const priceRefused = enforce && telegraph !== undefined && telegraph.status !== 'pass';
+    const refused = liquidityRefused || priceRefused || priceRes.status === 'rejected' || liquidityRes.status === 'rejected';
+    const ctx = this.orderContext(refused ? null : id, params);
+    if (telegraph) {
+      const decision = priceRefused ? 'Order refused' : refused ? 'Passed; the order was refused by the liquidity check' : telegraph.status === 'pass' ? 'Order started' : 'Order started (record mode)';
+      this.ledger?.record(priceEntry(`${id}-price`, 'pre-trade', telegraph, ctx, decision, priceRefused));
     }
+    if (liquidity) {
+      const decision = liquidityRefused
+        ? 'Order refused'
+        : refused
+          ? 'Order refused by the price check'
+          : liquidity.action === 'patient' && params.preset !== 'patient'
+            ? `Switched from ${params.preset} to patient`
+            : liquidity.action === 'refuse'
+              ? 'Order started (record mode)'
+              : 'Kept the chosen style';
+      this.ledger?.record(liquidityEntry(`${id}-liquidity`, checkedAt, liquidity, ctx, decision, liquidityRefused));
+    }
+    // A liquidity refusal is definite, a failed price lookup may be the network: report the refusal first.
+    if (liquidityRefused) throw new UserError(`Order stopped by the liquidity check: ${liquidity!.reasons[0]}`, 409);
     if (priceRes.status === 'rejected') throw priceRes.reason;
+    if (priceRefused) throw new UserError(`Order stopped by the Telegraph price check: ${telegraph!.reason}`, telegraph!.status === 'blocked' ? 409 : 503);
     if (liquidityRes.status === 'rejected') throw liquidityRes.reason;
-    const telegraph = priceRes.value;
     if (liquidity?.action === 'patient' && params.preset !== 'patient') params = { ...params, preset: 'patient' };
 
     let venue: Venue;
@@ -210,7 +255,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       logger: this.logger.child({ exec: id }),
       minActionGapMs: 500,
       bookLive: () => market.isLive,
-      ...this.preCrossFor(id, market.symbol ?? this.config.symbol),
+      ...this.preCrossFor(id, market.symbol ?? this.config.symbol, params),
       startNotes: liquidity
         ? [`Telegraph liquidity read: ${liquidity.action === 'patient' ? 'working slowly. ' : liquidity.action === 'refuse' ? 'record mode, going ahead. ' : ''}${liquidity.reasons.join('. ')}`]
         : [],

@@ -89,7 +89,7 @@ export function telegraphView(t: TelegraphCheck | undefined) {
 }
 
 /** The pre-trade consensus check, with the deadline re-check (if one ran) as `preCross`. */
-function telegraphWithPreCross(meta: ExecutionMeta) {
+export function telegraphWithPreCross(meta: ExecutionMeta) {
   const main = telegraphView(meta.telegraph);
   const preCross = telegraphView(meta.telegraphPreCross);
   const liquidity = liquidityView(meta.telegraphLiquidity);

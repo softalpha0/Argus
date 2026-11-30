@@ -7,6 +7,7 @@ import type { Store } from '../store/Store.js';
 import { computeStats } from '../store/stats.js';
 import { PATIENCE, type Preset } from '../engine/Strategy.js';
 import { AuthError, type Caller } from './auth.js';
+import { telegraphWithPreCross } from './receipt.js';
 
 export interface RouteDeps {
   config: Config;
@@ -85,10 +86,11 @@ export function registerRoutes(app: FastifyInstance, d: RouteDeps): void {
   app.get<{ Params: { id: string } }>('/api/executions/:id', async (req, reply) => {
     const { exec, stored } = d.manager.get(req.params.id);
     const viewer = d.ownerOf(req);
-    if (exec && canSee({ mode: exec.params.mode, owner: exec.owner }, viewer)) return exec.toJSON();
+    const telegraph = telegraphWithPreCross(d.manager.metaOf(req.params.id));
+    if (exec && canSee({ mode: exec.params.mode, owner: exec.owner }, viewer)) return { ...exec.toJSON(), telegraph };
     if (stored && canSee(stored, viewer)) {
       const { owner: _owner, ...pub } = stored;
-      return pub;
+      return { ...pub, telegraph };
     }
     return reply.code(404).send({ error: 'Execution not found' });
   });
@@ -137,6 +139,8 @@ export function registerRoutes(app: FastifyInstance, d: RouteDeps): void {
       events: j.events,
       // Each order as Strike reports it (live), including its Builder code and fee.
       audit: j.audit ?? null,
+      // What Argus paid Telegraph for on this order, with each receipt.
+      telegraph: telegraphWithPreCross(d.manager.metaOf(req.params.id)),
     };
   });
 

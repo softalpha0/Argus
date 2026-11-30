@@ -10,6 +10,7 @@ import { ApiKeys } from './users/ApiKeys.js';
 import { openDocStore, scoped } from './db/DocStore.js';
 import { Idempotency } from './api/idempotency.js';
 import { Webhooks } from './webhooks/Webhooks.js';
+import { TelegraphLedger } from './telegraph/Ledger.js';
 
 async function main() {
   const config = loadConfig();
@@ -26,7 +27,11 @@ async function main() {
   await webhooks.init();
   const exchange = new StrikeExchange(config, accounts, logger);
   const manager = new ExecutionManager(config, exchange, store, logger.child({ mod: 'exec' }));
+  let telegraphLedger: TelegraphLedger | undefined;
   if (config.telegraph.mode !== 'off') {
+    telegraphLedger = new TelegraphLedger(db, scoped(config.env, 'telegraph-checks'), logger.child({ mod: 'telegraph-ledger' }));
+    await telegraphLedger.init();
+    manager.setLedger(telegraphLedger);
     const priceCheck = new TelegraphPriceCheck(config.telegraph, logger.child({ mod: 'telegraph' }));
     manager.setPriceCheck(priceCheck);
     // Load the ranked miner list now and keep it fresh, so an order never waits on the node's listing.
@@ -34,7 +39,7 @@ async function main() {
     setInterval(() => void priceCheck.directory.warm(PRICE_INTENT), 4 * 60_000).unref();
   }
   await exchange.start();
-  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks });
+  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, telegraphLedger });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
 

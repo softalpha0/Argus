@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "telegraph:ask": "tsx --env-file-if-exists=../.env scripts/telegraph-ask.ts",
-    "telegraph:check": "tsx --env-file-if-exists=../.env scripts/telegraph-check.ts"
+    "telegraph:check": "tsx --env-file-if-exists=../.env scripts/telegraph-check.ts",
+    "telegraph:verify": "tsx --env-file-if-exists=../.env scripts/verify-receipts.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.3",

@@ -114,6 +114,12 @@ export interface TelegraphCheck {
   durationMs: number;
 }
 
+export interface CheckOptions {
+  quorum?: number;
+  /** Called with each paid answer that arrives after the re-check already decided (so it can still be recorded). */
+  onLate?: (a: TelegraphAnswer) => void;
+}
+
 export interface PriceCheck {
   readonly mode: TelegraphMode;
   /** The paid market-wide liquidity read, when configured. */
@@ -121,7 +127,7 @@ export interface PriceCheck {
   /** Hard limit for the deadline re-check, in ms. */
   readonly preCrossTimeoutMs?: number;
   /** `quorum: 1` is the fast deadline re-check: the fastest miners are raced and the first price is used. */
-  check(symbol: string, venueMid: Decimal, opts?: { quorum?: number }): Promise<TelegraphCheck>;
+  check(symbol: string, venueMid: Decimal, opts?: CheckOptions): Promise<TelegraphCheck>;
 }
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -371,7 +377,7 @@ export class TelegraphPriceCheck implements PriceCheck {
     return this.settings.preCrossTimeoutMs;
   }
 
-  async check(symbol: string, venueMid: Decimal, opts: { quorum?: number } = {}): Promise<TelegraphCheck> {
+  async check(symbol: string, venueMid: Decimal, opts: CheckOptions = {}): Promise<TelegraphCheck> {
     const started = this.now();
     const params = { symbol: baseAsset(symbol) };
     const want = Math.max(1, opts.quorum ?? this.settings.quorum);
@@ -397,7 +403,7 @@ export class TelegraphPriceCheck implements PriceCheck {
     const askOne = (m: { id: string; name: string }) => this.client.ask(PRICE_INTENT, params, m.id).then((a) => this.note({ ...a, minerName: a.minerName ?? m.name }));
     const askMany = (ms: { id: string; name: string }[]) => Promise.all(ms.map(askOne));
     let answers: TelegraphAnswer[];
-    if (recheck && miners.length) answers = await this.firstPriced(miners.map(askOne));
+    if (recheck && miners.length) answers = await this.firstPriced(miners.map(askOne), opts.onLate);
     else if (single) answers = [this.note(await this.client.ask(PRICE_INTENT, params, null))];
     else answers = await askMany(miners);
     // Miners that failed or gave no price are replaced once by the next-ranked ones, so one bad miner
@@ -510,7 +516,7 @@ export class TelegraphPriceCheck implements PriceCheck {
    * Resolves with the first answer that has a price (plus any already in), or with all answers when none has one.
    * The slower asks still finish (and are paid for); they are logged when they land.
    */
-  private firstPriced(asks: Promise<TelegraphAnswer>[]): Promise<TelegraphAnswer[]> {
+  private firstPriced(asks: Promise<TelegraphAnswer>[], onLate?: (a: TelegraphAnswer) => void): Promise<TelegraphAnswer[]> {
     return new Promise((resolve) => {
       const settled: TelegraphAnswer[] = [];
       let done = false;
@@ -518,6 +524,7 @@ export class TelegraphPriceCheck implements PriceCheck {
         void p.then((a) => {
           if (done) {
             this.logger.info({ miner: a.requestedMinerId, name: a.minerName, price: a.price, ms: a.durationMs, receipt: a.receiptHash, cost: a.costUsd, error: a.error }, 'telegraph answer (after the re-check had its price)');
+            onLate?.(a);
             return;
           }
           settled.push(a);

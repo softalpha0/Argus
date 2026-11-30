@@ -1,0 +1,68 @@
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+/** What Argus recorded for one paid answer. */
+export interface RecordedAnswer {
+  signalHash: string;
+  intent: string;
+  minerId: string | null;
+  value: string | null;
+}
+
+export interface SignalVerification {
+  signalHash: string;
+  ok: boolean;
+  /** Each comparison: true matched, false differs, null the node didn't say. */
+  found: boolean;
+  verified: boolean | null;
+  intent: boolean | null;
+  miner: boolean | null;
+  value: boolean | null;
+  nodeValue: string | null;
+  url: string;
+  error: string | null;
+}
+
+/** The numeric answer in the node's stored payload: the miner's raw response, whatever its field is called. */
+export function signalValue(intent: string, response: unknown): number | null {
+  if (!response || typeof response !== 'object') return null;
+  const r = response as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  if (intent === 'LIQUIDITY_DEPTH_VERIFY_GENERAL') return num(r.liquidity_usd);
+  return num(r.price_usd) ?? num(r.price) ?? (num(r.price_usd_cents) !== null ? num(r.price_usd_cents)! / 100 : null);
+}
+
+const close = (a: number, b: number) => Math.abs(a - b) <= Math.max(1e-9, Math.abs(b) * 1e-9) || Math.abs(a - b) < 0.005;
+
+/**
+ * Re-fetches a signal from the Telegraph node (GET /engine/v1/signal/{hash}) and checks that it exists, that the
+ * node's commitment check passed, and that the intent, the miner and the value match what Argus recorded.
+ */
+export async function verifySignal(nodeUrl: string, rec: RecordedAnswer, opts: { fetch?: FetchLike; timeoutMs?: number } = {}): Promise<SignalVerification> {
+  const url = `${nodeUrl.replace(/\/$/, '')}/engine/v1/signal/${encodeURIComponent(rec.signalHash)}`;
+  const out: SignalVerification = { signalHash: rec.signalHash, ok: false, found: false, verified: null, intent: null, miner: null, value: null, nodeValue: null, url, error: null };
+  let body: Record<string, unknown>;
+  try {
+    const res = await (opts.fetch ?? fetch)(url, { signal: AbortSignal.timeout(opts.timeoutMs ?? 20_000) });
+    if (!res.ok) return { ...out, error: `node answered ${res.status}` };
+    body = (await res.json()) as Record<string, unknown>;
+  } catch (err) {
+    return { ...out, error: (err as Error).message };
+  }
+  const signal = (body.signal ?? {}) as Record<string, unknown>;
+  const payload = (body.payload ?? {}) as Record<string, unknown>;
+  const verification = (body.verification ?? {}) as Record<string, unknown>;
+  out.found = body.signal_hash === rec.signalHash || signal.signal_hash === rec.signalHash;
+  out.verified = typeof verification.verified === 'boolean' ? verification.verified : null;
+  const intent = signal.intent_id ?? payload.intent_id;
+  out.intent = typeof intent === 'string' ? intent === rec.intent : null;
+  const miner = signal.subnet_id ?? payload.subnet_id;
+  out.miner = rec.minerId && (typeof miner === 'string' || typeof miner === 'number') ? String(miner) === rec.minerId : null;
+  const v = signalValue(rec.intent, payload.response);
+  out.nodeValue = v === null ? null : String(v);
+  out.value = v !== null && rec.value !== null ? close(v, Number(rec.value)) : null;
+  out.ok = out.found && out.verified !== false && out.intent !== false && out.miner !== false && out.value !== false;
+  if (!out.ok && !out.error) {
+    out.error = !out.found ? 'signal not found' : out.verified === false ? 'commitment check failed' : out.intent === false ? 'intent differs' : out.miner === false ? 'miner differs' : 'value differs';
+  }
+  return out;
+}
