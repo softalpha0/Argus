@@ -90,7 +90,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     if (!pc) return {};
     const enforce = pc.mode === 'enforce';
     return {
-      preCrossTimeoutMs: pc.preCrossTimeoutMs ?? 4000,
+      preCrossTimeoutMs: pc.preCrossTimeoutMs ?? 12000,
       preCrossFailOpen: !enforce,
       preCross: async (ref) => {
         const check = await pc.check(symbol, ref, { quorum: 1 });

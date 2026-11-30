@@ -86,7 +86,7 @@ function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: S
     quorum: intVar(env, 'TELEGRAPH_QUORUM', 3),
     outlierBps: Number(decimalVar(env, 'TELEGRAPH_OUTLIER_BPS', '25')),
     selfMinerId: env.TELEGRAPH_SELF_MINER_ID?.trim() || null,
-    preCrossTimeoutMs: intVar(env, 'TELEGRAPH_PRECROSS_TIMEOUT_MS', 4000),
+    preCrossTimeoutMs: intVar(env, 'TELEGRAPH_PRECROSS_TIMEOUT_MS', 12000),
     maxPaymentMicroUsdc: maxPayment,
     dailyLimitMicroUsdc: intVar(env, 'TELEGRAPH_DAILY_LIMIT_MICRO_USDC', 1_000_000),
     timeoutMs: intVar(env, 'TELEGRAPH_TIMEOUT_MS', 15000),
