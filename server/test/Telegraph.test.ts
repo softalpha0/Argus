@@ -191,6 +191,20 @@ describe('TelegraphPriceCheck consensus', () => {
     expect(c).toMatchObject({ status: 'pass', consensus: 'quorum_met', consensusPrice: '100002' });
   });
 
+  it('ranks known-good miners first when the leaderboard is down, and moves a failing miner to the back', async () => {
+    let t = NOW;
+    const fetch = fakeNode({ '42': 'error', '152': 'error', '302': 100000, '32005': 100002, '32002': 100004, '914004': 100003 }, { boardDown: true });
+    const pc = new TelegraphPriceCheck(settings({ fallbackMiners: ['32005', '32002', '914004', '42'] }), log, { fetch, now: () => t });
+    await pc.check('BTC-USD', new Decimal('100000'));
+    expect(asks(fetch).sort()).toEqual(['/engine/v1/ask/32002', '/engine/v1/ask/32005', '/engine/v1/ask/914004']);
+    // 42 fails on a re-check, then is skipped for the next re-check
+    const pc2 = new TelegraphPriceCheck(settings({ fallbackMiners: ['42', '32005'] }), log, { fetch, now: () => t });
+    expect((await pc2.check('BTC-USD', new Decimal('100000'), { quorum: 1 })).status).toBe('unavailable');
+    t += 60_000;
+    const again = await pc2.check('BTC-USD', new Decimal('100000'), { quorum: 1 });
+    expect(again).toMatchObject({ status: 'pass', minerId: '32005' });
+  });
+
   it('falls back to one auto-routed ask when fewer than two miners are listed', async () => {
     const fetch = fakeNode({ '11': 100000 }, { auto: 100005 });
     const pc = new TelegraphPriceCheck(settings(), log, { fetch, now: () => NOW });

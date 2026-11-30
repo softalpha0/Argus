@@ -34,6 +34,8 @@ export interface MinerDirectoryOptions {
   ttlMs?: number;
   /** Miner ids never to ask (Argus's own miner, so it does not grade itself). */
   excludeIds?: string[];
+  /** Known-good miner ids, ranked first among miners the leaderboard has no score for. */
+  preferredIds?: string[];
   timeoutMs?: number;
 }
 
@@ -49,6 +51,7 @@ export class MinerDirectory {
   private readonly now: () => number;
   private readonly ttlMs: number;
   private readonly exclude: Set<string>;
+  private readonly preferred: string[];
   private readonly timeoutMs: number;
   private listings = new Map<string, { at: number; miners: RankedMiner[] }>();
   private board: { at: number; intents: Record<string, LeaderboardEntry[]> } | null = null;
@@ -62,6 +65,7 @@ export class MinerDirectory {
     this.now = opts.now ?? Date.now;
     this.ttlMs = opts.ttlMs ?? 5 * 60_000;
     this.exclude = new Set((opts.excludeIds ?? []).filter(Boolean));
+    this.preferred = opts.preferredIds ?? [];
     this.timeoutMs = opts.timeoutMs ?? 20_000;
   }
 
@@ -141,6 +145,9 @@ export class MinerDirectory {
       if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
       if (a.rank !== null) return -1;
       if (b.rank !== null) return 1;
+      const pa = this.preferred.indexOf(a.id);
+      const pb = this.preferred.indexOf(b.id);
+      if (pa !== pb) return pa === -1 ? 1 : pb === -1 ? -1 : pa - pb;
       return Number(a.id) - Number(b.id) || a.id.localeCompare(b.id);
     });
     if (!miners.length && this.listings.get(intent)?.miners.length) throw new Error('the node listed no usable miners');

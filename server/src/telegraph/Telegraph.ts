@@ -18,6 +18,8 @@ export const BASE_SEPOLIA_USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
 export const PRICE_INTENT = 'CRYPTO_PRICE_USD';
 /** Agreeing answers needed before Argus trusts a consensus price. */
 export const MIN_AGREEING = 2;
+/** How long a miner that failed stays at the back of the line. */
+export const FAILURE_BENCH_MS = 10 * 60_000;
 
 export type TelegraphMode = 'off' | 'record' | 'enforce';
 
@@ -311,6 +313,8 @@ export class TelegraphPriceCheck implements PriceCheck {
   readonly directory: MinerDirectory;
   readonly liquidity: LiquidityCheck | null;
   private readonly now: () => number;
+  /** When each miner last failed or gave no price. */
+  private readonly failedAt = new Map<string, number>();
 
   constructor(
     private readonly settings: TelegraphSettings,
@@ -325,6 +329,7 @@ export class TelegraphPriceCheck implements PriceCheck {
         fetch: opts.fetch,
         now: opts.now,
         excludeIds: settings.selfMinerId ? [settings.selfMinerId] : [],
+        preferredIds: settings.fallbackMiners,
       });
     this.liquidity = settings.liquidity ? new LiquidityCheck(settings.liquidity, this.client, this.directory, logger) : null;
   }
@@ -355,6 +360,11 @@ export class TelegraphPriceCheck implements PriceCheck {
     if (!listed.length) {
       listed = this.settings.fallbackMiners.filter((id) => id !== this.settings.selfMinerId).map((id) => ({ id, name: `miner ${id}` }));
     }
+    // Miners that failed recently go to the back, so a broken miner is not asked first again (the deadline
+    // re-check asks only the first one).
+    const now = this.now();
+    const benched = (id: string) => (this.failedAt.get(id) ?? -Infinity) > now - FAILURE_BENCH_MS;
+    listed = [...listed.filter((m) => !benched(m.id)), ...listed.filter((m) => benched(m.id))];
     // One miner was asked for (the fast deadline re-check), or fewer than two are listed: a single answer decides.
     const miners = listed.slice(0, want);
     const single = want === 1 || miners.length < MIN_AGREEING;
@@ -371,6 +381,11 @@ export class TelegraphPriceCheck implements PriceCheck {
       if (missing > 0) answers.push(...(await askMany(listed.slice(want, want + missing + 1))));
     }
 
+    for (const a of answers) {
+      if (!a.requestedMinerId) continue;
+      if (a.price === null) this.failedAt.set(a.requestedMinerId, this.now());
+      else this.failedAt.delete(a.requestedMinerId);
+    }
     const priced = answers.filter((a) => a.price !== null);
     const mid = priced.length ? median(priced.map((a) => new Decimal(a.price!))) : null;
     const outliers = mid ? priced.filter((a) => gapBps(new Decimal(a.price!), mid).gt(this.settings.outlierBps)) : [];
