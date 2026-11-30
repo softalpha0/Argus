@@ -68,7 +68,7 @@ function decimalVar(env: NodeJS.ProcessEnv, name: string, fallback: string): str
   return raw.trim();
 }
 
-function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string): TelegraphSettings {
+function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: StrikeEnv): TelegraphSettings {
   const key = env.TELEGRAPH_PRIVATE_KEY?.trim() || null;
   if (key && !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('TELEGRAPH_PRIVATE_KEY must be 0x followed by 64 hex characters');
   const rawMode = (env.TELEGRAPH_MODE?.trim() || (key ? 'enforce' : 'off')) as TelegraphMode;
@@ -76,7 +76,8 @@ function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string): TelegraphSe
   if (rawMode !== 'off' && !key) throw new Error('TELEGRAPH_PRIVATE_KEY is required when TELEGRAPH_MODE is "record" or "enforce"');
   const maxPayment = intVar(env, 'TELEGRAPH_MAX_PAYMENT_MICRO_USDC', 20000);
   if (maxPayment < 10000) throw new Error('TELEGRAPH_MAX_PAYMENT_MICRO_USDC must be at least 10000 (one $0.01 call)');
-  const deviation = Number(decimalVar(env, 'TELEGRAPH_MAX_DEVIATION_BPS', '50'));
+  // Strike testnet prices drift several percent from the real market, so testnet gets a wide default; mainnet stays strict.
+  const deviation = Number(decimalVar(env, 'TELEGRAPH_MAX_DEVIATION_BPS', strikeEnv === 'testnet' ? '1500' : '50'));
   return {
     mode: rawMode,
     nodeUrl: env.TELEGRAPH_NODE_URL?.trim() || 'https://devnode.telegraphprotocol.com',
@@ -105,6 +106,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const missing: string[] = [];
   if (!builderCode) missing.push('BUILDER_CODE');
   if (!masterKey) missing.push('ARGUS_MASTER_KEY');
+  // A deployment can read a real order book (e.g. mainnet) while refusing every live order.
+  const paperOnly = ['1', 'true', 'yes'].includes((env.ARGUS_PAPER_ONLY ?? '').trim().toLowerCase());
 
   const builderMaxFeeBps = intVar(env, 'BUILDER_MAX_FEE_BPS', 10);
   const argusFeeBps = intVar(env, 'ARGUS_FEE_BPS', 2);
@@ -130,8 +133,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     makerFee: decimalVar(env, 'MAKER_FEE', strikeEnv === 'testnet' ? '0' : '-0.00005'),
     feesPinned: Boolean(env.TAKER_FEE?.trim() || env.MAKER_FEE?.trim()),
     production: env.NODE_ENV === 'production',
-    liveConfigured: missing.length === 0,
-    liveNotConfiguredReason: missing.length ? `Live mode is not configured: set ${missing.join(' and ')} in .env` : null,
-    telegraph: telegraphSettings(env, dataDir),
+    liveConfigured: !paperOnly && missing.length === 0,
+    liveNotConfiguredReason: paperOnly
+      ? `This deployment runs paper orders only, against Strike ${strikeEnv}'s real order book.`
+      : missing.length
+        ? `Live mode is not configured: set ${missing.join(' and ')} in .env`
+        : null,
+    telegraph: telegraphSettings(env, dataDir, strikeEnv),
   };
 }

@@ -25,4 +25,19 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ARGUS_MASTER_KEY: 'short' })).toThrow();
     expect(() => loadConfig({ ARGUS_FEE_BPS: '20' })).toThrow(/BUILDER_MAX_FEE_BPS/);
   });
+
+  it('keeps the Telegraph price limit strict on mainnet and wide on testnet, unless set', () => {
+    const key = { TELEGRAPH_PRIVATE_KEY: '0x' + '1'.repeat(64) };
+    expect(loadConfig({ ...key, STRIKE_ENV: 'mainnet' }).telegraph.maxDeviationBps).toBe(50);
+    expect(loadConfig({ ...key, STRIKE_ENV: 'testnet' }).telegraph.maxDeviationBps).toBe(1500);
+    expect(loadConfig({ ...key, STRIKE_ENV: 'testnet', TELEGRAPH_MAX_DEVIATION_BPS: '0.01' }).telegraph.maxDeviationBps).toBe(0.01);
+  });
+
+  it('refuses live orders on a paper-only deployment even when live is configured', () => {
+    const live = { BUILDER_CODE: 'Argus', ARGUS_MASTER_KEY: 'ab'.repeat(32) };
+    expect(loadConfig(live).liveConfigured).toBe(true);
+    const c = loadConfig({ ...live, STRIKE_ENV: 'mainnet', ARGUS_PAPER_ONLY: 'true' });
+    expect(c.liveConfigured).toBe(false);
+    expect(c.liveNotConfiguredReason).toMatch(/paper orders only.*mainnet/);
+  });
 });
