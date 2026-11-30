@@ -7,7 +7,7 @@ import type { Store } from '../store/Store.js';
 import { computeStats } from '../store/stats.js';
 import { PATIENCE, type Preset } from '../engine/Strategy.js';
 import { AuthError, type Caller } from './auth.js';
-import { telegraphWithPreCross } from './receipt.js';
+import { liquidityView, telegraphView, telegraphWithPreCross } from './receipt.js';
 
 export interface RouteDeps {
   config: Config;
@@ -152,4 +152,17 @@ export function registerRoutes(app: FastifyInstance, d: RouteDeps): void {
   });
 
   app.get('/api/stats', async () => computeStats(d.store.all()));
+
+  // The risk check for the Trade page (no API key): a few per visitor per 10 minutes; the daily Telegraph cap still applies.
+  const riskHits = new Map<string, number[]>();
+  app.post('/api/risk-check', async (req, reply) => {
+    const now = Date.now();
+    const hits = (riskHits.get(req.ip) ?? []).filter((t) => now - t < 10 * 60_000);
+    if (hits.length >= 5) return reply.code(429).send({ error: 'Five risk checks per 10 minutes from one visitor; try again shortly' });
+    if (riskHits.size > 5000) riskHits.clear();
+    riskHits.set(req.ip, [...hits, now]);
+    const p = parseExecutionBody({ ...((req.body ?? {}) as Record<string, unknown>), mode: 'paper' });
+    const r = await d.manager.riskCheck({ symbol: p.symbol, side: p.side, size: p.size, maxSlippageBps: p.maxSlippageBps });
+    return { ...r, telegraph: telegraphView(r.telegraph ?? undefined), liquidity: liquidityView(r.liquidity) };
+  });
 }

@@ -18,6 +18,21 @@ const DEADLINES = [
   { label: '15 min', sec: 900 },
 ];
 
+interface RiskResult {
+  verdict: 'trade' | 'work_slowly' | 'do_not_trade' | 'unverified';
+  reasons: string[];
+  fulfilmentCostUsd: number;
+  telegraph: { consensusPrice: string | null; venueMid: string; deviationBps: string | null; quorum: { agreeing: number; asked: number } | null } | null;
+  liquidity: { strike: { slippageBps: string | null; depthUsd10bps: string } } | null;
+}
+
+const VERDICT: Record<RiskResult['verdict'], [string, string]> = {
+  trade: ['Safe to trade', 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10'],
+  work_slowly: ['Thin: work it slowly', 'text-amber-300 border-amber-500/40 bg-amber-500/10'],
+  do_not_trade: ["Don't trade", 'text-rose-300 border-rose-500/40 bg-rose-500/10'],
+  unverified: ['Price not verified', 'text-neutral-300 border-ink-600 bg-ink-800'],
+};
+
 interface Recent {
   running: Execution[];
   recent: { id: string; mode: string; symbol?: string | null; side: string; size: string; state: string; createdAt: number; savings: string | null; filled: string | null }[];
@@ -46,6 +61,21 @@ export default function Trade({ config }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recent, setRecent] = useState<Recent | null>(null);
+  const [risk, setRisk] = useState<RiskResult | null>(null);
+  const [riskBusy, setRiskBusy] = useState(false);
+
+  async function checkRisk() {
+    setRiskBusy(true);
+    setRisk(null);
+    setError(null);
+    try {
+      setRisk(await api<RiskResult>('/api/risk-check', { method: 'POST', json: { symbol, side, size, maxSlippageBps } }));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setRiskBusy(false);
+    }
+  }
 
   useEffect(() => {
     api<Recent>('/api/executions').then(setRecent).catch(() => undefined);
@@ -176,8 +206,27 @@ export default function Trade({ config }: Props) {
             ) : null}
           </div>
 
+          {risk && (
+            <div className={`grid gap-2 rounded-md border p-3 text-sm ${VERDICT[risk.verdict][1]}`}>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-medium">Risk check: {VERDICT[risk.verdict][0]}</span>
+                <span className="font-mono text-xs opacity-80">Argus paid ${risk.fulfilmentCostUsd.toFixed(2)} test USDC · <a href="#/telegraph" className="underline">receipts</a></span>
+              </div>
+              {risk.telegraph?.consensusPrice && (
+                <span className="font-mono text-xs text-neutral-300">
+                  Telegraph {usd(risk.telegraph.consensusPrice, 2)} ({risk.telegraph.quorum ? `${risk.telegraph.quorum.agreeing} of ${risk.telegraph.quorum.asked} miners` : '1 miner'}) vs Strike {usd(risk.telegraph.venueMid, 2)} · gap {risk.telegraph.deviationBps} bps
+                  {risk.liquidity?.strike.slippageBps ? ` · market-order slippage ${risk.liquidity.strike.slippageBps} bps` : ''}
+                </span>
+              )}
+              <ul className="list-disc pl-5 text-xs text-neutral-300">{risk.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+            </div>
+          )}
+
           {liveBlocked && <p className="text-sm text-amber-400">{!config.liveConfigured ? config.liveNotConfiguredReason : 'Connect your wallet below to trade live.'}</p>}
           {error && <p className="text-sm text-red-400">{error}</p>}
+          <button type="button" onClick={() => void checkRisk()} disabled={riskBusy || !market?.live || !(Number(size) > 0)} className="rounded-md border border-ink-600 px-4 py-2.5 text-sm text-neutral-200 hover:border-maker/60 hover:text-white disabled:opacity-40">
+            {riskBusy ? 'Asking Telegraph miners…' : `Check risk first: is this ${side} of ${size || '0'} ${asset} safe?`}
+          </button>
           <button type="submit" disabled={busy || liveBlocked || !market?.live} className={`rounded-md px-4 py-3 font-medium text-neutral-950 disabled:opacity-40 ${side === 'buy' ? 'bg-maker hover:bg-[#4ce3ae]' : 'bg-rose-500 hover:bg-rose-400'}`}>
             {busy ? 'Starting…' : `${mode === 'live' ? 'Start live' : 'Start paper'} ${side} of ${size || '0'} ${asset}`}
           </button>
