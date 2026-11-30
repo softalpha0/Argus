@@ -232,7 +232,9 @@ export class TelegraphClient {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ intent, params, deadline_ms: Math.min(Math.max(this.settings.timeoutMs, 2000), 60_000) }),
-          signal: AbortSignal.timeout(this.settings.timeoutMs + 5000),
+          // The wrapped fetch makes two requests (the 402 challenge, then the paid retry) and waits for settlement,
+          // so the local limit leaves room beyond the miner deadline the node enforces.
+          signal: AbortSignal.timeout(this.settings.timeoutMs + 15_000),
         });
       } catch (err) {
         return done({ ...answer, error: `Telegraph request failed: ${(err as Error).message}` });
@@ -422,6 +424,9 @@ export class TelegraphPriceCheck implements PriceCheck {
       { status: c.status, consensus: c.consensus, price: c.consensusPrice, mid: c.venueMid, bps: c.deviationBps, quorum: c.quorum, cost: c.totalCostUsd, reason: c.reason },
       'telegraph check',
     );
+    for (const a of c.answers) {
+      this.logger.info({ miner: a.requestedMinerId ?? 'auto', name: a.minerName, price: a.price, ms: a.durationMs, receipt: a.receiptHash, error: a.error }, 'telegraph answer');
+    }
     if (!this.settings.logFile) return;
     try {
       fs.mkdirSync(path.dirname(this.settings.logFile), { recursive: true });
