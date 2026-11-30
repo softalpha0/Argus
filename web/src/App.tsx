@@ -12,6 +12,7 @@ import Developers from './pages/Developers';
 import Telegraph from './pages/Telegraph';
 import WalletModal from './components/WalletModal';
 import FundsModal from './components/FundsModal';
+import { Corners } from './components/Frame';
 import { useRef, useState as useLocalState } from 'react';
 
 interface ServerConfig {
@@ -127,14 +128,27 @@ export default function App() {
             <Header env={config.env} />
             <Body config={config} />
             <Modals env={config.env} />
-            <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-ink-700 pt-6 text-sm text-neutral-500">
-              <span>© 2026 Argus · Execution layer for AI trading agents · Built on Strike</span>
-              <span className="flex flex-wrap gap-4">
-                <a href="#/developers" className="hover:text-neutral-200">Developers</a>
-                <a href="#/docs" className="hover:text-neutral-200">Docs</a>
-                <a href="https://github.com/softalpha0/Argus" target="_blank" rel="noreferrer" className="hover:text-neutral-200">GitHub</a>
-                <a href="https://docs.strikefinance.org" target="_blank" rel="noreferrer" className="hover:text-neutral-200">Strike docs</a>
-              </span>
+            <footer className="relative mt-16 border border-ink-700 bg-ink-900">
+              <Corners className="bg-maker" size={5} />
+              <div className="grid gap-8 p-6 sm:grid-cols-2 sm:p-8 lg:grid-cols-4">
+                {[
+                  ['Product', [['Home', '#/'], ['Trade', '#/trade'], ['Stats', '#/stats'], ['Proof', '#/telegraph']]],
+                  ['Developers', [['API & MCP', '#/developers'], ['Docs', '#/docs'], ['GitHub', 'https://github.com/softalpha0/Argus']]],
+                  ['Telegraph', [['Every payment', '#/telegraph'], ['Miner YAML', '/telegraph/miner.yaml'], ['Telegraph docs', 'https://anjoman.ai/docs']]],
+                  ['Venue', [['Strike Finance', 'https://strikefinance.org'], ['Strike docs', 'https://docs.strikefinance.org']]],
+                ].map(([title, links]) => (
+                  <div key={title as string} className="grid content-start gap-3">
+                    <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-500">{title as string}</span>
+                    {(links as [string, string][]).map(([label, href]) => (
+                      <a key={label} href={href} target={href.startsWith('http') ? '_blank' : undefined} rel="noreferrer" className="w-fit text-sm text-neutral-300 hover:text-maker">{label}</a>
+                    ))}
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-700 px-6 py-4 font-mono text-[11px] uppercase tracking-[0.14em] text-neutral-500 sm:px-8">
+                <span>© 2026 Argus · Execution layer for AI trading agents</span>
+                <span>Testnet payments · paper orders</span>
+              </div>
             </footer>
           </WalletProvider>
         </LiveProvider>

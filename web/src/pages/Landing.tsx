@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react';
 import { useLive } from '../lib/live';
+import { api } from '../lib/api';
+import { Corners, Crosshairs, Status } from '../components/Frame';
 import { price, usd } from '../lib/format';
 import type { BookLevel } from '../lib/types';
 
@@ -65,171 +68,255 @@ function CodeCard() {
 }
 
 const STEPS: [string, string][] = [
-  ['Connect once', 'Sign one message with a Solana or Cardano wallet. Argus gets a trade-only key through Strike Builder Connect: it can place and cancel orders, never withdraw.'],
-  ['Create an API key', 'Give your agent its own key with a per-order and a daily limit. Revoke it any time; running orders stop with it.'],
-  ['Your agent sends an order', 'One call: side, size, deadline and the most it will pay over the price now. Retries are safe with an Idempotency-Key.'],
-  ['Argus works it as a maker', 'Post-only orders, placed from the live queue. It moves when outbid, never past the limit, and finishes at the deadline if it must.'],
-  ['Your agent gets a receipt', 'Every fill, fee and the saving against a market order at arrival, plus fairness checks on each live fill.'],
+  ['Connect once', 'Sign one message with a Solana or Cardano wallet. Argus gets a trade-only key: it can place and cancel orders, never withdraw.'],
+  ['Give your agent a key', 'Each API key has a per-order and a daily limit. Revoke it any time; running orders stop with it.'],
+  ['Your agent sends an order', 'One call: side, size, deadline and the most it will pay. Retries are safe with an Idempotency-Key.'],
+  ['Telegraph checks it', 'Independent miners are paid for the price and the liquidity before anything reaches the book.'],
+  ['Argus works it as a maker', 'Post-only orders from the live queue, re-checked before any deadline market order. Then a receipt.'],
 ];
 
-const FEATURES: [string, string][] = [
-  ['Queue-aware placement', 'Joins or improves the best price from real queue length and fill rate, read order by order from the L3 book.'],
-  ['Always post-only', 'Resting orders can never take liquidity by accident. A cross is rejected, not filled.'],
-  ['Limits per key', 'Per-order and daily USD caps on live orders, checked before anything reaches the exchange.'],
-  ['Live event stream', 'Server-Sent Events with the order state, place in line, every fill, then the final receipt.'],
-  ['Verifiable receipts', 'A versioned JSON record per run, with the venue’s own order records and per-fill fairness checks.'],
-  ['Paper mode on the real book', 'Test strategies against the live queue: a paper order fills only when real trades reach it.'],
+interface Summary { paidRequests: number; spentUsd: number; ordersRefused: number; marketOrdersRefused: number; checks: { total: number }; argusMiner?: { servedRequests: number } }
+interface StatsResp { total: { executions: number } }
+
+/** A 4×3 board of order-book glyphs that light up one after another, like orders filling. */
+function TileArt() {
+  const glyphs = ['ring', 'bars', 'queue', 'check', 'queue', 'ring', 'bars', 'block', 'block', 'check', 'ring', 'bars'];
+  const g = (k: string) => {
+    switch (k) {
+      case 'ring':
+        return <svg viewBox="0 0 100 100" className="h-full w-full"><circle cx="50" cy="50" r="38" fill="none" stroke="currentColor" strokeWidth="9" /><circle cx="50" cy="50" r="18" fill="none" stroke="currentColor" strokeWidth="9" /></svg>;
+      case 'bars':
+        return <svg viewBox="0 0 100 100" className="h-full w-full">{[18, 36, 54, 72].map((y, i) => <rect key={y} x={i % 2 ? 10 : 10} y={y} width={[80, 56, 70, 40][i]} height="9" fill="currentColor" />)}</svg>;
+      case 'queue':
+        return <svg viewBox="0 0 100 100" className="h-full w-full">{[10, 32, 54].map((x) => <rect key={x} x={x} y="35" width="18" height="30" fill="currentColor" />)}<rect x="76" y="35" width="14" height="30" fill="none" stroke="currentColor" strokeWidth="4" strokeDasharray="5 4" /></svg>;
+      case 'check':
+        return <svg viewBox="0 0 100 100" className="h-full w-full"><rect x="10" y="10" width="80" height="80" fill="currentColor" /><path d="M30 52 L45 66 L72 36" fill="none" stroke="#07090a" strokeWidth="10" /></svg>;
+      default:
+        return <svg viewBox="0 0 100 100" className="h-full w-full"><rect x="10" y="10" width="80" height="80" fill="currentColor" /><rect x="50" y="50" width="22" height="22" fill="#07090a" /></svg>;
+    }
+  };
+  return (
+    <div className="relative border border-ink-700 bg-ink-900 p-5 sm:p-7">
+      <Corners className="bg-maker" />
+      <div className="grid grid-cols-4 gap-3 sm:gap-4">
+        {glyphs.map((k, i) => (
+          <div key={i} className="tile-anim aspect-square text-maker" style={{ animationDelay: `${(i * 7) % 12 * 0.45}s` }}>
+            {g(k)}
+          </div>
+        ))}
+      </div>
+      <div className="mt-5 flex items-center justify-between border-t border-ink-700 pt-3 font-mono text-[11px] uppercase tracking-[0.14em] text-neutral-500">
+        <span>Strike BTC-USD · L3</span>
+        <span className="flex items-center gap-1.5 text-maker"><span className="h-1.5 w-1.5 animate-pulseDot rounded-full bg-maker" />live</span>
+      </div>
+    </div>
+  );
+}
+
+function Stat({ value, label, href, note }: { value: string; label: string; href: string; note?: string }) {
+  return (
+    <a href={href} className="group grid gap-1 px-1 py-5 sm:px-6">
+      <span className="flex items-baseline gap-2">
+        <span className="font-mono text-3xl tracking-tight text-maker num sm:text-4xl">{value}</span>
+        <span className="flex items-center gap-1 text-[11px] text-neutral-500"><span className="h-1.5 w-1.5 animate-pulseDot rounded-full bg-maker" />Live</span>
+      </span>
+      <span className="text-sm text-neutral-400 underline decoration-ink-600 underline-offset-4 group-hover:text-neutral-100">{label} ↗</span>
+      {note && <span className="text-xs text-neutral-600">{note}</span>}
+    </a>
+  );
+}
+
+function Journey() {
+  const nodes = [
+    ['Your agent', 'one API call'],
+    ['Argus + Telegraph', '3 paid miners · liquidity'],
+    ['Strike book', 'post-only maker orders'],
+  ];
+  return (
+    <div className="relative border border-ink-700 bg-ink-900 p-6">
+      <Corners className="bg-maker" size={5} />
+      <span className="tag text-neutral-500">Example order</span>
+      <div className="relative mx-auto mt-10 max-w-md">
+        <div className="absolute left-[8%] right-[8%] top-5 h-px bg-ink-600" />
+        <div className="absolute left-[8%] right-[8%] top-5 h-px">
+          <span className="travel absolute -top-[5px] h-[11px] w-[11px] -translate-x-1/2 rounded-full bg-maker shadow-[0_0_18px_#2fd39a]" />
+        </div>
+        <div className="relative grid grid-cols-3 text-center">
+          {nodes.map(([t, d], i) => (
+            <div key={t} className="grid justify-items-center gap-2">
+              <span className={`grid h-10 w-10 place-items-center border ${i === 1 ? 'border-maker bg-maker text-ink' : 'border-ink-600 bg-ink text-neutral-300'} font-mono text-xs`}>{String(i + 1).padStart(2, '0')}</span>
+              <span className="text-sm font-medium text-neutral-100">{t}</span>
+              <span className="text-xs text-neutral-500">{d}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="mt-10 border-t border-ink-700 pt-4 text-center font-mono text-[11px] text-neutral-500">Median price · liquidity plan · re-check before any market order · public receipt</p>
+    </div>
+  );
+}
+
+const PRODUCTS: { title: string; sub: string; live: boolean; points: string[]; href: string; cta: string }[] = [
+  { title: 'Execution engine', sub: 'Maker-first, for agents.', live: true, points: ['Post-only orders from the live L3 queue', 'Never past your price limit', 'A verifiable receipt per run'], href: '#/developers', cta: 'Get API access' },
+  { title: 'Telegraph checks', sub: "Never trade on one venue's word.", live: true, points: ['3 independent paid miners, median price', 'Liquidity plan: keep, slow down or refuse', 'Re-check before any market order'], href: '#/telegraph', cta: 'See every payment' },
+  { title: 'Telegraph miner', sub: 'Strike prices, sold back.', live: true, points: ['CRYPTO_PRICE_USD for BTC, ETH, SOL, XRP, BNB', 'Read from Strike mainnet order books', 'Confidence and plain-language reason'], href: 'https://github.com/softalpha0/Argus/blob/telegraph-s2/telegraph/miner.yaml', cta: 'Miner YAML' },
+  { title: 'More markets', sub: 'One API, many books.', live: false, points: ['ETH and SOL perps on Strike', 'More venues behind the same API', 'Live mainnet trading'], href: '#/docs', cta: 'Read the docs' },
 ];
 
-const LIVE = ['Execution API with streaming and receipts', 'MCP server: agents trade in plain language', 'Signed webhooks', 'API keys with per-order and daily limits', 'Solana and Cardano wallets', 'Paper mode on the live order book'];
-const NEXT = ['Strike mainnet', 'Ethereum wallets', 'More venues behind one API'];
+const STORY: [string, string, string][] = [
+  ['01', 'Built', 'Won the Strike Hackathon with maker-first execution for AI agents on Strike’s live L3 order book: queue-aware orders, receipts, an MCP server and webhooks.'],
+  ['02', 'Verified', 'Added Telegraph. Before any order risks money, Argus pays independent miners for the price and the liquidity, and re-checks before every deadline market order.'],
+  ['03', 'Two-way', 'Argus now sells Strike’s live prices back to the Telegraph network as a miner, so other agents can use the same book.'],
+  ['04', 'Next', 'ETH and SOL markets, more venues behind one API, and live trading on Strike mainnet.'],
+];
 
 export default function Landing() {
   const { market } = useLive();
-  // Show the busiest of the top bid levels so the queue is visible even when the best bid has one order.
   const showcase = market?.book?.bids.slice(0, 5).reduce<BookLevel | undefined>((a, l) => (!a || l.orders.length > a.orders.length ? l : a), undefined);
-  const orders = market?.book ? [...market.book.bids, ...market.book.asks].reduce((sum, l) => sum + l.orders.length, 0) : null;
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [stats, setStats] = useState<StatsResp | null>(null);
+  useEffect(() => {
+    api<Summary>('/api/telegraph/summary').then(setSummary).catch(() => undefined);
+    api<StatsResp>('/api/stats').then(setStats).catch(() => undefined);
+  }, []);
 
   return (
-    <div className="grid gap-24 pb-10">
-      <section className="relative grid items-start gap-10 pt-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-        <div className="hero-grid pointer-events-none absolute -inset-x-10 -top-10 h-[34rem]" aria-hidden />
-        <div className="relative grid gap-6 animate-rise">
-          <span className="flex w-fit items-center gap-2 rounded-full border border-maker/40 bg-maker/10 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-maker">
-            <span className="h-1.5 w-1.5 rounded-full bg-maker" /> Public beta on Strike testnet
-          </span>
-          <h1 className="text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">
-            Your agent decides.
-            <br />
-            <span className="text-maker">Argus executes.</span>
+    <div className="grid gap-24 pb-6 sm:gap-32">
+      {/* Hero */}
+      <section className="relative grid items-center gap-10 pt-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <div className="hero-grid pointer-events-none absolute -inset-x-10 -top-10 h-[36rem]" aria-hidden />
+        <div className="relative grid gap-7 animate-rise">
+          <span className="tag text-maker"><span className="tag-dot bg-maker" /> Paper trading on Strike mainnet · Telegraph testnet</span>
+          <h1 className="display text-[2.6rem] leading-[1.02] sm:text-6xl lg:text-[4.4rem]">
+            AI agents are becoming <span className="text-maker">traders.</span>
+            <span className="mt-4 block text-neutral-400"><span className="text-white">Argus</span> is the execution layer they trust.</span>
           </h1>
           <p className="max-w-[34rem] text-lg leading-8 text-neutral-300">
-            The execution layer for AI trading agents. Argus turns every order your agent sends into a maker order on Strike's live order book, and returns a receipt you can verify for every fill.
+            Your agent decides. Argus checks the price with independent Telegraph miners, works the order as a maker on Strike’s live book, and returns a receipt you can verify.
           </p>
-          <div className="flex flex-wrap gap-3">
-            <a href="#/developers" className="btn-primary">Get API access</a>
-            <a href="#/trade" className="btn-ghost">Try it in paper mode</a>
+          <div className="flex flex-wrap gap-4">
+            <a href="#/trade" className="btn-sq-primary"><Corners className="bg-ink" size={4} />Start a paper order</a>
+            <a href="#/telegraph" className="btn-sq-ghost">See the proof ↗</a>
           </div>
-          <dl className="mt-2 grid max-w-lg grid-cols-3 gap-4 border-t border-ink-700 pt-5">
-            <div>
-              <dt className="eyebrow">BTC-USD mid</dt>
-              <dd className="mt-1 font-mono text-lg num">{market?.mid ? usd(market.mid, 1) : '—'}</dd>
-            </div>
-            <div>
-              <dt className="eyebrow">Orders on book</dt>
-              <dd className="mt-1 font-mono text-lg num">{orders ?? '—'}</dd>
-            </div>
-            <div>
-              <dt className="eyebrow">Spread</dt>
-              <dd className="mt-1 font-mono text-lg num">{market?.spread ? usd(market.spread, Number(market.spread) < 1 ? 1 : 0) : '—'}</dd>
-            </div>
-          </dl>
         </div>
-        <div className="relative grid gap-4">
-          <CodeCard />
-          <QueueHero level={showcase} side="buy" />
+        <div className="relative animate-rise"><TileArt /></div>
+      </section>
+
+      {/* Live stats */}
+      <section className="relative -mt-8 border-y border-ink-700 sm:-mt-12">
+        <Crosshairs />
+        <div className="grid grid-cols-2 divide-ink-700 lg:grid-cols-4 lg:divide-x">
+          <Stat value={market?.mid ? usd(market.mid, 0) : '—'} label="BTC-USD on Strike" href="#/trade" />
+          <Stat value={summary ? String(summary.paidRequests) : '—'} label="Paid Telegraph checks" href="#/telegraph" />
+          <Stat value={summary ? String(summary.ordersRefused + summary.marketOrdersRefused) : '—'} label="Orders Argus stopped" href="#/telegraph" />
+          <Stat value={stats ? String(stats.total.executions) : '—'} label="Orders executed" href="#/stats" />
         </div>
       </section>
 
-      <section className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-center">
-        <div className="grid content-start gap-3">
-          <span className="eyebrow">Why an execution layer</span>
-          <h2 className="text-3xl font-semibold tracking-tight">Agents are becoming traders. Most trade badly.</h2>
-          <p className="max-w-prose leading-7 text-neutral-400">
-            An agent that sends market orders pays the taker fee and the spread on every trade, thousands of times. Working a limit order well means watching the queue, moving when outbid and knowing when to give up: exactly the part agents are worst at. Argus does it for them, and proves what it did.
+      {/* Statement */}
+      <section className="grid gap-4">
+        <h2 className="display max-w-4xl text-4xl leading-[1.08] sm:text-6xl">
+          Exchanges have order books.
+          <br />
+          <span className="text-maker">Agents have Argus.</span>
+        </h2>
+      </section>
+
+      {/* Telegraph journey */}
+      <section className="grid items-center gap-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+        <div className="grid content-start gap-4">
+          <span className="tag text-maker"><span className="tag-dot rotate-45 bg-maker" /> Live with Telegraph</span>
+          <h2 className="display text-4xl sm:text-5xl">Checked before it trades.</h2>
+          <p className="max-w-md leading-7 text-neutral-400">
+            Argus won’t risk money on one exchange’s price. It pays three independent Telegraph miners, takes the median, reads the liquidity and plans the order. Every payment has a public receipt.
           </p>
+          <a href="#/telegraph" className="w-fit border-b border-neutral-500 pb-1 text-sm text-neutral-200 hover:border-maker hover:text-white">See every payment ↗</a>
         </div>
-        <div className="panel p-5">
-          <span className="eyebrow">A $10,000 BTC buy · Strike mainnet base tier</span>
-          <div className="mt-3 grid grid-cols-[1fr_auto_auto] gap-x-6 gap-y-2 text-sm">
-            <span />
-            <span className="text-right text-neutral-500">Market order</span>
-            <span className="text-right text-neutral-500">Filled as maker</span>
-            {[
-              ['Exchange fee', '$5.00 paid', '$0.50 rebate'],
-              ['Argus fee', '—', '$2.00'],
-              ['Net fees', '$5.00', '$1.50'],
-            ].map(([label, a, b]) => (
-              <div key={label} className="contents">
-                <span className="text-neutral-300">{label}</span>
-                <span className="text-right font-mono num text-taker">{a}</span>
-                <span className="text-right font-mono num text-maker">{b}</span>
-              </div>
+        <Journey />
+      </section>
+
+      {/* Products */}
+      <section className="relative grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {PRODUCTS.map((p) => (
+          <div key={p.title} className={`relative grid content-start gap-4 border p-6 ${p.live ? 'border-maker/30 bg-maker/[0.04]' : 'border-ink-700 bg-ink-900'}`}>
+            <Status live={p.live} />
+            <div>
+              <h3 className={`display text-2xl ${p.live ? 'text-maker' : 'text-neutral-200'}`}>{p.title}</h3>
+              <p className="mt-1 text-sm text-neutral-400">{p.sub}</p>
+            </div>
+            <ul className="grid gap-2 font-mono text-[12px] leading-5 text-neutral-400">
+              {p.points.map((x) => <li key={x}>— {x}</li>)}
+            </ul>
+            <a href={p.href} target={p.href.startsWith('http') ? '_blank' : undefined} rel="noreferrer" className={`mt-2 ${p.live ? 'btn-sq-primary' : 'btn-sq-ghost'}`}>
+              {p.live && <Corners className="bg-ink" size={4} />}
+              {p.cta}
+            </a>
+          </div>
+        ))}
+      </section>
+
+      {/* How it works */}
+      <section className="grid gap-10">
+        <div className="grid gap-3">
+          <span className="tag text-neutral-500">How it works</span>
+          <h2 className="display text-4xl sm:text-5xl">From one call to a verified fill.</h2>
+        </div>
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <ol className="grid content-start">
+            {STEPS.map(([t, d], i) => (
+              <li key={t} className="grid grid-cols-[3.5rem_1fr] gap-2 border-t border-ink-700 py-5 last:border-b">
+                <span className="font-mono text-sm text-maker">{String(i + 1).padStart(2, '0')}</span>
+                <div>
+                  <h3 className="font-medium text-neutral-100">{t}</h3>
+                  <p className="mt-1 text-sm leading-6 text-neutral-400">{d}</p>
+                </div>
+              </li>
             ))}
+          </ol>
+          <div className="grid content-start gap-4">
+            <CodeCard />
+            <QueueHero level={showcase} side="buy" />
           </div>
-          <p className="mt-4 text-xs leading-5 text-neutral-500">Before the spread, which a maker order also avoids. Every receipt counts price moves while the order waits, so savings are never overstated.</p>
         </div>
       </section>
 
-      <section className="grid gap-8">
-        <div className="grid gap-2">
-          <span className="eyebrow">How it works</span>
-          <h2 className="text-3xl font-semibold tracking-tight">From one signature to a verified fill.</h2>
-        </div>
-        <ol className="grid gap-px overflow-hidden rounded-xl border border-ink-700 bg-ink-700 md:grid-cols-5">
-          {STEPS.map(([t, d], i) => (
-            <li key={t} className="grid content-start gap-2 bg-ink-900 p-5">
-              <span className="font-mono text-sm text-maker">{String(i + 1).padStart(2, '0')}</span>
-              <h3 className="font-medium">{t}</h3>
-              <p className="text-sm leading-6 text-neutral-400">{d}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section className="grid gap-8">
-        <div className="grid gap-2">
-          <span className="eyebrow">What's inside</span>
-          <h2 className="text-3xl font-semibold tracking-tight">Built for programs that trade unattended.</h2>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map(([t, d]) => (
-            <div key={t} className="grid content-start gap-2 border-t border-ink-600 pt-4">
-              <h3 className="font-medium">{t}</h3>
-              <p className="text-sm leading-6 text-neutral-400">{d}</p>
+      {/* Story */}
+      <section className="grid gap-6">
+        <h2 className="display text-4xl sm:text-5xl">Argus’s story</h2>
+        <div>
+          {STORY.map(([n, t, d]) => (
+            <div key={n} className="grid items-center gap-4 border-t border-ink-700 py-8 last:border-b md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+              <div className="flex items-baseline gap-5">
+                <span className="display text-7xl leading-none text-maker sm:text-8xl">{n}</span>
+                <span className="font-mono text-sm uppercase tracking-[0.16em] text-neutral-400">{t}</span>
+              </div>
+              <p className="max-w-xl leading-7 text-neutral-400">{d}</p>
             </div>
           ))}
         </div>
       </section>
 
-      <section className="grid gap-8 lg:grid-cols-2">
-        <div className="grid content-start gap-3">
-          <span className="eyebrow">Roadmap</span>
-          <h2 className="text-3xl font-semibold tracking-tight">Live now, shipping next.</h2>
-          <p className="max-w-prose leading-7 text-neutral-400">
-            Argus runs on Strike Finance today, with Solana and Cardano wallets. Everything below "Next" is in active development.
+      {/* Security */}
+      <section className="relative grid gap-6 border border-ink-700 bg-ink-900 p-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
+        <Corners className="bg-ink-600" size={5} />
+        <div className="grid gap-2">
+          <span className="tag text-neutral-500">Security</span>
+          <h2 className="display text-3xl">Your keys, your withdrawals.</h2>
+          <p className="max-w-prose text-neutral-400">
+            Argus can trade for your account but can never withdraw. Withdrawals always need your own wallet’s signature. Keys are encrypted with AES-256-GCM, API keys are stored only as hashes, and you can revoke access any time.
           </p>
         </div>
-        <div className="grid gap-px overflow-hidden rounded-xl border border-ink-700 bg-ink-700 sm:grid-cols-2">
-          <div className="bg-ink-900 p-5">
-            <span className="eyebrow text-maker">Live</span>
-            <ul className="mt-3 grid gap-2.5 text-sm text-neutral-300">
-              {LIVE.map((x) => (
-                <li key={x} className="flex gap-2"><span className="text-maker">✓</span>{x}</li>
-              ))}
-            </ul>
-          </div>
-          <div className="bg-ink-900 p-5">
-            <span className="eyebrow text-queue">Next</span>
-            <ul className="mt-3 grid gap-2.5 text-sm text-neutral-300">
-              {NEXT.map((x) => (
-                <li key={x} className="flex gap-2"><span className="text-queue">→</span>{x}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        <a href="#/docs/security" className="btn-sq-ghost">Security details</a>
       </section>
 
-      <section className="panel grid gap-6 p-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:p-8">
-        <div className="grid gap-2">
-          <h2 className="text-2xl font-semibold tracking-tight">Your keys, your withdrawals.</h2>
-          <p className="max-w-prose text-neutral-400">
-            Argus can trade for your account but can never withdraw: withdrawals always need your own wallet's signature and go only to the wallet you connected. Stored keys are encrypted with AES-256-GCM, API keys are stored only as hashes, and you can revoke access at any time.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <a href="#/developers" className="btn-primary">Get API access</a>
-          <a href="#/docs/security" className="btn-ghost">Security details</a>
+      {/* CTA band */}
+      <section className="relative border border-maker/40 p-2">
+        <div className="relative flex flex-col items-start justify-between gap-6 overflow-hidden bg-maker px-6 py-10 text-ink sm:flex-row sm:items-center sm:px-10">
+          <svg aria-hidden viewBox="0 0 400 200" className="pointer-events-none absolute -right-10 -top-6 h-[140%] opacity-15">
+            {[0, 1, 2, 3, 4, 5].map((i) => <rect key={i} x={i * 60} y={40 + (i % 3) * 30} width="44" height={120 - (i % 3) * 30} fill="#07090a" />)}
+          </svg>
+          <h2 className="display relative text-3xl sm:text-4xl">Give your agent an execution layer.</h2>
+          <a href="#/developers" className="btn-sq-dark relative"><Corners className="bg-maker" size={4} />Get API access</a>
         </div>
       </section>
     </div>

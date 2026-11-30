@@ -17,6 +17,13 @@
   .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition disabled:opacity-40; }
   .btn-primary { @apply btn bg-maker text-ink hover:bg-[#4ce3ae]; }
   .btn-ghost { @apply btn border border-ink-600 text-neutral-200 hover:border-neutral-500 hover:bg-ink-800; }
+  .tag { @apply inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em]; }
+  .tag-dot { @apply h-1.5 w-1.5 rounded-[1px]; }
+  .btn-sq { @apply relative inline-flex items-center justify-center gap-2 px-5 py-3 font-mono text-xs font-medium uppercase tracking-[0.14em] transition disabled:opacity-40; }
+  .btn-sq-primary { @apply btn-sq bg-maker text-ink hover:bg-[#4ce3ae]; }
+  .btn-sq-ghost { @apply btn-sq border border-ink-600 text-neutral-200 hover:border-maker/60 hover:text-white; }
+  .btn-sq-dark { @apply btn-sq bg-ink text-maker hover:bg-ink-800; }
+  .display { @apply font-semibold tracking-[-0.035em]; }
   .prose-doc p { @apply leading-7 text-neutral-300; }
   .prose-doc code { @apply rounded bg-ink-800 px-1.5 py-0.5 font-mono text-[0.85em] text-neutral-200; }
 }
@@ -29,6 +36,13 @@
   background-size: 48px 48px;
   mask-image: radial-gradient(ellipse at 30% 30%, black 30%, transparent 75%);
 }
+
+/* Tiles in the hero art light up like orders filling. */
+@keyframes tileFill { 0%, 70%, 100% { opacity: .18; } 8%, 40% { opacity: 1; } }
+.tile-anim { animation: tileFill 6s ease-in-out infinite; }
+@keyframes travel { 0% { left: 0%; } 45%, 55% { left: 50%; } 100% { left: 100%; } }
+.travel { animation: travel 5s cubic-bezier(.6,0,.4,1) infinite; }
+@keyframes scan { from { transform: translateY(-100%); } to { transform: translateY(100%); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
