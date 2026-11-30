@@ -30,6 +30,7 @@ const settings = (over: Partial<TelegraphSettings> = {}): TelegraphSettings => (
   dailyLimitMicroUsdc: 1_000_000,
   timeoutMs: 5000,
   logFile: null,
+  liquidity: null,
   ...over,
 });
 

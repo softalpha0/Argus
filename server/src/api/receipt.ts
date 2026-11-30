@@ -1,6 +1,7 @@
 import type { ExecutionReport } from '../report/Report.js';
 import type { RecordedFill } from '../engine/Execution.js';
 import type { TelegraphCheck } from '../telegraph/Telegraph.js';
+import type { LiquidityPlan } from '../telegraph/liquidity.js';
 
 export const RECEIPT_SCHEMA = 'argus.receipt.v1';
 
@@ -41,6 +42,7 @@ export interface ExecutionMeta {
   clientRef?: string;
   telegraph?: TelegraphCheck;
   telegraphPreCross?: TelegraphCheck;
+  telegraphLiquidity?: LiquidityPlan;
 }
 
 /** The Telegraph price check as v1 reports it: what was bought, from whom, for how much, and how it compared. */
@@ -90,8 +92,45 @@ export function telegraphView(t: TelegraphCheck | undefined) {
 function telegraphWithPreCross(meta: ExecutionMeta) {
   const main = telegraphView(meta.telegraph);
   const preCross = telegraphView(meta.telegraphPreCross);
-  if (!main && !preCross) return null;
-  return { ...(main ?? {}), preCross };
+  const liquidity = liquidityView(meta.telegraphLiquidity);
+  if (!main && !preCross && !liquidity) return null;
+  return { ...(main ?? {}), preCross, liquidity };
+}
+
+/** The liquidity plan, with each paid answer reduced to who answered, what and its receipt. */
+function liquidityView(l: LiquidityPlan | undefined) {
+  if (!l) return null;
+  return {
+    action: l.action,
+    reasons: l.reasons,
+    presetBefore: l.presetBefore,
+    presetAfter: l.presetAfter,
+    strike: l.strike,
+    thinDepthPct: l.thinDepthPct,
+    minPoolLiquidityUsd: l.minPoolLiquidityUsd,
+    market: l.market && {
+      intent: l.market.intent,
+      params: l.market.params,
+      status: l.market.status,
+      reason: l.market.reason,
+      liquidityUsd: l.market.liquidityUsd,
+      consensus: l.market.consensus,
+      outliers: l.market.outliers,
+      totalCostUsd: l.market.totalCostUsd,
+      answers: l.market.answers.map((a) => ({
+        requestedMinerId: a.requestedMinerId,
+        minerId: a.minerId,
+        minerName: a.minerName,
+        liquidityUsd: (a.result as { liquidity_usd?: unknown } | null)?.liquidity_usd ?? null,
+        ok: a.ok,
+        error: a.error,
+        costUsd: a.costUsd,
+        signalHash: a.signalHash,
+        receiptHash: a.receiptHash,
+        txHash: a.txHash,
+      })),
+    },
+  };
 }
 
 const FINISHED = new Set(['done', 'canceled', 'failed']);

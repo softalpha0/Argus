@@ -73,6 +73,8 @@ Before Argus places any order, it buys independent opinions on the price. It ask
 
 - **Re-check before an emergency market order:** when the deadline arrives with part of the order unfilled and the fallback is a market order, Argus first cancels its resting order, then buys one fresh price from the top-ranked miner (hard timeout `TELEGRAPH_PRECROSS_TIMEOUT_MS`, 12 s; a paid ask takes about 7 s) and compares it with the price the market order would take. If they disagree, or Telegraph doesn't answer in time, enforce mode refuses the market order and cancels the rest ("Deadline reached; refused the market order: …"). The re-check is on the receipt as `telegraph.preCross`.
 
+- **Liquidity check:** at the same time, Argus walks Strike's own order book for the order size (depth within 10 bps of the mid, average fill, slippage), and buys a market-wide liquidity read for an on-chain reference pool, WBTC/USDC 0.3% on Uniswap v3 (Ethereum), with the Intent `LIQUIDITY_DEPTH_VERIFY_GENERAL` from two miners that must agree within 10%. The plan: a market fill that would move Strike's price past the order's limit is **refused** (enforce mode); an order over 20% of Strike's 10 bps depth, or an on-chain market thinner than $5M, is **worked patiently**; otherwise the chosen style is kept. The plan, its reasons and each paid answer are on the receipt as `telegraph.liquidity`. Telegraph's liquidity Intent measures DEX pools, not Strike's order book, so it is a market-wide gauge; Strike's own depth comes from Argus's live L3 book. On 30 Nov a miner auto-routed for "BTC-USD" answered with an unrelated $81k pool, which is why Argus names one exact pool and requires agreement.
+
 The limit is 50 bps on Strike mainnet. Strike **testnet** prices drift several percent from the real market (30 Nov: testnet BTC ask $64,197 against $59,640 from Telegraph), so testnet defaults to 1500 bps. A public demo can instead paper trade on mainnet's real order book with `STRIKE_ENV=mainnet` and `ARGUS_PAPER_ONLY=true`, which refuses every live order.
 
 No person approves a payment. Argus's own wallet pays per request, capped per payment (`TELEGRAPH_MAX_PAYMENT_MICRO_USDC`) and per day (`TELEGRAPH_DAILY_LIMIT_MICRO_USDC`); budget is reserved before parallel asks are sent, so they can't overspend. Every check is also added as one line to `data/telegraph/checks.jsonl`.
@@ -80,10 +82,10 @@ No person approves a payment. Argus's own wallet pays per request, capped per pa
 | | |
 |---|---|
 | Mission | 01 Exchange |
-| Intent | `CRYPTO_PRICE_USD` (`{"symbol":"BTC"}`), answer field `result.price_usd` |
+| Intents | `CRYPTO_PRICE_USD` (`{"symbol":"BTC"}`, answer `result.price_usd`) and `LIQUIDITY_DEPTH_VERIFY_GENERAL` (`{"pool":"0x99ac…abc35","chain":"ethereum"}`, answer `result.liquidity_usd`) |
 | Payment | x402, Circle test USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, Base Sepolia (`eip155:84532`) |
 | Node | `https://devnode.telegraphprotocol.com/engine/v1/ask/{minerId}` (one direct ask per miner) |
-| Cost | $0.03 per order (three asks at 10000 micro-USDC), plus $0.01 if the deadline market order runs |
+| Cost | $0.05 per order (three price asks and two liquidity asks at 10000 micro-USDC each), plus $0.01 if the deadline market order runs |
 | Network status | Testnet only. Telegraph testnet with Strike testnet, or paper orders on Strike mainnet's book; not paid production usage |
 
 **Try it**

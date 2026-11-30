@@ -6,6 +6,10 @@ import { ExactEvmScheme } from '@x402/evm';
 import { privateKeyToAccount } from 'viem/accounts';
 import type { Logger } from 'pino';
 import { MinerDirectory } from './miners.js';
+import { median } from './math.js';
+import { LiquidityCheck, type LiquidityRead, type LiquiditySettings } from './liquidity.js';
+
+export { median };
 
 /** Base Sepolia, as x402 names it. */
 export const BASE_SEPOLIA = 'eip155:84532';
@@ -38,6 +42,8 @@ export interface TelegraphSettings {
   timeoutMs: number;
   /** Where each check is appended as one JSON line, for evidence. */
   logFile: string | null;
+  /** The market-wide liquidity read (LIQUIDITY_DEPTH_VERIFY_GENERAL), or null to skip it. */
+  liquidity: LiquiditySettings | null;
 }
 
 /** One paid Telegraph ask and what came back. */
@@ -104,6 +110,8 @@ export interface TelegraphCheck {
 
 export interface PriceCheck {
   readonly mode: TelegraphMode;
+  /** The paid market-wide liquidity read, when configured. */
+  readonly liquidity?: { read(): Promise<LiquidityRead>; readonly config: LiquiditySettings } | null;
   /** Hard limit for the deadline re-check, in ms. */
   readonly preCrossTimeoutMs?: number;
   /** `quorum` overrides how many miners are asked (1 = the single top-ranked miner, for a fast re-check). */
@@ -124,12 +132,6 @@ export function extractPrice(result: unknown): Decimal | null {
   return null;
 }
 
-/** Median of a non-empty list; the mean of the two middle values for an even count. */
-export function median(values: Decimal[]): Decimal {
-  const s = [...values].sort((a, b) => a.comparedTo(b));
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid]! : s[mid - 1]!.plus(s[mid]!).div(2);
-}
 
 const gapBps = (a: Decimal, ref: Decimal) => a.minus(ref).abs().div(ref).mul(10_000);
 
@@ -305,6 +307,7 @@ export class TelegraphClient {
 export class TelegraphPriceCheck implements PriceCheck {
   readonly client: TelegraphClient;
   readonly directory: MinerDirectory;
+  readonly liquidity: LiquidityCheck | null;
   private readonly now: () => number;
 
   constructor(
@@ -321,6 +324,7 @@ export class TelegraphPriceCheck implements PriceCheck {
         now: opts.now,
         excludeIds: settings.selfMinerId ? [settings.selfMinerId] : [],
       });
+    this.liquidity = settings.liquidity ? new LiquidityCheck(settings.liquidity, this.client, this.directory, logger) : null;
   }
 
   get mode(): TelegraphMode {

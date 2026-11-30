@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { TelegraphMode, TelegraphSettings } from './telegraph/Telegraph.js';
+import type { LiquiditySettings } from './telegraph/liquidity.js';
 
 export type StrikeEnv = 'mainnet' | 'testnet';
 
@@ -68,7 +69,27 @@ function decimalVar(env: NodeJS.ProcessEnv, name: string, fallback: string): str
   return raw.trim();
 }
 
-function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: StrikeEnv): TelegraphSettings {
+/** WBTC/USDC 0.3% on Uniswap v3, Ethereum (checked on GeckoTerminal: about $18.5M on 30 Nov 2026). */
+const DEFAULT_LIQUIDITY_POOL = '0x99ac8ca7087fa4a2a1fb6357269965a2014abc35';
+
+function liquiditySettings(env: NodeJS.ProcessEnv, symbol: string): LiquiditySettings | null {
+  const flag = (env.TELEGRAPH_LIQUIDITY ?? 'on').trim().toLowerCase();
+  if (['off', 'false', '0', 'no'].includes(flag)) return null;
+  const pool = env.TELEGRAPH_LIQUIDITY_POOL?.trim();
+  // The default reference pool is a BTC pool; other markets need their own.
+  if (!pool && !symbol.toUpperCase().startsWith('BTC')) return null;
+  return {
+    pool: pool || DEFAULT_LIQUIDITY_POOL,
+    chain: env.TELEGRAPH_LIQUIDITY_CHAIN?.trim() || 'ethereum',
+    preferredMiners: (env.TELEGRAPH_LIQUIDITY_MINERS ?? '77081').split(',').map((x) => x.trim()).filter(Boolean),
+    quorum: intVar(env, 'TELEGRAPH_LIQUIDITY_QUORUM', 2),
+    agreePct: Number(decimalVar(env, 'TELEGRAPH_LIQUIDITY_AGREE_PCT', '10')),
+    minPoolLiquidityUsd: intVar(env, 'TELEGRAPH_MIN_POOL_LIQUIDITY_USD', 5_000_000),
+    thinDepthPct: Number(decimalVar(env, 'TELEGRAPH_THIN_DEPTH_PCT', '20')),
+  };
+}
+
+function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: StrikeEnv, symbol: string): TelegraphSettings {
   const key = env.TELEGRAPH_PRIVATE_KEY?.trim() || null;
   if (key && !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('TELEGRAPH_PRIVATE_KEY must be 0x followed by 64 hex characters');
   const rawMode = (env.TELEGRAPH_MODE?.trim() || (key ? 'enforce' : 'off')) as TelegraphMode;
@@ -87,6 +108,7 @@ function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: S
     outlierBps: Number(decimalVar(env, 'TELEGRAPH_OUTLIER_BPS', '25')),
     selfMinerId: env.TELEGRAPH_SELF_MINER_ID?.trim() || null,
     preCrossTimeoutMs: intVar(env, 'TELEGRAPH_PRECROSS_TIMEOUT_MS', 12000),
+    liquidity: liquiditySettings(env, symbol),
     maxPaymentMicroUsdc: maxPayment,
     dailyLimitMicroUsdc: intVar(env, 'TELEGRAPH_DAILY_LIMIT_MICRO_USDC', 1_000_000),
     timeoutMs: intVar(env, 'TELEGRAPH_TIMEOUT_MS', 15000),
@@ -143,6 +165,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       : missing.length
         ? `Live mode is not configured: set ${missing.join(' and ')} in .env`
         : null,
-    telegraph: telegraphSettings(env, dataDir, strikeEnv),
+    telegraph: telegraphSettings(env, dataDir, strikeEnv, (env.SYMBOL ?? 'BTC-USD').trim()),
   };
 }

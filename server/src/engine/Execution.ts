@@ -46,6 +46,8 @@ export interface ExecutionDeps {
   preCrossTimeoutMs?: number;
   /** On a preCross timeout or error: true goes ahead with the market order (record mode), false refuses it (enforce). */
   preCrossFailOpen?: boolean;
+  /** Lines logged right after the start, e.g. why the preset was changed. */
+  startNotes?: string[];
 }
 
 export interface PreCrossResult {
@@ -144,6 +146,7 @@ export class Execution extends EventEmitter<ExecutionEvents> {
     this.d.venue.on('error', (e) => void this.fail(e.message));
     this.d.venue.on('update', () => this.emit('change', this));
     this.log('info', `Started: ${this.params.side} ${this.params.size} BTC within ${this.params.deadlineSec} s, limit ${this.guard} (arrival mid ${mid.toDecimalPlaces(2)})`);
+    for (const note of this.d.startNotes ?? []) this.log('info', note);
     this.timer = setInterval(() => void this.step(), this.d.tickMs ?? 250);
     void this.step();
   }

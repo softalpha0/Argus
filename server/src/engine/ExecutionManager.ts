@@ -10,6 +10,7 @@ import { Execution, type ExecutionDeps, type ExecutionParams, type RecordedFill 
 import { PaperVenue } from './PaperVenue.js';
 import type { Venue } from './Venue.js';
 import type { PriceCheck, TelegraphCheck } from '../telegraph/Telegraph.js';
+import { planLiquidity, walkStrikeBook, type LiquidityPlan } from '../telegraph/liquidity.js';
 
 interface ManagerEvents {
   change: [Execution];
@@ -36,6 +37,8 @@ export interface ExecutionMeta {
   telegraph?: TelegraphCheck;
   /** The single-miner Telegraph re-check made at the deadline, before any market order. */
   telegraphPreCross?: TelegraphCheck;
+  /** The liquidity plan: Strike's own depth plus the paid market-wide read, and what it changed. */
+  telegraphLiquidity?: LiquidityPlan;
 }
 
 export class ExecutionManager extends EventEmitter<ManagerEvents> {
@@ -103,6 +106,25 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     };
   }
 
+  /**
+   * The liquidity plan: walks Strike's book for this order and buys the market-wide read in parallel with the price
+   * check. Enforce mode refuses an order a market fill would push past its limit; thin depth switches to "patient".
+   */
+  private async runLiquidity(params: ExecutionParams): Promise<LiquidityPlan | undefined> {
+    const pc = this.priceCheck;
+    if (!pc?.liquidity) return undefined;
+    let market = null;
+    try {
+      market = await pc.liquidity.read();
+    } catch (err) {
+      this.logger.warn({ err: (err as Error).message }, 'liquidity read failed');
+    }
+    const strike = walkStrikeBook(this.exchange.market.book, params.side, params.size);
+    const plan = planLiquidity(strike, market, { maxSlippageBps: params.maxSlippageBps, preset: params.preset, settings: pc.liquidity.config });
+    this.logger.info({ action: plan.action, reasons: plan.reasons, poolUsd: market?.liquidityUsd, slipBps: strike.slippageBps }, 'telegraph liquidity plan');
+    return plan;
+  }
+
   async create(params: ExecutionParams, owner: string | null, opts: CreateOptions = {}): Promise<Execution> {
     const market = this.exchange.market;
     const rules = market.rules;
@@ -118,7 +140,11 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       }
       if (opts.apiKey) this.checkLimits(opts.apiKey, params);
     }
-    const telegraph = await this.runPriceCheck();
+    const [telegraph, liquidity] = await Promise.all([this.runPriceCheck(), this.runLiquidity(params)]);
+    if (liquidity?.action === 'refuse' && this.priceCheck?.mode === 'enforce') {
+      throw new UserError(`Order stopped by the liquidity check: ${liquidity.reasons[0]}`, 409);
+    }
+    if (liquidity?.action === 'patient' && params.preset !== 'patient') params = { ...params, preset: 'patient' };
 
     let venue: Venue;
     if (params.mode === 'live') {
@@ -149,6 +175,9 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       minActionGapMs: 500,
       bookLive: () => market.isLive,
       ...this.preCrossFor(id, market.symbol ?? this.config.symbol),
+      startNotes: liquidity
+        ? [`Telegraph liquidity read: ${liquidity.action === 'patient' ? 'working slowly. ' : liquidity.action === 'refuse' ? 'record mode, going ahead. ' : ''}${liquidity.reasons.join('. ')}`]
+        : [],
     });
     exec.on('change', (e) => this.emit('change', e));
     exec.on('fill', (e, f) => this.emit('fill', e, f));
@@ -165,6 +194,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     if (opts.apiKey) meta.apiKeyId = opts.apiKey.id;
     if (opts.clientRef) meta.clientRef = opts.clientRef;
     if (telegraph) meta.telegraph = telegraph;
+    if (liquidity) meta.telegraphLiquidity = liquidity;
     const early = this.pendingPreCross.get(id);
     if (early) {
       meta.telegraphPreCross = early;
@@ -245,6 +275,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     const out: ExecutionMeta = { apiKeyId: r.apiKeyId, clientRef: typeof r.clientRef === 'string' ? r.clientRef : undefined };
     if (r.telegraph && typeof r.telegraph === 'object') out.telegraph = r.telegraph as TelegraphCheck;
     if (r.telegraphPreCross && typeof r.telegraphPreCross === 'object') out.telegraphPreCross = r.telegraphPreCross as TelegraphCheck;
+    if (r.telegraphLiquidity && typeof r.telegraphLiquidity === 'object') out.telegraphLiquidity = r.telegraphLiquidity as LiquidityPlan;
     return out;
   }
 
