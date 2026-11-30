@@ -61,46 +61,15 @@ export interface PriceCheck {
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-// CRYPTO_PRICE_USD's schema names its only response field `price_usd` (see schemas.json). The other keys stay
-// as a fallback until a paid answer confirms where the node puts it inside `result`.
-const PRICE_KEYS = ['price_usd', 'priceUsd', 'usd', 'price', 'value', 'last', 'close'];
-
-/** Finds the USD price in an Intent result: a number, or the first price-like field, searched depth first. */
-export function extractPrice(result: unknown, depth = 0): Decimal | null {
-  if (depth > 4 || result === null || result === undefined) return null;
-  const asDecimal = (v: unknown): Decimal | null => {
-    if (typeof v === 'number' && Number.isFinite(v) && v > 0) return new Decimal(v);
-    if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) && Number(v) > 0) return new Decimal(v.trim());
-    return null;
-  };
-  const direct = asDecimal(result);
-  if (direct) return direct;
-  if (Array.isArray(result)) {
-    for (const item of result) {
-      const p = extractPrice(item, depth + 1);
-      if (p) return p;
-    }
-    return null;
-  }
-  if (typeof result === 'object') {
-    const obj = result as Record<string, unknown>;
-    for (const k of PRICE_KEYS) {
-      const p = asDecimal(obj[k]);
-      if (p) return p;
-    }
-    for (const [k, v] of Object.entries(obj)) {
-      if (/price|usd/i.test(k)) {
-        const p = asDecimal(v) ?? extractPrice(v, depth + 1);
-        if (p) return p;
-      }
-    }
-    for (const v of Object.values(obj)) {
-      if (v && typeof v === 'object') {
-        const p = extractPrice(v, depth + 1);
-        if (p) return p;
-      }
-    }
-  }
+/**
+ * Reads the price from a CRYPTO_PRICE_USD answer. The Intent schema (schemas.json) defines one response field,
+ * `price_usd`, and the live node returns it as `result.price_usd` (confirmed with a paid ask on 30 Nov 2026).
+ */
+export function extractPrice(result: unknown): Decimal | null {
+  if (!result || typeof result !== 'object') return null;
+  const v = (result as Record<string, unknown>).price_usd;
+  if (typeof v === 'number' && Number.isFinite(v) && v > 0) return new Decimal(v);
+  if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) && Number(v) > 0) return new Decimal(v.trim());
   return null;
 }
 

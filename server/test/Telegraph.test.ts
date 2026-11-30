@@ -41,11 +41,12 @@ const node = (price: unknown, status = 200) =>
   );
 
 describe('extractPrice', () => {
-  it('reads plain numbers, common keys and nested price fields', () => {
-    expect(extractPrice(100000.5)?.toString()).toBe('100000.5');
+  it('reads the schema field price_usd and nothing else', () => {
+    expect(extractPrice({ price_usd: 59640.35 })?.toString()).toBe('59640.35');
     expect(extractPrice({ price_usd: '99999' })?.toString()).toBe('99999');
-    expect(extractPrice({ data: { btc: { usdPrice: 101000 } } })?.toString()).toBe('101000');
-    expect(extractPrice({ answer: 'no idea' })).toBeNull();
+    expect(extractPrice({ price: 101000 })).toBeNull();
+    expect(extractPrice({ price_usd: 0 })).toBeNull();
+    expect(extractPrice(100000.5)).toBeNull();
   });
   it('turns a market symbol into the Intent asset', () => {
     expect(baseAsset('BTC-USD')).toBe('BTC');
