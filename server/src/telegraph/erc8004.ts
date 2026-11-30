@@ -37,6 +37,7 @@ export function agentCard(i: AgentCardInput) {
       { name: 'web', endpoint: base },
       { name: 'MCP', endpoint: `${base}/mcp`, version: '2025-06-18' },
       { name: 'REST', endpoint: `${base}/v1/executions` },
+      { name: 'risk-check', endpoint: `${base}/v1/risk-check` },
       ...(i.minerId ? [{ name: 'telegraph-miner', endpoint: `${base}/telegraph/miner.yaml`, version: 'CRYPTO_PRICE_USD', minerId: i.minerId }] : []),
       { name: 'telegraph-receipts', endpoint: `${base}/api/telegraph/checks` },
       ...(i.payerAddress ? [{ name: 'agentWallet', endpoint: `eip155:${ERC8004_CHAIN_ID}:${i.payerAddress}` }] : []),

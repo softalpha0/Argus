@@ -4,7 +4,7 @@ import type { Execution, RecordedFill } from '../engine/Execution.js';
 import { UserError } from '../engine/ExecutionManager.js';
 import { parseExecutionBody } from './routes.js';
 import { AuthError, type Caller } from './auth.js';
-import { buildReceipt, executionView, fillView, isFinished, type ExecutionSnapshot, type VenueInfo } from './receipt.js';
+import { buildReceipt, executionView, liquidityView, telegraphView, fillView, isFinished, type ExecutionSnapshot, type VenueInfo } from './receipt.js';
 import { fingerprint, validIdempotencyKey, type Idempotency } from './idempotency.js';
 
 export interface V1Deps {
@@ -112,6 +112,27 @@ export function registerV1(app: FastifyInstance, d: V1Deps): void {
           if (key !== undefined) d.idempotency.abort(c.owner, key);
           throw err;
         }
+      });
+
+      // The pre-trade risk check as a service: Telegraph-verified price + liquidity for a planned trade, no order placed.
+      v1.post('/risk-check', async (req) => {
+        caller(req);
+        const b = (req.body ?? {}) as Record<string, unknown>;
+        const p = parseExecutionBody({ ...b, mode: 'paper' });
+        const r = await d.manager.riskCheck({ symbol: p.symbol, side: p.side, size: p.size, maxSlippageBps: p.maxSlippageBps });
+        return {
+          object: 'risk_check',
+          id: r.id,
+          checkedAt: new Date(r.checkedAt).toISOString(),
+          market: { exchange: d.venue.exchange, network: d.venue.network, symbol: r.symbol },
+          request: { side: r.side, size: r.size, maxSlippageBps: r.maxSlippageBps },
+          verdict: r.verdict,
+          reasons: r.reasons,
+          price: telegraphView(r.telegraph ?? undefined),
+          liquidity: liquidityView(r.liquidity),
+          fulfilmentCostUsd: r.fulfilmentCostUsd,
+          proof: 'Every paid answer is listed at /api/telegraph/checks and can be re-checked at /api/telegraph/verify/{signalHash}.',
+        };
       });
 
       v1.get<{ Querystring: { limit?: string } }>('/executions', async (req) => {

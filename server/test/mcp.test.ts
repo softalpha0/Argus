@@ -64,7 +64,7 @@ describe('remote MCP', () => {
     const { connect } = await setup();
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['argus_cancel', 'argus_execute', 'argus_list', 'argus_market', 'argus_quote', 'argus_receipt', 'argus_status']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['argus_cancel', 'argus_execute', 'argus_list', 'argus_market', 'argus_quote', 'argus_receipt', 'argus_risk_check', 'argus_status']);
     expect(tools.find((t) => t.name === 'argus_execute')!.description).toMatch(/paper.*default/i);
     const market = await client.callTool({ name: 'argus_market', arguments: {} });
     expect(text(market)).toMatch(/BTC-USD: mid 100000.5, spread 1/);

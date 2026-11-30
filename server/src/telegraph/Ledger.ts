@@ -6,7 +6,8 @@ import type { TelegraphAnswer, TelegraphCheck } from './Telegraph.js';
 import type { LiquidityPlan } from './liquidity.js';
 
 /** Which of Argus's checks a ledger entry is. */
-export type LedgerKind = 'pre-trade' | 'liquidity' | 'pre-cross';
+/** pre-trade/liquidity/pre-cross run around Argus's own orders; risk-check is the price check sold as a service. */
+export type LedgerKind = 'pre-trade' | 'liquidity' | 'pre-cross' | 'risk-check';
 
 /** One paid (or attempted) Telegraph ask, as the public proof page shows it. */
 export interface LedgerAnswer {
@@ -92,7 +93,7 @@ export function ledgerAnswer(a: TelegraphAnswer, late = false): LedgerAnswer {
 const sumCost = (answers: LedgerAnswer[]) => Number(answers.reduce((s, a) => s + (a.costUsd ?? 0), 0).toFixed(6));
 
 /** A price check (pre-trade or re-check) as a ledger entry. */
-export function priceEntry(id: string, kind: 'pre-trade' | 'pre-cross', c: TelegraphCheck, ctx: OrderContext, decision: string, saved: boolean): LedgerEntry {
+export function priceEntry(id: string, kind: 'pre-trade' | 'pre-cross' | 'risk-check', c: TelegraphCheck, ctx: OrderContext, decision: string, saved: boolean): LedgerEntry {
   const answers = c.answers.map((a) => ledgerAnswer(a));
   return {
     id,
@@ -251,7 +252,8 @@ export class TelegraphLedger {
       paidRequests: paid.length,
       failedRequests: answers.length - paid.length,
       spentUsd: Number(paid.reduce((s, { a }) => s + (a.costUsd ?? 0), 0).toFixed(6)),
-      checks: { total: all.length, preTrade: byKind('pre-trade'), liquidity: byKind('liquidity'), preCross: byKind('pre-cross') },
+      checks: { total: all.length, preTrade: byKind('pre-trade'), liquidity: byKind('liquidity'), preCross: byKind('pre-cross'), riskCheck: byKind('risk-check') },
+      riskChecksSold: all.filter((e) => e.kind === 'risk-check').length,
       ordersRefused: all.filter((e) => e.saved && e.kind !== 'pre-cross').length,
       marketOrdersRefused: all.filter((e) => e.saved && e.kind === 'pre-cross').length,
       workedPatiently: all.filter((e) => e.kind === 'liquidity' && e.status === 'patient').length,

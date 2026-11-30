@@ -3,7 +3,7 @@ import { ApiError, api } from '../lib/api';
 import { usd } from '../lib/format';
 import { shortHash, signalUrl, type LedgerEntry, type LedgerSummary, type Verification } from '../lib/telegraph';
 
-const KIND: Record<LedgerEntry['kind'], string> = { 'pre-trade': 'Price, before the order', liquidity: 'Liquidity plan', 'pre-cross': 'Re-check, at the deadline' };
+const KIND: Record<LedgerEntry['kind'], string> = { 'pre-trade': 'Price, before the order', liquidity: 'Liquidity plan', 'pre-cross': 'Re-check, at the deadline', 'risk-check': 'Risk check, sold to an agent' };
 
 const tone = (s: string) =>
   s === 'pass' || s === 'keep' ? 'text-emerald-400' : s === 'blocked' || s === 'refuse' ? 'text-rose-400' : s === 'patient' ? 'text-amber-300' : 'text-neutral-400';
@@ -189,7 +189,7 @@ export default function Telegraph() {
         <Tile label="Paid requests" value={String(s.paidRequests)} hint={`${s.failedRequests} failed or refused, not charged`} />
         <Tile label="Test USDC spent" value={`$${s.spentUsd.toFixed(2)}`} hint={`across ${s.executions} orders`} />
         <Tile label="Orders stopped" value={String(s.ordersRefused)} hint={`${s.marketOrdersRefused} market orders refused at the deadline`} />
-        <Tile label="Checks" value={String(s.checks.total)} hint={`${s.checks.preTrade.pass ?? 0} price passes · ${s.workedPatiently} worked patiently`} />
+        <Tile label="Checks" value={String(s.checks.total)} hint={`${s.checks.preTrade.pass ?? 0} price passes · ${s.riskChecksSold ?? 0} risk checks sold`} />
       </div>
 
       {s.miners.length > 0 && (

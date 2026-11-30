@@ -53,7 +53,7 @@ export interface LedgerEntry {
   symbol?: string;
   side: 'buy' | 'sell';
   size: string;
-  kind: 'pre-trade' | 'liquidity' | 'pre-cross';
+  kind: 'pre-trade' | 'liquidity' | 'pre-cross' | 'risk-check';
   intent: string;
   params: Record<string, unknown>;
   status: string;
@@ -78,7 +78,8 @@ export interface LedgerSummary {
   paidRequests: number;
   failedRequests: number;
   spentUsd: number;
-  checks: { total: number; preTrade: Record<string, number>; liquidity: Record<string, number>; preCross: Record<string, number> };
+  checks: { total: number; preTrade: Record<string, number>; liquidity: Record<string, number>; preCross: Record<string, number>; riskCheck?: Record<string, number> };
+  riskChecksSold?: number;
   ordersRefused: number;
   marketOrdersRefused: number;
   workedPatiently: number;

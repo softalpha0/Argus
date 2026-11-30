@@ -42,6 +42,24 @@ export interface ExecutionMeta {
   telegraphLiquidity?: LiquidityPlan;
 }
 
+export type RiskVerdict = 'trade' | 'work_slowly' | 'do_not_trade' | 'unverified';
+
+export interface RiskCheckResult {
+  id: string;
+  checkedAt: number;
+  symbol: string;
+  side: 'buy' | 'sell';
+  size: string;
+  maxSlippageBps: number;
+  /** trade: price verified and liquid; work_slowly: thin, use a patient maker order; do_not_trade: the price is off or the book can't fill it; unverified: no consensus price. */
+  verdict: RiskVerdict;
+  reasons: string[];
+  telegraph: TelegraphCheck | null;
+  liquidity: LiquidityPlan;
+  /** What Argus paid Telegraph for this answer (test USDC). */
+  fulfilmentCostUsd: number;
+}
+
 export class ExecutionManager extends EventEmitter<ManagerEvents> {
   private active = new Map<string, Execution>();
   /** Paper venues by execution id, each fed by its own market's book. */
@@ -185,6 +203,45 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     const plan = planLiquidity(strike, market, { maxSlippageBps: params.maxSlippageBps, preset: params.preset, settings: pc.liquidity.config });
     this.logger.info({ action: plan.action, reasons: plan.reasons, poolUsd: market?.liquidityUsd, slipBps: strike.slippageBps }, 'telegraph liquidity plan');
     return plan;
+  }
+
+  /**
+   * The pre-trade risk check as a service: what Argus checks before its own orders, for any agent's planned trade,
+   * without placing anything. Strike's book decides an unfillable size first (nothing paid); otherwise Telegraph's
+   * consensus price and the liquidity read are bought, and the answer comes with every receipt.
+   */
+  async riskCheck(req: { symbol?: string; side: 'buy' | 'sell'; size: Decimal; maxSlippageBps: number }): Promise<RiskCheckResult> {
+    const market = this.marketFor(req.symbol);
+    if (!market.isLive) throw new UserError('The order book is resyncing, try again in a moment');
+    const pc = this.priceCheck;
+    if (!pc) throw new UserError('Telegraph checks are turned off on this deployment', 503);
+    const params: ExecutionParams = { mode: 'paper', symbol: market.symbol, side: req.side, size: req.size, deadlineSec: 60, maxSlippageBps: req.maxSlippageBps, preset: 'balanced', fallback: 'cancel' };
+    const id = `risk-${uuidv4().slice(0, 8)}`;
+    const ctx = this.orderContext(null, params);
+    const checkedAt = this.now();
+    const strike = walkStrikeBook(market.book, req.side, req.size);
+    const settings = pc.liquidity?.config ?? { minPoolLiquidityUsd: 0, thinDepthPct: 20 };
+    const strikeOnly = planLiquidity(strike, null, { maxSlippageBps: req.maxSlippageBps, preset: 'balanced', settings });
+    let telegraph: TelegraphCheck | undefined;
+    let liquidity: LiquidityPlan = strikeOnly;
+    if (strikeOnly.action !== 'refuse') {
+      const [price, liq] = await Promise.all([this.runPriceCheck(market), this.runLiquidity(params, market)]);
+      telegraph = price;
+      if (liq) liquidity = liq;
+    }
+    const verdict: RiskVerdict =
+      liquidity.action === 'refuse' || telegraph?.status === 'blocked' ? 'do_not_trade' : !telegraph || telegraph.status === 'unavailable' ? 'unverified' : liquidity.action === 'patient' ? 'work_slowly' : 'trade';
+    const reasons = [
+      ...(telegraph?.status === 'blocked' ? [telegraph.reason ?? 'Strike disagrees with Telegraph'] : []),
+      ...(telegraph?.status === 'unavailable' ? [`Price could not be verified: ${telegraph.reason}`] : []),
+      ...liquidity.reasons,
+    ];
+    const decision = `Risk check sold: ${verdict.replace('_', ' ')}`;
+    if (telegraph) this.ledger?.record(priceEntry(`${id}-price`, 'risk-check', telegraph, ctx, decision, verdict === 'do_not_trade'));
+    this.ledger?.record(liquidityEntry(`${id}-liquidity`, checkedAt, liquidity, ctx, strikeOnly.action === 'refuse' ? "Risk check: refused from Strike's book (no miner paid)" : decision, liquidity.action === 'refuse'));
+    const totalCostUsd = Number(((telegraph?.totalCostUsd ?? 0) + (liquidity.market?.totalCostUsd ?? 0)).toFixed(6));
+    this.logger.info({ id, symbol: market.symbol, side: req.side, size: req.size.toString(), verdict, cost: totalCostUsd }, 'risk check');
+    return { id, checkedAt, symbol: market.symbol, side: req.side, size: req.size.toString(), maxSlippageBps: req.maxSlippageBps, verdict, reasons, telegraph: telegraph ?? null, liquidity, fulfilmentCostUsd: totalCostUsd };
   }
 
   async create(params: ExecutionParams, owner: string | null, opts: CreateOptions = {}): Promise<Execution> {

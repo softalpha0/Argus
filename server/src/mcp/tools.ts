@@ -158,6 +158,28 @@ export function createArgusMcpServer(client: ArgusClient, opts: { pollMs?: numbe
   );
 
   server.registerTool(
+    'argus_risk_check',
+    {
+      title: 'Pre-trade risk check',
+      description:
+        'Before trading, ask whether a planned BTC/ETH/SOL trade is safe: Argus buys the consensus USD price from independent Telegraph miners and a liquidity read, walks Strike\'s live order book for the size, and answers trade, work_slowly, do_not_trade or unverified, with the gap, the slippage and the receipts. Places no order. Costs Argus about $0.05 in test USDC per check.',
+      inputSchema: {
+        side: z.enum(['buy', 'sell']),
+        size: z.string().regex(/^\d+(\.\d+)?$/).describe('Size in the asset, e.g. "0.5" ETH'),
+        symbol: z.string().optional().describe('Market, e.g. "ETH-USD" (default BTC-USD)'),
+        maxSlippageBps: z.number().min(1).max(500).default(10).describe('The most the trade may move the price, in bps'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (a) =>
+      run(async () => {
+        const r = await client.riskCheck(a);
+        const reasons = (r.reasons as string[] | undefined) ?? [];
+        return ok(`Verdict: ${r.verdict}. ${reasons.join(' ')}`, r);
+      }),
+  );
+
+  server.registerTool(
     'argus_execute',
     {
       title: 'Start an execution',

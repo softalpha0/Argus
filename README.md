@@ -115,6 +115,24 @@ To re-check every payment yourself, run `npm run telegraph:verify -w server` aga
 
 ---
 
+## Pre-trade risk check (sold as a service)
+
+Any agent can ask Argus whether a planned trade is safe before it trades, without placing an order. It's an API call (`POST /v1/risk-check` with `side`, `size`, `symbol`, `maxSlippageBps`) or the MCP tool `argus_risk_check`. Argus then:
+1. Walks Strike's live book for the size. An unfillable size is refused here, with no miner paid.
+2. Otherwise buys Telegraph's consensus price from independent miners and the liquidity read.
+3. Answers with a verdict, the reasons, every paid answer with its receipt, and what it cost Argus to fulfil (`fulfilmentCostUsd`, about $0.05 in test USDC).
+
+The verdicts:
+
+| Verdict | Meaning |
+|---|---|
+| `trade` | Price verified and the book is deep |
+| `work_slowly` | Thin; use a patient maker order |
+| `do_not_trade` | Strike disagrees with Telegraph, or the book can't fill the size |
+| `unverified` | No consensus price |
+
+Each check is recorded on the proof page as "Risk check, sold to an agent". This is the same check Argus runs before its own orders, packaged so trading agents on any framework (MCP, REST, agent marketplaces) can buy it repeatedly.
+
 ## Agent identity (ERC-8004)
 
 Other Ethereum agents can discover Argus on-chain:

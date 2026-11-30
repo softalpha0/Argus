@@ -100,7 +100,7 @@ export function telegraphWithPreCross(meta: ExecutionMeta) {
 }
 
 /** The liquidity plan, with each paid answer reduced to who answered, what and its receipt. */
-function liquidityView(l: LiquidityPlan | undefined) {
+export function liquidityView(l: LiquidityPlan | undefined) {
   if (!l) return null;
   return {
     action: l.action,
