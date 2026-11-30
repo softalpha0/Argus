@@ -9,7 +9,7 @@ import type { ApiKeyRecord } from '../users/ApiKeys.js';
 import { Execution, type ExecutionDeps, type ExecutionParams, type RecordedFill } from './Execution.js';
 import { PaperVenue } from './PaperVenue.js';
 import type { Venue } from './Venue.js';
-import type { PriceCheck, TelegraphCheck } from '../telegraph/Telegraph.js';
+import { rebaseCheck, type PriceCheck, type TelegraphCheck } from '../telegraph/Telegraph.js';
 import { planLiquidity, walkStrikeBook, type LiquidityPlan } from '../telegraph/liquidity.js';
 
 interface ManagerEvents {
@@ -84,19 +84,36 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
   }
 
   /**
-   * The deadline re-check: one fresh price from the top-ranked Telegraph miner, compared with the price the market
-   * order would take. Enforce mode refuses the market order on a gap, a failed lookup or a timeout; record mode only
+   * The deadline re-check: a fresh Telegraph price from the fastest miners (the first price wins), compared with the
+   * price the market order would take. It is bought shortly before the deadline, so a slow network doesn't make the
+   * order miss it. Enforce mode refuses the market order on a gap, a failed lookup or a timeout; record mode only
    * records it.
    */
-  private preCrossFor(id: string, symbol: string): Pick<ExecutionDeps, 'preCross' | 'preCrossTimeoutMs' | 'preCrossFailOpen'> {
+  private preCrossFor(
+    id: string,
+    symbol: string,
+  ): Pick<ExecutionDeps, 'preCross' | 'preCrossTimeoutMs' | 'preCrossFailOpen' | 'preCrossPrefetch' | 'preCrossLeadMs'> {
     const pc = this.priceCheck;
     if (!pc) return {};
     const enforce = pc.mode === 'enforce';
+    const timeoutMs = pc.preCrossTimeoutMs ?? 20000;
+    let early: { at: number; check: Promise<TelegraphCheck> } | null = null;
     return {
-      preCrossTimeoutMs: pc.preCrossTimeoutMs ?? 12000,
+      preCrossTimeoutMs: timeoutMs,
       preCrossFailOpen: !enforce,
+      preCrossLeadMs: timeoutMs,
+      preCrossPrefetch: () => {
+        const mid = this.exchange.market.book.mid();
+        if (!mid) return;
+        const check = pc.check(symbol, new Decimal(mid.toString()), { quorum: 1 });
+        check.catch(() => undefined);
+        early = { at: Date.now(), check };
+      },
       preCross: async (ref) => {
-        const check = await pc.check(symbol, ref, { quorum: 1 });
+        // Use the price bought just before the deadline when it is recent; otherwise buy one now.
+        const fresh = early && Date.now() - early.at < 2 * timeoutMs + 30_000 ? early.check : null;
+        early = null;
+        const check = rebaseCheck(await (fresh ?? pc.check(symbol, ref, { quorum: 1 })), ref);
         const meta = this.meta.get(id);
         if (meta) meta.telegraphPreCross = check;
         else this.pendingPreCross.set(id, check);
@@ -140,10 +157,29 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       }
       if (opts.apiKey) this.checkLimits(opts.apiKey, params);
     }
-    const [telegraph, liquidity] = await Promise.all([this.runPriceCheck(), this.runLiquidity(params)]);
+    // Strike's own book decides first, for free: an order it can't fill within the limit is refused before Argus pays
+    // any miner.
+    const pc = this.priceCheck;
+    if (pc?.liquidity && pc.mode === 'enforce') {
+      const strikeOnly = planLiquidity(walkStrikeBook(market.book, params.side, params.size), null, {
+        maxSlippageBps: params.maxSlippageBps,
+        preset: params.preset,
+        settings: pc.liquidity.config,
+      });
+      if (strikeOnly.action === 'refuse') {
+        this.logger.info({ reasons: strikeOnly.reasons, slipBps: strikeOnly.strike.slippageBps }, 'telegraph liquidity plan: refused from Strike\'s book, no miner paid');
+        throw new UserError(`Order stopped by the liquidity check: ${strikeOnly.reasons[0]}`, 409);
+      }
+    }
+    // A liquidity refusal is definite, a failed price lookup may be the network: report the refusal first.
+    const [priceRes, liquidityRes] = await Promise.allSettled([this.runPriceCheck(), this.runLiquidity(params)]);
+    const liquidity = liquidityRes.status === 'fulfilled' ? liquidityRes.value : undefined;
     if (liquidity?.action === 'refuse' && this.priceCheck?.mode === 'enforce') {
       throw new UserError(`Order stopped by the liquidity check: ${liquidity.reasons[0]}`, 409);
     }
+    if (priceRes.status === 'rejected') throw priceRes.reason;
+    if (liquidityRes.status === 'rejected') throw liquidityRes.reason;
+    const telegraph = priceRes.value;
     if (liquidity?.action === 'patient' && params.preset !== 'patient') params = { ...params, preset: 'patient' };
 
     let venue: Venue;

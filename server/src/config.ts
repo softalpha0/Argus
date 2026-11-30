@@ -110,11 +110,11 @@ function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: S
     // Top CRYPTO_PRICE_USD miners on 30 Nov 2026 (Bitstamp, Coinbase, Nightshift, Preflight, ChainSight),
     // asked directly when the node's listing can't be loaded.
     fallbackMiners: (env.TELEGRAPH_PRICE_MINERS ?? '32005,32002,914004,20260828,302').split(',').map((x) => x.trim()).filter(Boolean),
-    preCrossTimeoutMs: intVar(env, 'TELEGRAPH_PRECROSS_TIMEOUT_MS', 12000),
+    preCrossTimeoutMs: intVar(env, 'TELEGRAPH_PRECROSS_TIMEOUT_MS', 20000),
     liquidity: liquiditySettings(env, symbol),
     maxPaymentMicroUsdc: maxPayment,
     dailyLimitMicroUsdc: intVar(env, 'TELEGRAPH_DAILY_LIMIT_MICRO_USDC', 1_000_000),
-    timeoutMs: intVar(env, 'TELEGRAPH_TIMEOUT_MS', 15000),
+    timeoutMs: intVar(env, 'TELEGRAPH_TIMEOUT_MS', 20000),
     logFile: path.join(dataDir, 'telegraph', 'checks.jsonl'),
   };
 }

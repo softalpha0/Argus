@@ -46,6 +46,12 @@ export interface ExecutionDeps {
   preCrossTimeoutMs?: number;
   /** On a preCross timeout or error: true goes ahead with the market order (record mode), false refuses it (enforce). */
   preCrossFailOpen?: boolean;
+  /**
+   * Called once, `preCrossLeadMs` before the deadline of an order that would finish with a market order, so the
+   * re-check's price is already bought (or on its way) when the deadline comes.
+   */
+  preCrossPrefetch?: () => void;
+  preCrossLeadMs?: number;
   /** Lines logged right after the start, e.g. why the preset was changed. */
   startNotes?: string[];
 }
@@ -92,6 +98,7 @@ export class Execution extends EventEmitter<ExecutionEvents> {
   arrivalBook!: { bids: { price: string; size: string }[]; asks: { price: string; size: string }[] };
   guard!: Decimal;
   deadline!: number;
+  private prefetched = false;
   working: WorkingOrder | null = null;
   filled = new Decimal(0);
   fills: RecordedFill[] = [];
@@ -187,6 +194,14 @@ export class Execution extends EventEmitter<ExecutionEvents> {
       // deadline because the feed is down; cancel instead of trading on stale data.
       if (now >= this.deadline) await this.stopBlind();
       return;
+    }
+    if (this.d.preCrossPrefetch && !this.prefetched && this.params.fallback === 'market' && this.deadline - now <= (this.d.preCrossLeadMs ?? 0)) {
+      this.prefetched = true;
+      try {
+        this.d.preCrossPrefetch();
+      } catch {
+        /* the re-check at the deadline fetches its own price */
+      }
     }
     if (now - this.lastActionAt < (this.d.minActionGapMs ?? 500)) return;
     this.busy = true;

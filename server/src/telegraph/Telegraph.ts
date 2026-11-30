@@ -18,8 +18,10 @@ export const BASE_SEPOLIA_USDC = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
 export const PRICE_INTENT = 'CRYPTO_PRICE_USD';
 /** Agreeing answers needed before Argus trusts a consensus price. */
 export const MIN_AGREEING = 2;
-/** How long a miner that failed stays at the back of the line. */
+/** How long a miner that gave an error or no price stays at the back of the line. */
 export const FAILURE_BENCH_MS = 10 * 60_000;
+/** The deadline re-check asks this many miners at once and uses the first price that comes back. */
+export const RECHECK_RACE = 2;
 
 export type TelegraphMode = 'off' | 'record' | 'enforce';
 
@@ -37,7 +39,7 @@ export interface TelegraphSettings {
   selfMinerId: string | null;
   /** Price miners to ask when the node's miner listing can't be loaded (best first). */
   fallbackMiners: string[];
-  /** Hard limit for the single-miner re-check before a deadline market order, in ms. */
+  /** Hard limit for the re-check before a deadline market order, in ms. */
   preCrossTimeoutMs: number;
   /** Most one payment may cost, in micro-USDC (10000 = $0.01). */
   maxPaymentMicroUsdc: number;
@@ -118,7 +120,7 @@ export interface PriceCheck {
   readonly liquidity?: { read(): Promise<LiquidityRead>; readonly config: LiquiditySettings } | null;
   /** Hard limit for the deadline re-check, in ms. */
   readonly preCrossTimeoutMs?: number;
-  /** `quorum` overrides how many miners are asked (1 = the single top-ranked miner, for a fast re-check). */
+  /** `quorum: 1` is the fast deadline re-check: the fastest miners are raced and the first price is used. */
   check(symbol: string, venueMid: Decimal, opts?: { quorum?: number }): Promise<TelegraphCheck>;
 }
 
@@ -151,6 +153,27 @@ function decodeBase64Json(raw: string | null): Record<string, unknown> | null {
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
 const idOf = (v: unknown): string | null => (typeof v === 'string' && v ? v : typeof v === 'number' ? String(v) : null);
+
+/**
+ * Compares an earlier check's Telegraph price with a new venue price. The deadline re-check buys its price a few
+ * seconds early (so a slow network can't make Argus miss the deadline) and compares it with the book at the deadline.
+ */
+export function rebaseCheck(check: TelegraphCheck, venueRef: Decimal): TelegraphCheck {
+  if (!check.consensusPrice) return check;
+  const price = new Decimal(check.consensusPrice);
+  const deviation = gapBps(price, venueRef);
+  const ok = deviation.lte(check.maxDeviationBps);
+  const source = check.consensus === 'quorum_met' ? `median of ${check.quorum.agreeing} miners` : `miner ${check.minerName ?? check.minerId ?? '?'}`;
+  return {
+    ...check,
+    venueMid: venueRef.toString(),
+    deviationBps: deviation.toDecimalPlaces(2).toString(),
+    status: ok ? 'pass' : 'blocked',
+    reason: ok
+      ? null
+      : `Strike's price ${venueRef.toFixed(2)} is ${deviation.toFixed(1)} bps from Telegraph's price ${price.toFixed(2)} (${source}, limit ${check.maxDeviationBps} bps)`,
+  };
+}
 
 /** "BTC-USD" -> "BTC". */
 export const baseAsset = (symbol: string) => symbol.split(/[-/_]/)[0]!.toUpperCase();
@@ -313,8 +336,10 @@ export class TelegraphPriceCheck implements PriceCheck {
   readonly directory: MinerDirectory;
   readonly liquidity: LiquidityCheck | null;
   private readonly now: () => number;
-  /** When each miner last failed or gave no price. */
+  /** When each miner last answered with an error or without a price. */
   private readonly failedAt = new Map<string, number>();
+  /** Recent answer time per miner, in ms (a timeout counts as the full limit), to pick the fastest for the re-check. */
+  private readonly latency = new Map<string, number>();
 
   constructor(
     private readonly settings: TelegraphSettings,
@@ -360,19 +385,21 @@ export class TelegraphPriceCheck implements PriceCheck {
     if (!listed.length) {
       listed = this.settings.fallbackMiners.filter((id) => id !== this.settings.selfMinerId).map((id) => ({ id, name: `miner ${id}` }));
     }
-    // Miners that failed recently go to the back, so a broken miner is not asked first again (the deadline
-    // re-check asks only the first one).
+    // Miners that answered with an error recently go to the back, so a broken miner is not asked first again. A
+    // timeout doesn't bench a miner (it is usually the network), but it makes it look slow for the re-check.
     const now = this.now();
     const benched = (id: string) => (this.failedAt.get(id) ?? -Infinity) > now - FAILURE_BENCH_MS;
     listed = [...listed.filter((m) => !benched(m.id)), ...listed.filter((m) => benched(m.id))];
-    // One miner was asked for (the fast deadline re-check), or fewer than two are listed: a single answer decides.
-    const miners = listed.slice(0, want);
-    const single = want === 1 || miners.length < MIN_AGREEING;
-    const askMany = (ms: { id: string; name: string }[]) =>
-      Promise.all(ms.map((m) => this.client.ask(PRICE_INTENT, params, m.id).then((a) => ({ ...a, minerName: a.minerName ?? m.name }))));
-    const answers = single
-      ? [await this.client.ask(PRICE_INTENT, params, want === 1 ? (miners[0]?.id ?? null) : null).then((a) => ({ ...a, minerName: a.minerName ?? (want === 1 ? miners[0]?.name : undefined) ?? null }))]
-      : await askMany(miners);
+    const recheck = want === 1;
+    const miners = recheck ? this.fastest(listed).slice(0, RECHECK_RACE) : listed.slice(0, want);
+    // Fewer than two miners listed: one auto-routed answer decides.
+    const single = recheck || miners.length < MIN_AGREEING;
+    const askOne = (m: { id: string; name: string }) => this.client.ask(PRICE_INTENT, params, m.id).then((a) => this.note({ ...a, minerName: a.minerName ?? m.name }));
+    const askMany = (ms: { id: string; name: string }[]) => Promise.all(ms.map(askOne));
+    let answers: TelegraphAnswer[];
+    if (recheck && miners.length) answers = await this.firstPriced(miners.map(askOne));
+    else if (single) answers = [this.note(await this.client.ask(PRICE_INTENT, params, null))];
+    else answers = await askMany(miners);
     // Miners that failed or gave no price are replaced once by the next-ranked ones, so one bad miner
     // does not leave Argus without a quorum.
     if (!single) {
@@ -381,11 +408,6 @@ export class TelegraphPriceCheck implements PriceCheck {
       if (missing > 0) answers.push(...(await askMany(listed.slice(want, want + missing + 1))));
     }
 
-    for (const a of answers) {
-      if (!a.requestedMinerId) continue;
-      if (a.price === null) this.failedAt.set(a.requestedMinerId, this.now());
-      else this.failedAt.delete(a.requestedMinerId);
-    }
     const priced = answers.filter((a) => a.price !== null);
     const mid = priced.length ? median(priced.map((a) => new Decimal(a.price!))) : null;
     const outliers = mid ? priced.filter((a) => gapBps(new Decimal(a.price!), mid).gt(this.settings.outlierBps)) : [];
@@ -438,7 +460,7 @@ export class TelegraphPriceCheck implements PriceCheck {
     } else {
       const deviation = gapBps(consensusPrice, venueMid);
       const ok = deviation.lte(this.settings.maxDeviationBps);
-      const source = single ? (want === 1 && miners[0] ? `top-ranked miner ${miners[0].name}` : 'one auto-routed miner') : `median of ${agreeing.length} miners`;
+      const source = single ? (recheck ? `fastest miner ${rep?.minerName ?? rep?.requestedMinerId ?? '?'}` : 'one auto-routed miner') : `median of ${agreeing.length} miners`;
       check = {
         ...base,
         status: ok ? 'pass' : 'blocked',
@@ -451,6 +473,61 @@ export class TelegraphPriceCheck implements PriceCheck {
     check.durationMs = this.now() - started;
     this.record(check);
     return check;
+  }
+
+  /** Healthy miners first, then by recent answer time (unknown miners keep their rank after the known-fast ones). */
+  private fastest<T extends { id: string }>(listed: T[]): T[] {
+    const now = this.now();
+    const benched = (id: string) => (this.failedAt.get(id) ?? -Infinity) > now - FAILURE_BENCH_MS;
+    return listed
+      .map((m, i) => ({ m, i }))
+      .sort((a, b) => {
+        const ba = benched(a.m.id) ? 1 : 0;
+        const bb = benched(b.m.id) ? 1 : 0;
+        if (ba !== bb) return ba - bb;
+        const la = this.latency.get(a.m.id) ?? Infinity;
+        const lb = this.latency.get(b.m.id) ?? Infinity;
+        return la !== lb ? la - lb : a.i - b.i;
+      })
+      .map((x) => x.m);
+  }
+
+  /** Learns from one answer: errors bench the miner, answer times feed the re-check ranking. */
+  private note(a: TelegraphAnswer): TelegraphAnswer {
+    const id = a.requestedMinerId;
+    if (!id) return a;
+    if (a.price !== null) this.failedAt.delete(id);
+    else if (a.httpStatus !== null) this.failedAt.set(id, this.now());
+    const sample = a.price !== null ? a.durationMs : a.httpStatus === null ? this.settings.timeoutMs : null;
+    if (sample !== null) {
+      const prev = this.latency.get(id);
+      this.latency.set(id, prev === undefined ? sample : Math.round(prev * 0.5 + sample * 0.5));
+    }
+    return a;
+  }
+
+  /**
+   * Resolves with the first answer that has a price (plus any already in), or with all answers when none has one.
+   * The slower asks still finish (and are paid for); they are logged when they land.
+   */
+  private firstPriced(asks: Promise<TelegraphAnswer>[]): Promise<TelegraphAnswer[]> {
+    return new Promise((resolve) => {
+      const settled: TelegraphAnswer[] = [];
+      let done = false;
+      for (const p of asks) {
+        void p.then((a) => {
+          if (done) {
+            this.logger.info({ miner: a.requestedMinerId, name: a.minerName, price: a.price, ms: a.durationMs, receipt: a.receiptHash, cost: a.costUsd, error: a.error }, 'telegraph answer (after the re-check had its price)');
+            return;
+          }
+          settled.push(a);
+          if (a.price !== null || settled.length === asks.length) {
+            done = true;
+            resolve([...settled]);
+          }
+        });
+      }
+    });
   }
 
   private record(c: TelegraphCheck): void {

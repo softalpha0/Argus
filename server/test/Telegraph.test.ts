@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import pino from 'pino';
 import { Decimal } from 'decimal.js';
-import { TelegraphPriceCheck, extractPrice, baseAsset, median, type TelegraphSettings } from '../src/telegraph/Telegraph.js';
+import { TelegraphPriceCheck, extractPrice, baseAsset, median, rebaseCheck, type TelegraphCheck, type TelegraphSettings } from '../src/telegraph/Telegraph.js';
 import { ExecutionManager } from '../src/engine/ExecutionManager.js';
 import { FileDocStore } from '../src/db/DocStore.js';
 import { Store } from '../src/store/Store.js';
@@ -197,12 +197,14 @@ describe('TelegraphPriceCheck consensus', () => {
     const pc = new TelegraphPriceCheck(settings({ fallbackMiners: ['32005', '32002', '914004', '42'] }), log, { fetch, now: () => t });
     await pc.check('BTC-USD', new Decimal('100000'));
     expect(asks(fetch).sort()).toEqual(['/engine/v1/ask/32002', '/engine/v1/ask/32005', '/engine/v1/ask/914004']);
-    // 42 fails on a re-check, then is skipped for the next re-check
-    const pc2 = new TelegraphPriceCheck(settings({ fallbackMiners: ['42', '32005'] }), log, { fetch, now: () => t });
+    // 42 and 152 fail on a re-check (it races two miners), then are skipped for the next re-check
+    const pc2 = new TelegraphPriceCheck(settings({ fallbackMiners: ['42', '152', '32005'] }), log, { fetch, now: () => t });
     expect((await pc2.check('BTC-USD', new Decimal('100000'), { quorum: 1 })).status).toBe('unavailable');
     t += 60_000;
+    fetch.mockClear();
     const again = await pc2.check('BTC-USD', new Decimal('100000'), { quorum: 1 });
     expect(again).toMatchObject({ status: 'pass', minerId: '32005' });
+    expect(asks(fetch)[0]).toBe('/engine/v1/ask/32005');
   });
 
   it('falls back to one auto-routed ask when fewer than two miners are listed', async () => {
@@ -234,15 +236,41 @@ describe('TelegraphPriceCheck consensus', () => {
     expect(asks(fetch)).toHaveLength(3);
   });
 
-  it('asks only the top-ranked miner, directly, for the fast deadline re-check', async () => {
-    const fetch = fakeNode({ '11': 100030, '22': 100000, '33': 100000 });
-    const pc = new TelegraphPriceCheck(settings(), log, { fetch, now: () => NOW });
+  it('races two miners for the fast deadline re-check and uses the first price', async () => {
+    const fetch = fakeNode({ '11': 100030, '22': 'hang', '33': 100000 });
+    const pc = new TelegraphPriceCheck(settings({ timeoutMs: 50 }), log, { fetch, now: () => NOW });
     const c = await pc.check('BTC-USD', new Decimal('100001'), { quorum: 1 });
-    expect(asks(fetch)).toEqual(['/engine/v1/ask/11']);
+    expect(asks(fetch)).toEqual(['/engine/v1/ask/11', '/engine/v1/ask/22']);
     expect(c).toMatchObject({ status: 'pass', consensus: 'single_source', consensusPrice: '100030', totalCostUsd: 0.01 });
     const far = await pc.check('BTC-USD', new Decimal('99000'), { quorum: 1 });
     expect(far.status).toBe('blocked');
-    expect(far.reason).toMatch(/top-ranked miner miner-11/);
+    expect(far.reason).toMatch(/fastest miner miner-11/);
+  });
+
+  it('does not bench a miner for a timeout, but asks faster miners first on the re-check', async () => {
+    let t = NOW;
+    const fetch = fakeNode({ '11': 'timeout', '22': 100000, '33': 100001 });
+    const pc = new TelegraphPriceCheck(settings(), log, { fetch, now: () => t });
+    expect((await pc.check('BTC-USD', new Decimal('100000'))).status).toBe('pass');
+    t += 1000;
+    fetch.mockClear();
+    const c = await pc.check('BTC-USD', new Decimal('100000'), { quorum: 1 });
+    expect(asks(fetch)).toEqual(['/engine/v1/ask/22', '/engine/v1/ask/33']);
+    expect(c.status).toBe('pass');
+    // still asked for the full quorum: a timeout is not an error answer
+    fetch.mockClear();
+    await pc.check('BTC-USD', new Decimal('100000'));
+    expect(asks(fetch)).toContain('/engine/v1/ask/11');
+  });
+
+  it('compares a price bought early with the book at the deadline', () => {
+    const base = { consensusPrice: '100000', maxDeviationBps: 50, consensus: 'single_source', quorum: { asked: 1, answered: 1, agreeing: 1, required: 1 }, minerName: 'm', status: 'pass', reason: null } as unknown as TelegraphCheck;
+    expect(rebaseCheck(base, new Decimal('100040'))).toMatchObject({ status: 'pass', deviationBps: '4', venueMid: '100040' });
+    const far = rebaseCheck(base, new Decimal('101000'));
+    expect(far).toMatchObject({ status: 'blocked', deviationBps: '99.01' });
+    expect(far.reason).toMatch(/99\.0 bps from Telegraph's price 100000\.00/);
+    const none = { ...base, consensusPrice: null, status: 'unavailable' } as TelegraphCheck;
+    expect(rebaseCheck(none, new Decimal(1))).toBe(none);
   });
 
   it('appends every check, with each paid answer, to the evidence log', async () => {

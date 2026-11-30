@@ -168,6 +168,27 @@ describe('Execution: price re-check before the deadline market order', () => {
     expect(exec.events.at(-1)!.text).toMatch(/Deadline reached; refused the market order: Strike's book is 120.0 bps .*Cancelled the remaining 0.002 BTC/);
   });
 
+  it('buys the re-check price once, shortly before the deadline, only for a market fallback', async () => {
+    let prefetched = 0;
+    const t = setup({ fallback: 'market' }, { preCrossPrefetch: () => void prefetched++, preCrossLeadMs: 20_000, preCross: async () => ({ ok: true, reason: 'ok' }) });
+    t.exec.start();
+    await flush();
+    clock += 30_000;
+    await t.exec.step();
+    expect(prefetched).toBe(0);
+    clock += 15_000;
+    await t.exec.step();
+    clock += 1_000;
+    await t.exec.step();
+    expect(prefetched).toBe(1);
+    const c = setup({ fallback: 'cancel' }, { preCrossPrefetch: () => void prefetched++, preCrossLeadMs: 20_000 });
+    c.exec.start();
+    await flush();
+    clock += 50_000;
+    await c.exec.step();
+    expect(prefetched).toBe(1);
+  });
+
   it('on a re-check timeout, refuses in enforce mode and goes ahead in record mode', async () => {
     const hang = () => new Promise<never>(() => {});
     const enforce = await atDeadline({ preCross: hang, preCrossTimeoutMs: 20, preCrossFailOpen: false });

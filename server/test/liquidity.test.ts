@@ -185,6 +185,13 @@ describe('ExecutionManager with the liquidity plan', () => {
   it('refuses in enforce mode when the book cannot fill the order, and goes ahead in record mode', async () => {
     const m = await manager({ '77081': 18_551_422, '500': 18_500_000 });
     await expect(m.create(params('0.6'), null)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/liquidity check/) });
+    // Strike's book alone decides that refusal, so no miner is paid for it.
+    const fetch = node({ '77081': 18_551_422 }, 100000.5);
+    const m2 = new ExecutionManager(loadConfig({ STRIKE_ENV: 'testnet', DATA_DIR: tmp() }), fakeExchange({ now: NOW }), await Store.open(new FileDocStore(tmp())), log, () => NOW);
+    m2.setPriceCheck(new TelegraphPriceCheck(tg(), log, { fetch, now: () => NOW }));
+    managers.push(m2);
+    await expect(m2.create(params('0.6'), null)).rejects.toMatchObject({ status: 409 });
+    expect(fetch.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(0);
     const r = await manager({ '77081': 18_551_422, '500': 18_500_000 }, 'record');
     const e = await r.create(params('0.6'), null);
     expect(r.metaOf(e.id).telegraphLiquidity?.action).toBe('refuse');
