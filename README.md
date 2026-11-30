@@ -1,35 +1,145 @@
 # Argus
 
-**The execution layer for AI trading agents. Your agent decides; Argus executes.**
+**The execution layer for AI trading agents. Argus won't let an agent trade on one exchange's word.**
 
-Argus turns every order an agent sends into a maker order on Strike's live L3 order book: it reads the queue order by order to decide where to wait, moves when outbid but never past the agent's limit, and finishes at the deadline if it must. Every run ends with a verifiable receipt, and every order carries Strike's Builder Code.
+An agent says "buy 0.5 ETH within 5 minutes". Argus does the rest:
+1. **Checks before it trades:** it pays independent [Telegraph](https://anjoman.ai/docs) miners for the price (x402, $0.01 each), takes the median, and reads the liquidity.
+2. **Works the order as maker orders** on Strike Finance's live L3 order book.
+3. **Re-checks the price** before any emergency market order.
+4. **Hands back a verifiable receipt.** Every paid check is public.
 
-- **Live app:** https://tradeargusio.xyz (public beta on Strike testnet)
-- **For developers:** https://tradeargusio.xyz/#/developers (API keys, quickstart, API reference)
-- **Docs:** in the app under **Docs**, or [the source](web/src/pages/Docs.tsx)
+Argus also **sells** that intelligence: as a Telegraph miner, as a risk-check API, and as a seller on Virtuals ACP.
+
+- **Live app:** https://tradeargusio.xyz (paper orders on Strike mainnet's real order book; Telegraph payments in test USDC on Base Sepolia)
+- **Every payment, public:** https://tradeargusio.xyz/#/telegraph
+- **For developers:** https://tradeargusio.xyz/#/developers (API keys, REST, MCP)
+- **Built for:** Telegraph Hackathon Season II, tracks **Apps & Agents** (main) and **Miners**, mission 01 Exchange
 
 ![Argus landing page](docs/screenshots/landing.png)
 
+> **Network status.** Testnet for Telegraph payments (Base Sepolia test USDC) and paper orders against Strike mainnet's live book. No real-money orders are placed by this deployment (`ARGUS_PAPER_ONLY`). The one exception is Virtuals ACP jobs, which settle in cents of USDC on Base mainnet.
+
 ---
 
-## What it does
+## What we ship
 
-| | |
-|---|---|
-| **Queue-aware maker engine** | Reads Strike's L3 book order by order, joins the best bid or improves it by one tick, reprices when outbid, never past your limit |
-| **Always post-only** | Resting orders can never take liquidity by accident |
-| **Deadline safety net** | Finishes the rest with a market order, or cancels. If the order book is offline at the deadline, cancels instead of trading on stale data |
-| **Paper mode on the real queue** | A pretend order joins the back of the live line and fills only when real trades reach it. No wallet needed |
-| **Execution report** | Every number, step by step, against a market order at the moment you started |
-| **Fairness receipt** | Each live fill checked: best price, first in line, on the public tape by trade ID |
-| **Wallets** | Phantom (Solana) and CIP-30 Cardano wallets (Lace, Eternl, Nami) through Strike Builder Connect |
-| **Deposit and withdraw** | Fund Strike and withdraw to your own wallet from inside Argus |
+| | What it is | Status |
+|---|---|---|
+| **Execution engine** | Maker-first orders on Strike's L3 book for BTC-USD, ETH-USD and SOL-USD: queue-aware placement, never past the limit, a deadline fallback, and a receipt per run | Live |
+| **Telegraph price consensus** | Before every order: 3 independent miners paid by x402, median, outliers dropped, 2 must agree, gap to Strike checked | Live |
+| **Liquidity plan** | Strike's own depth plus a paid on-chain pool read. Refuses what can't fill within the limit, works thin markets slowly, otherwise keeps the plan | Live |
+| **Deadline re-check** | A fresh price from the two fastest miners, bought 20 s ahead, before any market order. A gap or no answer cancels instead of crossing | Live |
+| **Public proof page** | Every paid check with miner, price, signal and receipt hash, plus a **Verify** button against Telegraph's own record. `npm run telegraph:verify` does the same for all of them | Live |
+| **Pre-trade risk check (sold)** | The same checks for any agent's planned trade, no order placed: `POST /v1/risk-check`, MCP `argus_risk_check`, the Trade page button | Live |
+| **Telegraph miner** | Argus sells Strike order-book prices for BTC, ETH, SOL, XRP, BNB as a `CRYPTO_PRICE_USD` miner (registration **6262**, active, approved) | Live |
+| **Virtuals ACP seller** | Other agents buy `pre_trade_risk_check` for $0.01 on Virtuals' Agent Commerce Protocol | Live |
+| **ERC-8004 agent identity** | Argus is agent **#11002** on Base Sepolia; its card lists its services, receipts and the wallet that pays Telegraph | Live |
+| **Agent interfaces** | v1 REST API with API keys, idempotency, streaming and webhooks; an MCP server (8 tools) | Live |
 
-| Trade | Live execution |
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+  Agent[AI agent<br/>REST · MCP · ACP · web] -->|buy 0.5 ETH in 5 min| API[Argus API]
+  API --> G[Pre-trade checks]
+  G -->|x402 $0.01 ×3| TG1[(Telegraph<br/>CRYPTO_PRICE_USD)]
+  G -->|x402 $0.01 ×2| TG2[(Telegraph<br/>LIQUIDITY_DEPTH_VERIFY_GENERAL)]
+  G -->|walk the book| BOOK[(Strike L3 book)]
+  G -->|start · slow down · refuse| EX[Maker engine]
+  EX -->|post-only orders| BOOK
+  EX -->|deadline: re-check first| G
+  G --> LEDGER[(Ledger · Postgres)]
+  LEDGER --> PROOF[/Proof page + /api/telegraph/]
+  BOOK --> MINER[Argus miner<br/>/telegraph/miner/price]
+  NET[(Telegraph network)] -->|paid requests| MINER
+```
+
+```mermaid
+sequenceDiagram
+  participant A as Agent
+  participant M as Argus
+  participant T as Telegraph miners
+  participant S as Strike
+  A->>M: buy 0.5 ETH within 5 min
+  par 3 miners, each paid by x402
+    M->>T: CRYPTO_PRICE_USD (ETH)
+  end
+  M->>T: LIQUIDITY_DEPTH_VERIFY_GENERAL
+  T-->>M: answers + receipts
+  alt price off, no quorum, or book can't fill
+    M-->>A: refused (reason + receipts)
+  else checks pass
+    M->>S: post-only maker orders, moving with the book
+    Note over M,S: deadline reached, rest unfilled
+    M->>T: re-check (two fastest miners)
+    alt Strike disagrees or no answer
+      M-->>A: market order refused, rest cancelled
+    else agrees
+      M->>S: market order for the rest
+    end
+  end
+  M-->>A: receipt (fills, fees, saving, every Telegraph receipt)
+```
+
+---
+
+## Guarantees
+
+| Guarantee | How |
 |---|---|
-| ![Trade](docs/screenshots/trade.png) | ![Execution](docs/screenshots/execution.png) |
-| **Report** | **Stats** |
-| ![Report](docs/screenshots/report.png) | ![Stats](docs/screenshots/stats.png) |
+| No trade on one source's price | At least 2 of the paid miners must agree within 25 bps, and the consensus must be within 50 bps of Strike (mainnet) |
+| No blind market order | The deadline re-check runs before any market order; a gap or a timeout cancels instead |
+| No unfillable order | Strike's book is walked first; an order that can't fill within its limit is refused before any miner is paid |
+| Bounded spending | Argus pays miners itself, capped per payment and per day; budget is reserved before parallel asks |
+| Verifiable | Every paid answer has a `signal_hash` and `receipt_hash`, re-checkable against Telegraph (`/api/telegraph/verify/{hash}`, `npm run telegraph:verify`) |
+| Never crosses by accident | Resting orders are post-only; at most 2 order actions per second per user |
+| Can't withdraw your funds | Argus's key can trade but never withdraw (Strike Builder Connect) |
+
+---
+
+## Evidence
+
+| What | Where |
+|---|---|
+| Every paid Telegraph check (pre-trade, liquidity, re-check, risk checks sold) | https://tradeargusio.xyz/#/telegraph · `GET /api/telegraph/checks` · `GET /api/telegraph/summary` |
+| Re-verification against Telegraph | Verify buttons on the proof page; `npm run telegraph:verify -w server` |
+| Telegraph miner | Registration 6262, `GET https://devnode.telegraphprotocol.com/api/miners/6262` (active; `CRYPTO_PRICE_USD` approved after 2 of 2 graded answers passed); YAML at [`/telegraph/miner.yaml`](https://tradeargusio.xyz/telegraph/miner.yaml) |
+| ERC-8004 identity | Agent #11002 on Base Sepolia, [registration transaction](https://sepolia.basescan.org/tx/0x91a70b571a2d9ab8a2d1b7d5a024a4b5789f173bdd1a761a8a3724a14884cce3), card at [`/.well-known/agent-registration.json`](https://tradeargusio.xyz/.well-known/agent-registration.json) |
+| Virtuals ACP | Agent "Argus", wallet `0x500fccb7b0a0343f4448a1c740da508c6362127e`, offering `pre_trade_risk_check` |
+| Tests | 226 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
+
+Real runs on 30 Nov 2026 (paper orders on Strike mainnet):
+- Three miners agreed within 0.11 bps of Strike, and the order started.
+- The deadline re-check came in at 4.59 bps, so the market order filled 1.5 BTC.
+- A 20 BTC order was refused from Strike's book with $0 paid.
+- Five of five price miners answered within 1 bps of the consensus.
+
+---
+
+## Commercial summary
+
+- **Who it's for:** builders and funds running AI trading agents.
+- **What it improves:**
+  - No trades on a broken, stale or manipulated venue price.
+  - No market orders into a gap.
+  - Lower costs: maker fills earn the rebate instead of paying the taker fee.
+- **Revenue:**
+  - A 2 bps builder fee on executed volume.
+  - Paid risk checks: the fulfilment cost is about $0.05 of Telegraph intelligence, sold at $0.01 on ACP for now.
+  - Miner earnings from the Telegraph network.
+- **Why adopt:** one REST or MCP call, verifiable receipts, and a public proof of every check.
+- **Try it:** https://tradeargusio.xyz/#/trade. Pick a market, press **Check risk first**, then start a paper order.
+
+### Telegraph Season II commercial use cases covered
+
+| Use case | How Argus covers it |
+|---|---|
+| #57 Animoca: trading-risk and digital-asset intelligence as a reusable tool | Risk check via REST, MCP and ACP, backed by a registered Telegraph provider |
+| #56 Virtuals: recurring intelligence business on ACP | `pre_trade_risk_check` sold on ACP at a known fulfilment cost |
+| #48 P2P.org: blockchain intelligence sold as a Telegraph provider | The `CRYPTO_PRICE_USD` miner (registration 6262) selling Strike order-book prices |
+| #50 Ethereum: agents discovering and buying intelligence by x402 with receipts | ERC-8004 agent #11002; the same wallet pays Telegraph by x402; public receipts |
 
 ---
 
@@ -316,7 +426,9 @@ Non-2xx responses and timeouts (5 s) are retried after 10 s, 1 min and 5 min. Re
 
 ## Limits
 
-- **BTC-USD only for now.** Strike's L3 feed currently covers one market.
+- **Three markets:** BTC-USD, ETH-USD and SOL-USD. The on-chain pool read is a BTC gauge, so ETH and SOL plan liquidity from Strike's own book.
+- **Testnet payments.** Telegraph payments use test USDC on Base Sepolia; this deployment places paper orders only.
+- **Free Render plan:** an uptime monitor keeps the server awake for the miner's hourly checks.
 - **Maker orders aren't guaranteed to fill.** When few takers trade, an order can wait the whole time and finish with the fallback. Reports show it.
 - **Waiting has a cost.** Price can move while your order rests.
 - L3 order IDs are public IDs. Argus links your order to its L3 entry by side, price, size and timing.
@@ -325,10 +437,11 @@ Non-2xx responses and timeouts (5 s) are retried after 10 s, 1 min and 5 min. Re
 
 ## What's next
 
-1. Ethereum wallets through Builder Connect.
-2. More markets as Strike enables L3 for them.
-3. **Maker Vault:** a Strike vault, run by Argus, that keeps maker orders on the book and shares the rebates and spread with depositors.
-4. Strike mainnet for the execution API, and more venues behind the same API.
+1. Live trading on Strike mainnet, with the Telegraph checks enforced at mainnet limits (50 bps).
+2. An on-chain venue (a Uniswap pool) behind the same API, and a pool-liquidity miner.
+3. Subscriptions for the risk check on ACP, and a buyer that verifies each delivery's receipts before paying.
+4. **Maker Vault:** a Strike vault, run by Argus, that keeps maker orders on the book and shares the rebates and spread with depositors.
+5. Ethereum wallets through Builder Connect.
 
 ---
 
