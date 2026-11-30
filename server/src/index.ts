@@ -3,6 +3,7 @@ import { buildApp } from './app.js';
 import pino from 'pino';
 import { Store } from './store/Store.js';
 import { ExecutionManager } from './engine/ExecutionManager.js';
+import { TelegraphPriceCheck } from './telegraph/Telegraph.js';
 import { Accounts } from './users/Accounts.js';
 import { StrikeExchange } from './strike/StrikeExchange.js';
 import { ApiKeys } from './users/ApiKeys.js';
@@ -25,6 +26,7 @@ async function main() {
   await webhooks.init();
   const exchange = new StrikeExchange(config, accounts, logger);
   const manager = new ExecutionManager(config, exchange, store, logger.child({ mod: 'exec' }));
+  if (config.telegraph.mode !== 'off') manager.setPriceCheck(new TelegraphPriceCheck(config.telegraph, logger.child({ mod: 'telegraph' })));
   await exchange.start();
   const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks });
 

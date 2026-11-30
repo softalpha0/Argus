@@ -63,6 +63,34 @@ A market order also pays the spread and walks the book. Price can also move whil
 
 ---
 
+## Telegraph price check (Telegraph Hackathon Season II)
+
+Before Argus places any order, it buys a second opinion on the price. It asks the Telegraph network for the Intent `CRYPTO_PRICE_USD`, pays for the answer itself with an x402 payment in test USDC on Base Sepolia, and compares Telegraph's top-ranked price with Strike's mid.
+
+- **Close enough** (within `TELEGRAPH_MAX_DEVIATION_BPS`, 50 by default): the order starts, and the purchase goes on the execution and its receipt (price, gap in bps, cost, miner, `signal_hash`, `receipt_hash`).
+- **Too far apart, or Telegraph can't answer:** in `enforce` mode the order is refused with the reason. In `record` mode it starts anyway, with the gap on the receipt.
+
+No person approves the payment. Argus's own wallet pays per request, capped per payment (`TELEGRAPH_MAX_PAYMENT_MICRO_USDC`) and per day (`TELEGRAPH_DAILY_LIMIT_MICRO_USDC`). Every check is also added as one line to `data/telegraph/checks.jsonl`.
+
+| | |
+|---|---|
+| Mission | 01 Exchange |
+| Intent | `CRYPTO_PRICE_USD` (`{"symbol":"BTC"}`) |
+| Payment | x402, Circle test USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, Base Sepolia (`eip155:84532`) |
+| Node | `https://devnode.telegraphprotocol.com/engine/v1/ask` |
+| Cost | $0.01 per order (10000 micro-USDC) |
+| Network status | Testnet only. Strike testnet + Telegraph testnet; not paid production usage |
+
+**Try it**
+
+1. Create a fresh test wallet and get Base Sepolia USDC from https://faucet.circle.com.
+2. In `.env`, set `STRIKE_ENV=testnet` and `TELEGRAPH_PRIVATE_KEY=0x...`.
+3. Run `npm run telegraph:ask -w server` to buy one price on its own and print the receipt.
+4. Run `npm run dev` and start a paper order. The Telegraph check shows on `GET /v1/executions/{id}` and the receipt.
+5. To see a refusal, set `TELEGRAPH_MAX_DEVIATION_BPS=0.01` and start another order. It's refused with HTTP 409 and the gap.
+
+---
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

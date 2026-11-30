@@ -9,7 +9,8 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "cross-env NODE_ENV=production node --env-file-if-exists=../.env dist/index.js",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "telegraph:ask": "tsx --env-file-if-exists=../.env scripts/telegraph-ask.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.3",
@@ -19,11 +20,14 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/ed25519": "^3.2.0",
     "@noble/hashes": "^2.4.0",
+    "@x402/evm": "^2.32.0",
+    "@x402/fetch": "^2.32.0",
     "decimal.js": "^10.6.0",
     "fastify": "^5.12.7",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "uuid": "^14.0.3",
+    "viem": "^2.58.8",
     "ws": "^8.22.0",
     "zod": "^4.6.7"
   },

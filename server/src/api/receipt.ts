@@ -1,5 +1,6 @@
 import type { ExecutionReport } from '../report/Report.js';
 import type { RecordedFill } from '../engine/Execution.js';
+import type { TelegraphCheck } from '../telegraph/Telegraph.js';
 
 export const RECEIPT_SCHEMA = 'argus.receipt.v1';
 
@@ -38,6 +39,30 @@ export interface VenueInfo {
 export interface ExecutionMeta {
   apiKeyId?: string;
   clientRef?: string;
+  telegraph?: TelegraphCheck;
+}
+
+/** The Telegraph price check as v1 reports it: what was bought, from whom, for how much, and how it compared. */
+export function telegraphView(t: TelegraphCheck | undefined) {
+  if (!t) return null;
+  return {
+    intent: t.intent,
+    params: t.params,
+    status: t.status,
+    reason: t.reason,
+    network: t.network,
+    checkedAt: t.checkedAt,
+    telegraphPrice: t.telegraphPrice,
+    venueMid: t.venueMid,
+    deviationBps: t.deviationBps,
+    maxDeviationBps: t.maxDeviationBps,
+    costUsd: t.costUsd,
+    provider: { minerId: t.minerId, minerName: t.minerName },
+    signalHash: t.signalHash,
+    receiptHash: t.receiptHash,
+    txHash: t.txHash,
+    receipt: t.receipt,
+  };
 }
 
 const FINISHED = new Set(['done', 'canceled', 'failed']);
@@ -84,6 +109,7 @@ export function executionView(j: ExecutionSnapshot, venue: VenueInfo, meta: Exec
     message: j.status ?? null,
     error: j.error ?? null,
     fillCount: j.fills?.length ?? 0,
+    telegraph: telegraphView(meta.telegraph),
     receipt: isFinished(j) ? `/v1/executions/${j.id}/receipt` : null,
   };
 }
@@ -162,6 +188,7 @@ export function buildReceipt(j: ExecutionSnapshot, venue: VenueInfo, meta: Execu
       : null,
     fills,
     venueOrders: orders,
+    telegraph: telegraphView(meta.telegraph),
     notes: r?.notes ?? [],
   };
 }

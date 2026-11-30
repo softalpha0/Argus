@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { TelegraphMode, TelegraphSettings } from './telegraph/Telegraph.js';
 
 export type StrikeEnv = 'mainnet' | 'testnet';
 
@@ -48,6 +49,8 @@ export interface Config {
   /** Live mode needs a builder code and a master key. */
   liveConfigured: boolean;
   liveNotConfiguredReason: string | null;
+  /** Telegraph price check: a paid, ranked price bought before each execution. */
+  telegraph: TelegraphSettings;
 }
 
 function intVar(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -63,6 +66,27 @@ function decimalVar(env: NodeJS.ProcessEnv, name: string, fallback: string): str
   if (raw === undefined || raw.trim() === '') return fallback;
   if (!/^-?\d+(\.\d+)?$/.test(raw.trim())) throw new Error(`${name} must be a decimal number, got "${raw}"`);
   return raw.trim();
+}
+
+function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string): TelegraphSettings {
+  const key = env.TELEGRAPH_PRIVATE_KEY?.trim() || null;
+  if (key && !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('TELEGRAPH_PRIVATE_KEY must be 0x followed by 64 hex characters');
+  const rawMode = (env.TELEGRAPH_MODE?.trim() || (key ? 'enforce' : 'off')) as TelegraphMode;
+  if (!['off', 'record', 'enforce'].includes(rawMode)) throw new Error(`TELEGRAPH_MODE must be "off", "record" or "enforce", got "${rawMode}"`);
+  if (rawMode !== 'off' && !key) throw new Error('TELEGRAPH_PRIVATE_KEY is required when TELEGRAPH_MODE is "record" or "enforce"');
+  const maxPayment = intVar(env, 'TELEGRAPH_MAX_PAYMENT_MICRO_USDC', 20000);
+  if (maxPayment < 10000) throw new Error('TELEGRAPH_MAX_PAYMENT_MICRO_USDC must be at least 10000 (one $0.01 call)');
+  const deviation = Number(decimalVar(env, 'TELEGRAPH_MAX_DEVIATION_BPS', '50'));
+  return {
+    mode: rawMode,
+    nodeUrl: env.TELEGRAPH_NODE_URL?.trim() || 'https://devnode.telegraphprotocol.com',
+    privateKey: key as `0x${string}` | null,
+    maxDeviationBps: deviation,
+    maxPaymentMicroUsdc: maxPayment,
+    dailyLimitMicroUsdc: intVar(env, 'TELEGRAPH_DAILY_LIMIT_MICRO_USDC', 1_000_000),
+    timeoutMs: intVar(env, 'TELEGRAPH_TIMEOUT_MS', 15000),
+    logFile: path.join(dataDir, 'telegraph', 'checks.jsonl'),
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -88,12 +112,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error('ARGUS_FEE_BPS cannot be higher than BUILDER_MAX_FEE_BPS');
   }
 
+  const dataDir = path.resolve(env.DATA_DIR?.trim() || './data');
+
   return {
     env: strikeEnv,
     hosts: HOSTS[strikeEnv],
     symbol: (env.SYMBOL ?? 'BTC-USD').trim(),
     port: intVar(env, 'PORT', 8080),
-    dataDir: path.resolve(env.DATA_DIR?.trim() || './data'),
+    dataDir,
     databaseUrl: env.DATABASE_URL?.trim() || null,
     builderCode,
     builderMaxFeeBps,
@@ -106,5 +132,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     production: env.NODE_ENV === 'production',
     liveConfigured: missing.length === 0,
     liveNotConfiguredReason: missing.length ? `Live mode is not configured: set ${missing.join(' and ')} in .env` : null,
+    telegraph: telegraphSettings(env, dataDir),
   };
 }

@@ -9,6 +9,7 @@ import type { ApiKeyRecord } from '../users/ApiKeys.js';
 import { Execution, type ExecutionParams, type RecordedFill } from './Execution.js';
 import { PaperVenue } from './PaperVenue.js';
 import type { Venue } from './Venue.js';
+import type { PriceCheck, TelegraphCheck } from '../telegraph/Telegraph.js';
 
 interface ManagerEvents {
   change: [Execution];
@@ -31,12 +32,15 @@ export interface CreateOptions {
 export interface ExecutionMeta {
   apiKeyId?: string;
   clientRef?: string;
+  /** The paid Telegraph price check made before the execution started. */
+  telegraph?: TelegraphCheck;
 }
 
 export class ExecutionManager extends EventEmitter<ManagerEvents> {
   private active = new Map<string, Execution>();
   private paperVenues = new Map<string, PaperVenue>();
   private meta = new Map<string, ExecutionMeta>();
+  private priceCheck: PriceCheck | null = null;
 
   constructor(
     private readonly config: Config,
@@ -54,6 +58,24 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     });
   }
 
+  /** Buy a ranked price from Telegraph before every execution (see TELEGRAPH_MODE). */
+  setPriceCheck(pc: PriceCheck | null): void {
+    this.priceCheck = pc && pc.mode !== 'off' ? pc : null;
+  }
+
+  /** Telegraph's price against the venue mid. In "enforce" mode a gap or a failed lookup stops the order. */
+  private async runPriceCheck(): Promise<TelegraphCheck | undefined> {
+    const pc = this.priceCheck;
+    if (!pc) return undefined;
+    const mid = this.exchange.market.book.mid();
+    if (!mid) throw new UserError('No market price yet, try again in a moment');
+    const check = await pc.check(this.exchange.market.symbol ?? this.config.symbol, new Decimal(mid.toString()));
+    if (pc.mode === 'enforce' && check.status !== 'pass') {
+      throw new UserError(`Order stopped by the Telegraph price check: ${check.reason}`, check.status === 'blocked' ? 409 : 503);
+    }
+    return check;
+  }
+
   async create(params: ExecutionParams, owner: string | null, opts: CreateOptions = {}): Promise<Execution> {
     const market = this.exchange.market;
     const rules = market.rules;
@@ -61,7 +83,6 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     if (!market.isLive) throw new UserError('The order book is resyncing, try again in a moment');
     const id = uuidv4().slice(0, 8);
 
-    let venue: Venue;
     if (params.mode === 'live') {
       if (!this.config.liveConfigured) throw new UserError(this.config.liveNotConfiguredReason!);
       if (!owner) throw new UserError('Connect your wallet to trade live', 401);
@@ -69,8 +90,13 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
         throw new UserError('You already have a live execution running. Stop it first.');
       }
       if (opts.apiKey) this.checkLimits(opts.apiKey, params);
+    }
+    const telegraph = await this.runPriceCheck();
+
+    let venue: Venue;
+    if (params.mode === 'live') {
       try {
-        venue = await this.exchange.createLiveVenue(owner, id);
+        venue = await this.exchange.createLiveVenue(owner!, id);
       } catch (err) {
         if (err instanceof UserError) throw err;
         const status = (err as { status?: number }).status;
@@ -110,6 +136,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     const meta: ExecutionMeta = {};
     if (opts.apiKey) meta.apiKeyId = opts.apiKey.id;
     if (opts.clientRef) meta.clientRef = opts.clientRef;
+    if (telegraph) meta.telegraph = telegraph;
     this.meta.set(id, meta);
     this.logger.info({ exec: id, mode: params.mode, side: params.side, size: params.size.toString(), apiKey: opts.apiKey?.id }, 'execution started');
     return exec;
@@ -181,7 +208,10 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     const m = this.meta.get(id);
     if (m) return m;
     const r = this.store.get(id);
-    return r ? { apiKeyId: r.apiKeyId, clientRef: typeof r.clientRef === 'string' ? r.clientRef : undefined } : {};
+    if (!r) return {};
+    const out: ExecutionMeta = { apiKeyId: r.apiKeyId, clientRef: typeof r.clientRef === 'string' ? r.clientRef : undefined };
+    if (r.telegraph && typeof r.telegraph === 'object') out.telegraph = r.telegraph as TelegraphCheck;
+    return out;
   }
 
   /** One owner's executions, newest first: running ones (live state) and stored ones. */
