@@ -141,6 +141,32 @@ describe('TelegraphPriceCheck consensus', () => {
     expect((await split.check('BTC-USD', new Decimal('101000'))).consensus).toBe('no_quorum');
   });
 
+  it('replaces failed miners with the next-ranked ones before giving up on a quorum', async () => {
+    const fetch = fakeNode({ '11': 100000, '22': 'error', '33': 'noprice', '44': 100004, '55': 100002 });
+    const pc = new TelegraphPriceCheck(settings(), log, { fetch, now: () => NOW });
+    const c = await pc.check('BTC-USD', new Decimal('100000'));
+    expect(asks(fetch).sort()).toEqual(['/engine/v1/ask/11', '/engine/v1/ask/22', '/engine/v1/ask/33', '/engine/v1/ask/44', '/engine/v1/ask/55']);
+    expect(c).toMatchObject({ status: 'pass', consensus: 'quorum_met', consensusPrice: '100002' });
+    expect(c.quorum).toMatchObject({ asked: 5, answered: 3, agreeing: 3 });
+  });
+
+  it('reuses the last good miner listing when the node is slow, and preloads it with warm()', async () => {
+    let t = NOW;
+    let down = false;
+    const healthy = fakeNode({ '11': 100000, '22': 100000, '33': 100000 });
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (down && !/\/engine\/v1\/ask/.test(url)) throw new Error('The operation was aborted due to timeout');
+      return healthy(url, init);
+    });
+    const pc = new TelegraphPriceCheck(settings(), log, { fetch, now: () => t });
+    await pc.directory.warm('CRYPTO_PRICE_USD');
+    down = true;
+    t += 10 * 60_000; // listing is stale, and the node no longer answers listings
+    const c = await pc.check('BTC-USD', new Decimal('100000'));
+    expect(c).toMatchObject({ status: 'pass', consensus: 'quorum_met' });
+    expect(c.answers.map((a) => a.requestedMinerId).sort()).toEqual(['11', '22', '33']);
+  });
+
   it('falls back to one auto-routed ask when fewer than two miners are listed', async () => {
     const fetch = fakeNode({ '11': 100000 }, { auto: 100005 });
     const pc = new TelegraphPriceCheck(settings(), log, { fetch, now: () => NOW });

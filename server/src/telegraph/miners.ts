@@ -62,7 +62,7 @@ export class MinerDirectory {
     this.now = opts.now ?? Date.now;
     this.ttlMs = opts.ttlMs ?? 5 * 60_000;
     this.exclude = new Set((opts.excludeIds ?? []).filter(Boolean));
-    this.timeoutMs = opts.timeoutMs ?? 10_000;
+    this.timeoutMs = opts.timeoutMs ?? 20_000;
   }
 
   private async getJson(path: string): Promise<unknown> {
@@ -88,17 +88,39 @@ export class MinerDirectory {
       const body = (await this.getJson('/leaderboard/miners')) as { intents?: Record<string, LeaderboardEntry[]> };
       this.board = { at: this.now(), intents: body.intents ?? {} };
     } catch (err) {
-      // Ranking is a preference, not a requirement: without it miners are ordered by id.
-      this.logger.warn({ err: (err as Error).message }, 'leaderboard unavailable, ordering miners by id');
-      this.board = { at: this.now(), intents: {} };
+      // Ranking is a preference, not a requirement: keep the last good leaderboard, else order miners by id.
+      this.logger.warn({ err: (err as Error).message, stale: Boolean(this.board) }, 'leaderboard unavailable');
+      this.board = { at: this.now(), intents: this.board?.intents ?? {} };
     }
     return this.board.intents;
   }
 
-  /** Every usable miner for `intent`, best first. */
+  /**
+   * Every usable miner for `intent`, best first. A listing older than the TTL is refreshed; if the node is slow or
+   * down, the last good listing is used instead of failing the order.
+   */
   async miners(intent: string): Promise<RankedMiner[]> {
     const cached = this.listings.get(intent);
     if (cached && this.now() - cached.at < this.ttlMs) return cached.miners;
+    try {
+      return await this.refresh(intent);
+    } catch (err) {
+      if (!cached) throw err;
+      this.logger.warn({ err: (err as Error).message, intent }, 'miner listing failed, reusing the last good one');
+      return cached.miners;
+    }
+  }
+
+  /** Loads the listing now (at startup and in the background), so orders don't wait for the node. */
+  async warm(intent: string): Promise<void> {
+    try {
+      await this.refresh(intent);
+    } catch (err) {
+      this.logger.warn({ err: (err as Error).message, intent }, 'could not preload Telegraph miners');
+    }
+  }
+
+  private async refresh(intent: string): Promise<RankedMiner[]> {
     const [listed, board] = await Promise.all([this.listed(intent), this.leaderboard()]);
     const ranks = new Map<string, LeaderboardEntry>();
     for (const e of board[intent] ?? []) {
@@ -121,6 +143,7 @@ export class MinerDirectory {
       if (b.rank !== null) return 1;
       return Number(a.id) - Number(b.id) || a.id.localeCompare(b.id);
     });
+    if (!miners.length && this.listings.get(intent)?.miners.length) throw new Error('the node listed no usable miners');
     this.listings.set(intent, { at: this.now(), miners });
     return miners;
   }

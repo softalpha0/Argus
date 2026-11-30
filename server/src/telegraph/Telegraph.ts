@@ -328,17 +328,27 @@ export class TelegraphPriceCheck implements PriceCheck {
     const params = { symbol: baseAsset(symbol) };
     const want = Math.max(1, opts.quorum ?? this.settings.quorum);
 
-    let miners: { id: string; name: string }[] = [];
+    let listed: { id: string; name: string }[] = [];
     try {
-      miners = await this.directory.top(PRICE_INTENT, want);
+      listed = await this.directory.miners(PRICE_INTENT);
     } catch (err) {
       this.logger.warn({ err: (err as Error).message }, 'could not list Telegraph miners, falling back to one auto-routed ask');
     }
     // One miner was asked for (the fast deadline re-check), or fewer than two are listed: a single answer decides.
+    const miners = listed.slice(0, want);
     const single = want === 1 || miners.length < MIN_AGREEING;
+    const askMany = (ms: { id: string; name: string }[]) =>
+      Promise.all(ms.map((m) => this.client.ask(PRICE_INTENT, params, m.id).then((a) => ({ ...a, minerName: a.minerName ?? m.name }))));
     const answers = single
       ? [await this.client.ask(PRICE_INTENT, params, want === 1 ? (miners[0]?.id ?? null) : null).then((a) => ({ ...a, minerName: a.minerName ?? (want === 1 ? miners[0]?.name : undefined) ?? null }))]
-      : await Promise.all(miners.map((m) => this.client.ask(PRICE_INTENT, params, m.id).then((a) => ({ ...a, minerName: a.minerName ?? m.name }))));
+      : await askMany(miners);
+    // Miners that failed or gave no price are replaced once by the next-ranked ones, so one bad miner
+    // does not leave Argus without a quorum.
+    if (!single) {
+      const answered = answers.filter((a) => a.price !== null).length;
+      const missing = MIN_AGREEING - answered;
+      if (missing > 0) answers.push(...(await askMany(listed.slice(want, want + missing + 1))));
+    }
 
     const priced = answers.filter((a) => a.price !== null);
     const mid = priced.length ? median(priced.map((a) => new Decimal(a.price!))) : null;

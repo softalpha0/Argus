@@ -3,7 +3,7 @@ import { buildApp } from './app.js';
 import pino from 'pino';
 import { Store } from './store/Store.js';
 import { ExecutionManager } from './engine/ExecutionManager.js';
-import { TelegraphPriceCheck } from './telegraph/Telegraph.js';
+import { PRICE_INTENT, TelegraphPriceCheck } from './telegraph/Telegraph.js';
 import { Accounts } from './users/Accounts.js';
 import { StrikeExchange } from './strike/StrikeExchange.js';
 import { ApiKeys } from './users/ApiKeys.js';
@@ -26,7 +26,13 @@ async function main() {
   await webhooks.init();
   const exchange = new StrikeExchange(config, accounts, logger);
   const manager = new ExecutionManager(config, exchange, store, logger.child({ mod: 'exec' }));
-  if (config.telegraph.mode !== 'off') manager.setPriceCheck(new TelegraphPriceCheck(config.telegraph, logger.child({ mod: 'telegraph' })));
+  if (config.telegraph.mode !== 'off') {
+    const priceCheck = new TelegraphPriceCheck(config.telegraph, logger.child({ mod: 'telegraph' }));
+    manager.setPriceCheck(priceCheck);
+    // Load the ranked miner list now and keep it fresh, so an order never waits on the node's listing.
+    void priceCheck.directory.warm(PRICE_INTENT);
+    setInterval(() => void priceCheck.directory.warm(PRICE_INTENT), 4 * 60_000).unref();
+  }
   await exchange.start();
   const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks });
 
