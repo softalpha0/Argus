@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { publicEntry, type TelegraphLedger } from '../telegraph/Ledger.js';
 import { verifySignal, type SignalVerification } from '../telegraph/verify.js';
+import type { MinerStats } from '../telegraph/miner.js';
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -8,7 +9,7 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
  * The public Telegraph proof: every check Argus paid for, a summary, and a re-check of any recorded signal against
  * the Telegraph node. No sign-in; no wallet, key or live-execution id is ever returned.
  */
-export function registerTelegraph(app: FastifyInstance, ledger: TelegraphLedger, opts: { nodeUrl: string; network: string; mode: string; fetch?: FetchLike }): void {
+export function registerTelegraph(app: FastifyInstance, ledger: TelegraphLedger, opts: { nodeUrl: string; network: string; mode: string; fetch?: FetchLike; minerStats?: MinerStats }): void {
   const cache = new Map<string, { at: number; result: SignalVerification }>();
 
   app.get<{ Querystring: { limit?: string } }>('/api/telegraph/checks', async (req) => {
@@ -23,6 +24,7 @@ export function registerTelegraph(app: FastifyInstance, ledger: TelegraphLedger,
     venue: `Strike ${opts.network}`,
     mode: opts.mode,
     ...ledger.summary(),
+    ...(opts.minerStats ? { argusMiner: { intent: 'CRYPTO_PRICE_USD', ...opts.minerStats.snapshot() } } : {}),
   }));
 
   // Only signals Argus paid for can be checked here, so this is not an open proxy to the node.

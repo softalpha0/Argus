@@ -11,6 +11,7 @@ import { openDocStore, scoped } from './db/DocStore.js';
 import { Idempotency } from './api/idempotency.js';
 import { Webhooks } from './webhooks/Webhooks.js';
 import { TelegraphLedger } from './telegraph/Ledger.js';
+import { MinerStats } from './telegraph/miner.js';
 
 async function main() {
   const config = loadConfig();
@@ -27,6 +28,11 @@ async function main() {
   await webhooks.init();
   const exchange = new StrikeExchange(config, accounts, logger);
   const manager = new ExecutionManager(config, exchange, store, logger.child({ mod: 'exec' }));
+  let minerStats: MinerStats | undefined;
+  if (config.telegraphMiner.enabled) {
+    minerStats = new MinerStats(db, scoped(config.env, 'telegraph-miner'), logger.child({ mod: 'telegraph-miner' }));
+    await minerStats.init();
+  }
   let telegraphLedger: TelegraphLedger | undefined;
   if (config.telegraph.mode !== 'off') {
     telegraphLedger = new TelegraphLedger(db, scoped(config.env, 'telegraph-checks'), logger.child({ mod: 'telegraph-ledger' }));
@@ -39,7 +45,7 @@ async function main() {
     setInterval(() => void priceCheck.directory.warm(PRICE_INTENT), 4 * 60_000).unref();
   }
   await exchange.start();
-  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, telegraphLedger });
+  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, telegraphLedger, minerStats });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
 

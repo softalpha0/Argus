@@ -115,6 +115,20 @@ To re-check every payment yourself, run `npm run telegraph:verify -w server` aga
 
 ---
 
+## Telegraph miner
+
+Argus also sells data to the Telegraph network. It is a miner for `CRYPTO_PRICE_USD` (YAML: [`telegraph/miner.yaml`](telegraph/miner.yaml), served at `/telegraph/miner.yaml`). It answers with the live USD price of BTC, ETH, SOL, XRP or BNB, taken from Strike Finance's mainnet perpetual order books. That is a different source from the spot-exchange miners Argus itself pays.
+
+- **Endpoint:** `GET /telegraph/miner/price?symbol=BTC` with the header `X-API-Key` (Telegraph installs the key after registration; set the same value as `TELEGRAPH_MINER_API_KEY`).
+- **Answer:** `price_usd` (the mid of the best bid and ask), `best_bid`, `best_ask`, `spread_bps`, `as_of`, `confidence` and a plain-language `explanation`.
+- **Where the price comes from:** BTC comes from Argus's own live, in-sequence L3 book when the deployment follows mainnet. The other assets come from Strike's public L3 snapshot, cached for 1.5 s. It always reads mainnet, because testnet prices drift from the real market.
+- **Refusals:** a one-sided, crossed or stale book is refused with HTTP 503, and an unsupported symbol with 400, never a guess. Confidence drops for a wide, old or resyncing book.
+- **Protection:** a per-caller rate limit (HTTP 429).
+- **Proof:** requests served are counted on the proof page (`argusMiner` in `/api/telegraph/summary`).
+- **No self-checking:** Argus never asks its own miner (id `7311042`) during its own price checks.
+
+On 30 Nov the endpoint's answers were within 15 to 24 bps of CoinGecko spot for all five assets; Telegraph scores this intent with a 100 bps tolerance. Registration is done from the owner's wallet at https://anjoman.ai/dashboard/earn.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

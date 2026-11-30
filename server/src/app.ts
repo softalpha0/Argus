@@ -28,6 +28,8 @@ import type { Execution } from './engine/Execution.js';
 import type { Idempotency } from './api/idempotency.js';
 import { registerTelegraph } from './api/telegraph.js';
 import type { TelegraphLedger } from './telegraph/Ledger.js';
+import { MinerStats, StrikePriceMiner, registerMiner } from './telegraph/miner.js';
+
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Works from both src/ (tsx) and dist/ (built).
@@ -48,6 +50,8 @@ export interface AppDeps {
   webhooks?: Webhooks;
   /** The public Telegraph proof ledger, when Telegraph is on. */
   telegraphLedger?: TelegraphLedger;
+  /** Requests Argus's Telegraph miner served (persisted). */
+  minerStats?: MinerStats;
 }
 
 export async function buildApp(config: Config, opts: AppDeps = {}): Promise<FastifyInstance> {
@@ -120,8 +124,28 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     }
   }
 
+  if (config.telegraphMiner.enabled) {
+    const market = opts.exchange?.market;
+    const base = config.symbol.split(/[-/_]/)[0]!.toUpperCase();
+    const miner = new StrikePriceMiner({
+      restUrl: config.telegraphMiner.restUrl,
+      // Argus's own live book is used only when it follows mainnet; testnet prices drift from the real market.
+      liveBook:
+        market && config.env === 'mainnet'
+          ? { symbol: base, bestBid: () => market.book.bestBid()?.price ?? null, bestAsk: () => market.book.bestAsk()?.price ?? null, isLive: () => market.isLive }
+          : null,
+    });
+    let yaml: string | null = null;
+    try {
+      yaml = fs.readFileSync(path.resolve(here, '../../telegraph/miner.yaml'), 'utf8');
+    } catch {
+      /* not shipped */
+    }
+    registerMiner(app, miner, { apiKey: config.telegraphMiner.apiKey, yaml, stats: opts.minerStats ?? null, logger: app.log as never });
+  }
+
   if (opts.telegraphLedger) {
-    registerTelegraph(app, opts.telegraphLedger, { nodeUrl: config.telegraph.nodeUrl, network: config.env, mode: config.telegraph.mode });
+    registerTelegraph(app, opts.telegraphLedger, { nodeUrl: config.telegraph.nodeUrl, network: config.env, mode: config.telegraph.mode, minerStats: opts.minerStats });
   }
 
   if (fs.existsSync(path.join(webDist, 'index.html'))) {

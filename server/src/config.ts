@@ -52,6 +52,8 @@ export interface Config {
   liveNotConfiguredReason: string | null;
   /** Telegraph price check: a paid, ranked price bought before each execution. */
   telegraph: TelegraphSettings;
+  /** Argus as a Telegraph miner for CRYPTO_PRICE_USD (always prices from Strike mainnet). */
+  telegraphMiner: { enabled: boolean; apiKey: string | null; restUrl: string };
 }
 
 function intVar(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -106,7 +108,8 @@ function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: S
     maxDeviationBps: deviation,
     quorum: intVar(env, 'TELEGRAPH_QUORUM', 3),
     outlierBps: Number(decimalVar(env, 'TELEGRAPH_OUTLIER_BPS', '25')),
-    selfMinerId: env.TELEGRAPH_SELF_MINER_ID?.trim() || null,
+    // Argus's own miner (telegraph/miner.yaml), never asked, so Argus does not confirm its own data.
+    selfMinerId: env.TELEGRAPH_SELF_MINER_ID?.trim() || '7311042',
     // Top CRYPTO_PRICE_USD miners on 30 Nov 2026 (Bitstamp, Coinbase, Nightshift, Preflight, ChainSight),
     // asked directly when the node's listing can't be loaded.
     fallbackMiners: (env.TELEGRAPH_PRICE_MINERS ?? '32005,32002,914004,20260828,302').split(',').map((x) => x.trim()).filter(Boolean),
@@ -169,5 +172,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         ? `Live mode is not configured: set ${missing.join(' and ')} in .env`
         : null,
     telegraph: telegraphSettings(env, dataDir, strikeEnv, (env.SYMBOL ?? 'BTC-USD').trim()),
+    telegraphMiner: {
+      enabled: !['0', 'false', 'no', 'off'].includes((env.TELEGRAPH_MINER ?? '').trim().toLowerCase()),
+      apiKey: env.TELEGRAPH_MINER_API_KEY?.trim() || null,
+      restUrl: env.TELEGRAPH_MINER_STRIKE_REST?.trim() || HOSTS.mainnet.rest,
+    },
   };
 }
