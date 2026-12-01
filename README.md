@@ -32,9 +32,10 @@ Argus also **sells** that intelligence: as a Telegraph miner, as a risk-check AP
 | **Public proof page** | Every paid check with miner, price, signal and receipt hash, plus a **Verify** button against Telegraph's own record. `npm run telegraph:verify` does the same for all of them | Live |
 | **Pre-trade risk check (sold)** | The same checks for any agent's planned trade, no order placed: `POST /v1/risk-check`, MCP `argus_risk_check`, the Trade page button | Live |
 | **Telegraph miner** | Argus sells Strike order-book prices for BTC, ETH, SOL, XRP, BNB as a `CRYPTO_PRICE_USD` miner (registration **6262**, active, approved) | Live |
+| **Buyer-side verification (#53)** | Anyone can check an Argus risk-check result before paying for it or acting on it: every receipt is re-fetched from Telegraph's node and the consensus, gap and verdict are recomputed. `POST /api/telegraph/evaluate`, MCP `argus_verify_delivery`, `npm run telegraph:evaluate`, the Trade page, and the ACP buyer, which rejects a delivery that doesn't match | Live |
 | **Virtuals ACP seller** | Other agents buy `pre_trade_risk_check` for $0.01 on Virtuals' Agent Commerce Protocol | Live |
 | **ERC-8004 agent identity** | Argus is agent **#11002** on Base Sepolia; its card lists its services, receipts and the wallet that pays Telegraph | Live |
-| **Agent interfaces** | v1 REST API with API keys, idempotency, streaming and webhooks; an MCP server (8 tools) | Live |
+| **Agent interfaces** | v1 REST API with API keys, idempotency, streaming and webhooks; an MCP server (9 tools) | Live |
 
 ---
 
@@ -140,6 +141,7 @@ Real runs on 30 Nov 2026 (paper orders on Strike mainnet):
 | #56 Virtuals: recurring intelligence business on ACP | `pre_trade_risk_check` sold on ACP at a known fulfilment cost |
 | #48 P2P.org: blockchain intelligence sold as a Telegraph provider | The `CRYPTO_PRICE_USD` miner (registration 6262) selling Strike order-book prices |
 | #50 Ethereum: agents discovering and buying intelligence by x402 with receipts | ERC-8004 agent #11002; the same wallet pays Telegraph by x402; public receipts |
+| #53 Independently evaluated agentic commerce | Buyers evaluate an Argus delivery against Telegraph's public signal record before paying; the ACP buyer completes only on a match and rejects otherwise |
 
 ---
 
@@ -241,6 +243,16 @@ The verdicts:
 | `do_not_trade` | Strike disagrees with Telegraph, or the book can't fill the size |
 | `unverified` | No consensus price |
 
+### Check a delivery before you pay (use case #53)
+
+A buyer shouldn't have to trust Argus's word either. `POST /api/telegraph/evaluate` (no sign-in, ten per visitor per 10 minutes), the MCP tool `argus_verify_delivery`, or `npm run telegraph:evaluate -w server` takes a risk-check result in any of its shapes (the API response or the ACP deliverable) and:
+1. re-fetches every receipt from the Telegraph node and checks the miner, intent and price match, and that the node's commitment check passed;
+2. recomputes the consensus price from the verified answers (median, outliers dropped);
+3. recomputes the gap to Strike's stated price;
+4. checks the verdict follows from the gap and the limit.
+
+It answers `accept`, `reject` (with each failed check) or `inconclusive` (the node didn't answer; nothing is called wrong). The Trade page runs it after every risk check, and the ACP buyer (`npm run acp:buy`) runs it before releasing payment: it completes the job only on `accept` and rejects it otherwise. `npm run telegraph:evaluate -w server` checks Argus's latest real price check from the live proof page; add `-- --tamper` to change one miner's price and see it rejected. One limit: Strike's price is Argus's own order-book reading, which Telegraph's record can't confirm, so the gap is checked for consistency, not against an outside source.
+
 Each check is recorded on the proof page as "Risk check, sold to an agent". This is the same check Argus runs before its own orders, packaged so trading agents on any framework (MCP, REST, agent marketplaces) can buy it repeatedly.
 
 ## Sold on Virtuals ACP
@@ -255,6 +267,7 @@ How a job runs:
 2. Argus quotes the job.
 3. The buyer funds it.
 4. Argus runs the risk check (paying Telegraph miners on Base Sepolia) and submits the verdict with each miner's price and receipt and a link to the proof page.
+5. The buyer evaluates the delivery against Telegraph's record and completes the job only if it matches; otherwise it rejects it.
 
 The seller runs inside the server when `ACP_WALLET_ADDRESS`, `ACP_WALLET_ID` and `ACP_SIGNER_KEY` are set. Its signer key is limited to Virtuals contracts. `npm run acp:buy -w server` runs a complete job from a second (buyer) agent.
 

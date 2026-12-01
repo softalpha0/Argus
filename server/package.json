@@ -13,6 +13,7 @@
     "telegraph:ask": "tsx --env-file-if-exists=../.env scripts/telegraph-ask.ts",
     "telegraph:check": "tsx --env-file-if-exists=../.env scripts/telegraph-check.ts",
     "telegraph:verify": "tsx --env-file-if-exists=../.env scripts/verify-receipts.ts",
+    "telegraph:evaluate": "tsx --env-file-if-exists=../.env scripts/evaluate-delivery.ts",
     "erc8004:register": "tsx --env-file-if-exists=../.env scripts/erc8004-register.ts",
     "acp:buy": "tsx --env-file-if-exists=../.env scripts/acp-buy.ts"
   },

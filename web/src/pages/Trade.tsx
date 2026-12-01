@@ -26,6 +26,13 @@ interface RiskResult {
   liquidity: { strike: { slippageBps: string | null; depthUsd10bps: string } } | null;
 }
 
+/** Telegraph use case #53: the result evaluated against Telegraph's own record, as a buyer would before paying. */
+interface Evaluation {
+  decision: 'accept' | 'reject' | 'inconclusive';
+  summary: string;
+  receipts: { ok: boolean }[];
+}
+
 const VERDICT: Record<RiskResult['verdict'], [string, string]> = {
   trade: ['Safe to trade', 'text-emerald-400 border-emerald-500/40 bg-emerald-500/10'],
   work_slowly: ['Thin: work it slowly', 'text-amber-300 border-amber-500/40 bg-amber-500/10'],
@@ -63,13 +70,19 @@ export default function Trade({ config }: Props) {
   const [recent, setRecent] = useState<Recent | null>(null);
   const [risk, setRisk] = useState<RiskResult | null>(null);
   const [riskBusy, setRiskBusy] = useState(false);
+  const [evaluation, setEvaluation] = useState<Evaluation | 'checking' | 'failed' | null>(null);
 
   async function checkRisk() {
     setRiskBusy(true);
     setRisk(null);
+    setEvaluation(null);
     setError(null);
     try {
-      setRisk(await api<RiskResult>('/api/risk-check', { method: 'POST', json: { symbol, side, size, maxSlippageBps } }));
+      const r = await api<RiskResult>('/api/risk-check', { method: 'POST', json: { symbol, side, size, maxSlippageBps } });
+      setRisk(r);
+      // Then check the result the way a buyer would: every receipt against Telegraph's record, numbers recomputed.
+      setEvaluation('checking');
+      api<Evaluation>('/api/telegraph/evaluate', { method: 'POST', json: { delivery: r } }).then(setEvaluation).catch(() => setEvaluation('failed'));
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -219,6 +232,15 @@ export default function Trade({ config }: Props) {
                 </span>
               )}
               <ul className="list-disc pl-5 text-xs text-neutral-300">{risk.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+              {evaluation && (
+                <span className={`border-t border-white/10 pt-2 font-mono text-xs ${typeof evaluation === 'object' ? (evaluation.decision === 'accept' ? 'text-emerald-400' : evaluation.decision === 'reject' ? 'text-rose-300' : 'text-amber-300') : 'text-neutral-400'}`}>
+                  {evaluation === 'checking'
+                    ? "Checking this result against Telegraph's own record…"
+                    : evaluation === 'failed'
+                      ? "Couldn't reach Telegraph to check this result; try again."
+                      : `${evaluation.decision === 'accept' ? '✓' : evaluation.decision === 'reject' ? '✗' : '…'} ${evaluation.summary}`}
+                </span>
+              )}
             </div>
           )}
 

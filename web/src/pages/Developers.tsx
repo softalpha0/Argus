@@ -281,6 +281,7 @@ const TOOLS: [string, string][] = [
   ['argus_market', 'Mid, spread and top of book for BTC-USD, ETH-USD or SOL-USD.'],
   ['argus_quote', 'What a market order would cost now versus resting as maker through Argus.'],
   ['argus_risk_check', 'Pre-trade risk check: Telegraph consensus price + liquidity → trade, work_slowly, do_not_trade or unverified, with receipts. Places no order.'],
+  ['argus_verify_delivery', "Check a risk-check result before paying for it: every receipt against Telegraph's record, consensus, gap and verdict recomputed → accept, reject or inconclusive."],
   ['argus_execute', 'Start an execution (paper by default) and optionally wait up to 120 s for the receipt.'],
   ['argus_status', 'State, fills and place in line of one execution.'],
   ['argus_receipt', 'The receipt once finished.'],

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { publicEntry, type TelegraphLedger } from '../telegraph/Ledger.js';
 import { verifySignal, type SignalVerification } from '../telegraph/verify.js';
+import { evaluateDelivery, parseDelivery } from '../telegraph/evaluate.js';
 import type { MinerStats } from '../telegraph/miner.js';
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -26,6 +27,21 @@ export function registerTelegraph(app: FastifyInstance, ledger: TelegraphLedger,
     ...ledger.summary(),
     ...(opts.minerStats ? { argusMiner: { intent: 'CRYPTO_PRICE_USD', ...opts.minerStats.snapshot() } } : {}),
   }));
+
+  // Use case #53: a buyer evaluates an Argus risk-check delivery against Telegraph's own record before paying for it.
+  // It only ever reads the configured node, for well-formed signal hashes, a few per visitor per 10 minutes.
+  const evalHits = new Map<string, number[]>();
+  app.post('/api/telegraph/evaluate', async (req, reply) => {
+    const now = Date.now();
+    const hits = (evalHits.get(req.ip) ?? []).filter((t) => now - t < 10 * 60_000);
+    if (hits.length >= 10) return reply.code(429).send({ error: 'Ten evaluations per 10 minutes from one visitor; try again shortly' });
+    if (evalHits.size > 5000) evalHits.clear();
+    evalHits.set(req.ip, [...hits, now]);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const delivery = body.delivery ?? body;
+    if (!parseDelivery(delivery)) return reply.code(400).send({ error: 'Send an Argus risk-check result (the API response or the ACP deliverable), as JSON or under "delivery"' });
+    return evaluateDelivery(opts.nodeUrl, delivery, { fetch: opts.fetch });
+  });
 
   // Only signals Argus paid for can be checked here, so this is not an open proxy to the node.
   app.get<{ Params: { hash: string } }>('/api/telegraph/verify/:hash', async (req, reply) => {

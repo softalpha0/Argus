@@ -1,6 +1,7 @@
 /**
  * Buys one Argus pre-trade risk check on Virtuals ACP from a second (buyer) agent, end to end: creates the job by
- * offering name, funds it when Argus quotes, prints the deliverable and completes the job.
+ * offering name, funds it when Argus quotes, then evaluates the deliverable against Telegraph's own record before
+ * releasing payment (use case #53): it completes the job only if every receipt and number checks out, and rejects it otherwise.
  * Needs ACP_BUYER_WALLET_ADDRESS, ACP_BUYER_WALLET_ID, ACP_BUYER_SIGNER_KEY (the buyer agent, with a little USDC) and
  * ACP_WALLET_ADDRESS (Argus, the seller).
  * Usage: npm run acp:buy -w server [-- ETH-USD buy 0.5]
@@ -8,6 +9,9 @@
 import { AcpAgent, AssetToken, PrivyAlchemyEvmProviderAdapter } from '@virtuals-protocol/acp-node-v2';
 import { base } from '@account-kit/infra';
 import { ACP_OFFERING } from '../src/acp/seller.js';
+import { evaluateDelivery } from '../src/telegraph/evaluate.js';
+
+const NODE = process.env.TELEGRAPH_NODE_URL?.trim() || 'https://devnode.telegraphprotocol.com';
 
 const need = (k: string) => {
   const v = process.env[k]?.trim();
@@ -44,7 +48,26 @@ buyer.on('entry', async (session, entry) => {
     case 'job.submitted': {
       const d = [...((session as unknown as { entries?: { kind: string; contentType?: string; content?: string }[] }).entries ?? [])].reverse().find((e) => e.contentType === 'deliverable');
       console.log('\nDeliverable:\n', d?.content ?? '(see the job room)');
-      await session.complete('Received the risk check');
+      // Evaluate before paying: re-check every Telegraph receipt and recompute the numbers.
+      const ev = await evaluateDelivery(NODE, d?.content ?? '');
+      console.log(`\nEvaluation against Telegraph (${ev.node}):`);
+      for (const c of ev.checks) console.log(`  ${c.ok === true ? 'PASS' : c.ok === false ? 'FAIL' : '----'}  ${c.name.padEnd(9)} ${c.detail}`);
+      console.log(`\n${ev.decision.toUpperCase()}: ${ev.summary}`);
+      if (ev.decision === 'reject') await session.reject(ev.summary.slice(0, 500));
+      else if (ev.decision === 'accept') await session.complete(ev.summary.slice(0, 500));
+      else {
+        console.log('Not releasing payment until the node answers. Re-run the evaluation later from the job room.');
+        clearTimeout(timeout);
+        await buyer.stop();
+        process.exit(2);
+      }
+      break;
+    }
+    case 'job.rejected': {
+      console.log(`\nJob ${session.jobId} rejected: the delivery did not match Telegraph's record.`);
+      clearTimeout(timeout);
+      await buyer.stop();
+      process.exit(1);
       break;
     }
     case 'job.completed':

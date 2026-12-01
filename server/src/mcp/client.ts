@@ -64,6 +64,7 @@ export class ArgusClient {
   execute = (body: Record<string, unknown>, idempotencyKey: string = randomUUID()) =>
     this.call<Record<string, unknown>>('POST', '/v1/executions', body, { 'idempotency-key': idempotencyKey });
   riskCheck = (body: Record<string, unknown>) => this.call<Record<string, unknown>>('POST', '/v1/risk-check', body);
+  verifyDelivery = (delivery: unknown) => this.call<Record<string, unknown>>('POST', '/api/telegraph/evaluate', { delivery });
   get = (id: string) => this.call<Record<string, unknown>>('GET', `/v1/executions/${encodeURIComponent(id)}`);
   list = (limit = 10) => this.call<{ data: Record<string, unknown>[] }>('GET', `/v1/executions?limit=${limit}`);
   cancel = (id: string) => this.call<Record<string, unknown>>('POST', `/v1/executions/${encodeURIComponent(id)}/cancel`);

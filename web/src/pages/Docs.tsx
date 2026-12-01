@@ -178,6 +178,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>The same checks, for any planned trade, with no order placed. Use <b>Check risk first</b> on the Trade page, <code>POST /v1/risk-check</code>, or the MCP tool <code>argus_risk_check</code>.</p>
+        <p>Don't take Argus's word for the result either. <code>POST /api/telegraph/evaluate</code> or the MCP tool <code>argus_verify_delivery</code> re-fetches every receipt from Telegraph's node, recomputes the consensus price, the gap and the verdict, and answers accept, reject or inconclusive. The Trade page does this after every risk check, and Argus's ACP buyer does it before it pays.</p>
         <Code>{`POST /v1/risk-check
 { "symbol": "ETH-USD", "side": "buy", "size": "0.5", "maxSlippageBps": 10 }`}</Code>
         <Table

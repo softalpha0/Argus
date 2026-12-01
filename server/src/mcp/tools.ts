@@ -180,6 +180,24 @@ export function createArgusMcpServer(client: ArgusClient, opts: { pollMs?: numbe
   );
 
   server.registerTool(
+    'argus_verify_delivery',
+    {
+      title: 'Verify a risk check before paying',
+      description:
+        "Independently checks an Argus risk-check result (from argus_risk_check, the REST API or a Virtuals ACP deliverable) against Telegraph's own public record: re-fetches every receipt, recomputes the consensus price and the gap, and checks the verdict follows from them. Answers accept, reject or inconclusive with the reason for each check. Use it before acting on, or paying for, a delivery. Free; places no order.",
+      inputSchema: {
+        delivery: z.union([z.string(), z.record(z.string(), z.unknown())]).describe('The risk-check result as returned (object or JSON string)'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    (a) =>
+      run(async () => {
+        const r = await client.verifyDelivery(a.delivery);
+        return ok(`${String(r.decision).toUpperCase()}: ${r.summary}`, r);
+      }),
+  );
+
+  server.registerTool(
     'argus_execute',
     {
       title: 'Start an execution',
