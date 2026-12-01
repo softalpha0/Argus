@@ -107,6 +107,8 @@ export async function startAcpSeller(s: AcpSettings, manager: ExecutionManager, 
     } as never),
   });
   const pending = new Map<string, RiskRequirement>();
+  // What each job was actually quoted (0 when an active subscription covers it).
+  const quoted = new Map<string, number>();
   // The offering price and subscription packages, as registered on Virtuals (re-read when a package is unknown).
   let offeringPrice = s.priceUsdc;
   const packages = new Map<number, SubscriptionPackage>();
@@ -143,9 +145,11 @@ export async function startAcpSeller(s: AcpSettings, manager: ExecutionManager, 
           const active = await seller.isSubscriptionActive(session.chainId, job.clientAddress, job.providerAddress, pkg.packageId);
           const amount = quote(offeringPrice, pkg, active);
           await session.setBudgetWithSubscription(acp.AssetToken.usdc(amount, session.chainId), BigInt(pkg.duration), BigInt(pkg.packageId));
+          quoted.set(session.jobId, amount);
           logger.info({ job: session.jobId, chain: session.chainId, req, package: pkg.name, active, amount }, active ? 'acp: risk check covered by an active subscription' : 'acp: quoted a risk check with a subscription');
         } else {
           await session.setBudget(acp.AssetToken.usdc(offeringPrice, session.chainId));
+          quoted.set(session.jobId, offeringPrice);
           logger.info({ job: session.jobId, chain: session.chainId, req }, 'acp: quoted a risk check');
         }
       }
@@ -158,7 +162,8 @@ export async function startAcpSeller(s: AcpSettings, manager: ExecutionManager, 
         const r = await manager.riskCheck({ symbol: req.symbol, side: req.side, size: new Decimal(req.size), maxSlippageBps: req.maxSlippageBps });
         await session.submit(deliverable(r, publicUrl));
         pending.delete(session.jobId);
-        logger.info({ job: session.jobId, verdict: r.verdict, cost: r.fulfilmentCostUsd, price: s.priceUsdc }, 'acp: delivered a risk check');
+        logger.info({ job: session.jobId, verdict: r.verdict, cost: r.fulfilmentCostUsd, charged: quoted.get(session.jobId) ?? offeringPrice }, 'acp: delivered a risk check');
+        quoted.delete(session.jobId);
       }
       if (entry.kind === 'system' && entry.event.type === 'job.completed') logger.info({ job: session.jobId }, 'acp: job completed');
     } catch (err) {
