@@ -109,14 +109,19 @@ sequenceDiagram
 | Re-verification against Telegraph | Verify buttons on the proof page; `npm run telegraph:verify -w server` |
 | Telegraph miner | Registration 6262, `GET https://devnode.telegraphprotocol.com/api/miners/6262` (active; `CRYPTO_PRICE_USD` approved after 2 of 2 graded answers passed); YAML at [`/telegraph/miner.yaml`](https://tradeargusio.xyz/telegraph/miner.yaml) |
 | ERC-8004 identity | Agent #11002 on Base Sepolia, [registration transaction](https://sepolia.basescan.org/tx/0x91a70b571a2d9ab8a2d1b7d5a024a4b5789f173bdd1a761a8a3724a14884cce3), card at [`/.well-known/agent-registration.json`](https://tradeargusio.xyz/.well-known/agent-registration.json) |
-| Virtuals ACP | Agent "Argus", wallet `0x500fccb7b0a0343f4448a1c740da508c6362127e`, offering `pre_trade_risk_check` |
-| Tests | 226 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
+| Virtuals ACP | Agent "Argus", wallet `0x500fccb7b0a0343f4448a1c740da508c6362127e`, offering `pre_trade_risk_check`. Completed paid jobs **83123** and **83124** (USDC on Base mainnet), bought by a separate buyer agent (`0xfe474d03e0eb0b0cf8ebe21cfb5a3ac105e4d1c0`) that evaluated each delivery against Telegraph's record before paying |
+| Buyer-side verification (#53) | `npm run telegraph:evaluate -w server` (add `-- --tamper` to see a rejection); `POST /api/telegraph/evaluate`; MCP `argus_verify_delivery` |
+| Tests | 237 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
 
 Real runs on 30 Nov 2026 (paper orders on Strike mainnet):
 - Three miners agreed within 0.11 bps of Strike, and the order started.
 - The deadline re-check came in at 4.59 bps, so the market order filled 1.5 BTC.
 - A 20 BTC order was refused from Strike's book with $0 paid.
 - Five of five price miners answered within 1 bps of the consensus.
+
+First paid agent-to-agent jobs on Virtuals ACP, 1 Dec 2026 (USDC on Base mainnet):
+- **Job 83124:** a buyer agent paid $0.01 for a risk check on buying 0.05 ETH. Argus paid three Telegraph miners (LiveCert $1,709.69, Breadwinner $1,709.71, ChainSight $1,710.42), took the consensus $1,709.71 against Strike's $1,708.85 (5.03 bps, limit 50), found the book deep (0.29 bps slippage) and answered `trade`. The buyer re-fetched all three receipts from the Telegraph node, recomputed the consensus, the gap and the verdict (4 of 4 checks passed), and only then completed the job and released payment.
+- **Job 83123:** the same request while the server was redeploying; Argus saw no live depth within 10 bps and answered `do_not_trade` without paying any miner. The buyer accepted it (nothing paid to verify) and completed the job.
 
 ---
 
