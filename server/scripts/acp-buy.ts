@@ -110,6 +110,19 @@ buyer.on('entry', async (session, entry) => {
       break;
     }
     case 'job.completed':
+      // On Solana the buyer can't be its own evaluator (the program refuses it), so the job auto-completes when Argus
+      // delivers: check the delivery against Telegraph now, after payment, and say so.
+      if (solana) {
+        const job = await session.fetchJob().catch(() => null);
+        const content = job?.deliverable ?? null;
+        console.log('\nDeliverable:\n', content ?? '(see the job room)');
+        if (content) {
+          const ev = await evaluateDelivery(NODE, content);
+          console.log(`\nChecked against Telegraph after payment (Solana ACP has no self-evaluation) (${ev.node}):`);
+          for (const c of ev.checks) console.log(`  ${c.ok === true ? 'PASS' : c.ok === false ? 'FAIL' : '----'}  ${c.name.padEnd(9)} ${c.detail}`);
+          console.log(`\n${ev.decision.toUpperCase()}: ${ev.summary}`);
+        }
+      }
       console.log(`\nJob ${session.jobId} completed.`);
       clearTimeout(timeout);
       await buyer.stop();
@@ -118,5 +131,5 @@ buyer.on('entry', async (session, entry) => {
 });
 await buyer.start();
 // The offering's requirement field on Virtuals was saved as "masSlippageBps"; send both spellings.
-const jobId = await buyer.createJobByOfferingName(chainId, ACP_OFFERING, seller, { symbol, side, size, maxSlippageBps: 10, masSlippageBps: 10 }, { evaluatorAddress: me, ...(packageId !== undefined ? { packageId } : {}) });
+const jobId = await buyer.createJobByOfferingName(chainId, ACP_OFFERING, seller, { symbol, side, size, maxSlippageBps: 10, masSlippageBps: 10 }, { ...(solana ? {} : { evaluatorAddress: me }), ...(packageId !== undefined ? { packageId } : {}) });
 console.log(`Created ACP job ${jobId} on ${solana ? 'Solana' : 'Base'}${packageId !== undefined ? ' (subscription)' : ''}: ${side} ${size} ${symbol} risk check from Argus (${seller})`);
