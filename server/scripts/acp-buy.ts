@@ -32,10 +32,13 @@ const buyer = await AcpAgent.create({
   }),
 });
 const me = await buyer.getAddress();
+// Long enough to approve the wallet's policy prompts in the browser (Virtuals asks when a step is outside the
+// signer's "Virtuals-only" policy; the SDK carries on as soon as you approve).
 const timeout = setTimeout(() => {
-  console.error('No answer within 5 minutes.');
+  console.error('No answer within 15 minutes. If an approval link was printed above, open it, approve, and run again.');
   process.exit(1);
-}, 5 * 60_000);
+}, 15 * 60_000);
+console.log('If Virtuals prints "Manual approval required", open the link, check it is this buyer wallet and a cent of USDC, and approve. The job continues by itself.\n');
 
 buyer.on('entry', async (session, entry) => {
   if (entry.kind === 'message' && entry.contentType === 'text') console.log(`Argus says: ${entry.content}`);
