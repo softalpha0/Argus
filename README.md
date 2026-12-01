@@ -111,7 +111,7 @@ sequenceDiagram
 | Telegraph miner | Registration 6262, `GET https://devnode.telegraphprotocol.com/api/miners/6262` (active; `CRYPTO_PRICE_USD` approved after 2 of 2 graded answers passed); YAML at [`/telegraph/miner.yaml`](https://tradeargusio.xyz/telegraph/miner.yaml) |
 | ERC-8004 identity | Agent #11002 on Base Sepolia, [registration transaction](https://sepolia.basescan.org/tx/0x91a70b571a2d9ab8a2d1b7d5a024a4b5789f173bdd1a761a8a3724a14884cce3), card at [`/.well-known/agent-registration.json`](https://tradeargusio.xyz/.well-known/agent-registration.json) |
 | Virtuals ACP | Agent "Argus", wallet `0x500fccb7b0a0343f4448a1c740da508c6362127e`, offering `pre_trade_risk_check`. Completed paid jobs **83123** and **83124** (USDC on Base mainnet), bought by a separate buyer agent (`0xfe474d03e0eb0b0cf8ebe21cfb5a3ac105e4d1c0`) that evaluated each delivery against Telegraph's record before paying |
-| x402 sales | `GET /api/x402/sales`; first sale on Base Sepolia, [transaction](https://sepolia.basescan.org/tx/0x3bd4e93308bdafc2b2fe4acab7850243dd4b4754f977ce97c150e61bcea778af) |
+| x402 sales | `GET /api/x402/sales`; first sales on Base Sepolia ([transaction](https://sepolia.basescan.org/tx/0x3bd4e93308bdafc2b2fe4acab7850243dd4b4754f977ce97c150e61bcea778af)) and Solana devnet ([transaction](https://explorer.solana.com/tx/4ZfM2U8xS6fENMFP5QQjR2sVJkh5EWsNr8SzMqMe5xGrjhZ9y3A8SiKd6CSDKtBj2yLo7vRBdfnWnRi6vuoZPPQD?cluster=devnet)) |
 | Buyer-side verification (#53) | `npm run telegraph:evaluate -w server` (add `-- --tamper` to see a rejection); `POST /api/telegraph/evaluate`; MCP `argus_verify_delivery` |
 | Tests | 237 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
 
@@ -273,6 +273,7 @@ Any agent can buy the risk check without an account: it calls `POST /x402/risk-c
 - **Receiving:** public addresses only (`X402_SELL_EVM_PAY_TO`, defaulting to the ACP wallet, and `X402_SELL_SOLANA_PAY_TO`); no key is needed on the server.
 - **Proof:** every sale is listed on the proof page and at `GET /api/x402/sales`, with the payment transaction.
 - **First sale (1 Dec 2026):** an agent paid $0.05 in test USDC on Base Sepolia ([transaction](https://sepolia.basescan.org/tx/0x3bd4e93308bdafc2b2fe4acab7850243dd4b4754f977ce97c150e61bcea778af)) for a check on buying 0.05 ETH: verdict `trade`, gap 13.29 bps, and all 3 receipts matched Telegraph's record when the buyer checked them.
+- **First Solana sale (1 Dec 2026):** the same check paid with $0.05 of devnet USDC on Solana ([transaction](https://explorer.solana.com/tx/4ZfM2U8xS6fENMFP5QQjR2sVJkh5EWsNr8SzMqMe5xGrjhZ9y3A8SiKd6CSDKtBj2yLo7vRBdfnWnRi6vuoZPPQD?cluster=devnet)), fees paid by the facilitator: verdict `trade`, gap 9.49 bps, 3 of 3 receipts matched.
 - **Try it:** `npm run x402:buy -w server` pays from `TELEGRAPH_PRIVATE_KEY` on Base Sepolia; add `-- --solana` to pay from a Solana devnet wallet (`npm run solana:wallets -w server` creates one and saves its key to `.env`). Both scripts then check the answer against Telegraph before trusting it.
 
 ## Sold on Virtuals ACP
