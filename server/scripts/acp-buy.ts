@@ -49,8 +49,17 @@ buyer.on('entry', async (session, entry) => {
       await session.fund(AssetToken.usdc(Number(process.env.ACP_PRICE_USDC ?? '0.01'), session.chainId));
       break;
     case 'job.submitted': {
-      const d = [...((session as unknown as { entries?: { kind: string; contentType?: string; content?: string }[] }).entries ?? [])].reverse().find((e) => e.contentType === 'deliverable');
-      console.log('\nDeliverable:\n', d?.content ?? '(see the job room)');
+      // The deliverable arrives on the event itself; fall back to the job record if it's missing.
+      let content = (entry.event as { deliverable?: string }).deliverable ?? null;
+      if (!content) content = session.job?.deliverable ?? (await session.fetchJob().catch(() => null))?.deliverable ?? null;
+      console.log('\nDeliverable:\n', content ?? '(not readable yet)');
+      if (!content) {
+        console.log("\nCouldn't read the deliverable, so not paying and not rejecting. Check the job room on Virtuals.");
+        clearTimeout(timeout);
+        await buyer.stop();
+        process.exit(2);
+      }
+      const d = { content };
       // Evaluate before paying: re-check every Telegraph receipt and recompute the numbers.
       const ev = await evaluateDelivery(NODE, d?.content ?? '');
       console.log(`\nEvaluation against Telegraph (${ev.node}):`);
