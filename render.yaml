@@ -43,3 +43,6 @@ services:
         sync: false
       - key: ACP_SIGNER_KEY
         sync: false
+      # x402 sales: Argus's Solana devnet receiving address (public); Base uses ACP_WALLET_ADDRESS
+      - key: X402_SELL_SOLANA_PAY_TO
+        sync: false

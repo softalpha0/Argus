@@ -13,6 +13,7 @@ import { Webhooks } from './webhooks/Webhooks.js';
 import { TelegraphLedger } from './telegraph/Ledger.js';
 import { MinerStats } from './telegraph/miner.js';
 import { startAcpSeller } from './acp/seller.js';
+import { X402SalesLedger } from './x402/sales.js';
 
 async function main() {
   const config = loadConfig();
@@ -46,7 +47,12 @@ async function main() {
     setInterval(() => void priceCheck.directory.warm(PRICE_INTENT), 4 * 60_000).unref();
   }
   await exchange.start();
-  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, telegraphLedger, minerStats });
+  let x402Sales: X402SalesLedger | undefined;
+  if (config.x402Sell) {
+    x402Sales = new X402SalesLedger(db, scoped(config.env, 'x402-sales'), logger.child({ mod: 'x402-sales' }));
+    await x402Sales.init();
+  }
+  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, telegraphLedger, minerStats, x402Sales });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
 

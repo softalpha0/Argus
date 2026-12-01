@@ -34,9 +34,10 @@ Argus also **sells** that intelligence: as a Telegraph miner, as a risk-check AP
 | **Pre-trade risk check (sold)** | The same checks for any agent's planned trade, no order placed: `POST /v1/risk-check`, MCP `argus_risk_check`, the Trade page button | Live |
 | **Telegraph miner** | Argus sells Strike order-book prices for BTC, ETH, SOL, XRP, BNB as a `CRYPTO_PRICE_USD` miner (registration **6262**, active, approved) | Live |
 | **Buyer-side verification (#53)** | Anyone can check an Argus risk-check result before paying for it or acting on it: every receipt is re-fetched from Telegraph's node and the consensus, gap and verdict are recomputed. `POST /api/telegraph/evaluate`, MCP `argus_verify_delivery`, `npm run telegraph:evaluate`, the Trade page, and the ACP buyer, which rejects a delivery that doesn't match | Live |
+| **Pay-per-call over x402** | Any agent buys a risk check with one x402 payment, no account or API key: test USDC on **Base Sepolia** or **Solana devnet**, $0.05 each, charged only when the check succeeds. `POST /x402/risk-check`, details at `/x402` | Live |
 | **Virtuals ACP seller** | Other agents buy `pre_trade_risk_check` for $0.01 on Virtuals' Agent Commerce Protocol | Live |
 | **ERC-8004 agent identity** | Argus is agent **#11002** on Base Sepolia; its card lists its services, receipts and the wallet that pays Telegraph | Live |
-| **Agent interfaces** | v1 REST API with API keys, idempotency, streaming and webhooks; an MCP server (9 tools) | Live |
+| **Agent interfaces** | v1 REST API with API keys, idempotency, streaming and webhooks; an MCP server (9 tools), and x402 pay-per-call | Live |
 
 ---
 
@@ -261,6 +262,16 @@ A buyer shouldn't have to trust Argus's word either. `POST /api/telegraph/evalua
 It answers `accept`, `reject` (with each failed check) or `inconclusive` (the node didn't answer; nothing is called wrong). The Trade page runs it after every risk check, and the ACP buyer (`npm run acp:buy`) runs it before releasing payment: it completes the job only on `accept` and rejects it otherwise. `npm run telegraph:evaluate -w server` checks Argus's latest real price check from the live proof page; add `-- --tamper` to change one miner's price and see it rejected. One limit: Strike's price is Argus's own order-book reading, which Telegraph's record can't confirm, so the gap is checked for consistency, not against an outside source.
 
 Each check is recorded on the proof page as "Risk check, sold to an agent". This is the same check Argus runs before its own orders, packaged so trading agents on any framework (MCP, REST, agent marketplaces) can buy it repeatedly.
+
+## Pay per call over x402 (Base and Solana)
+
+Any agent can buy the risk check without an account: it calls `POST /x402/risk-check` with `{"symbol":"ETH-USD","side":"buy","size":"0.5","maxSlippageBps":10}`, gets a `402` with the payment requirements, pays with any x402 client, and receives the verdict with every Telegraph receipt.
+- **Networks:** test USDC on Base Sepolia (`eip155:84532`) and Solana devnet; the x402 facilitator settles both, and pays the Solana fees.
+- **Price:** $0.05 per check (`X402_SELL_PRICE`); Argus's own Telegraph cost is about $0.03.
+- **Fair charging:** the payment is verified before the check runs and settled only after it succeeds, so a failed check is never charged.
+- **Receiving:** public addresses only (`X402_SELL_EVM_PAY_TO`, defaulting to the ACP wallet, and `X402_SELL_SOLANA_PAY_TO`); no key is needed on the server.
+- **Proof:** every sale is listed on the proof page and at `GET /api/x402/sales`, with the payment transaction.
+- **Try it:** `npm run x402:buy -w server` pays from `TELEGRAPH_PRIVATE_KEY` on Base Sepolia; add `-- --solana` to pay from a Solana devnet wallet (`npm run solana:wallets -w server` creates one and saves its key to `.env`). Both scripts then check the answer against Telegraph before trusting it.
 
 ## Sold on Virtuals ACP
 

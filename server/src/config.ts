@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { TelegraphMode, TelegraphSettings } from './telegraph/Telegraph.js';
 import type { LiquiditySettings } from './telegraph/liquidity.js';
 import type { AcpSettings } from './acp/seller.js';
+import type { X402SellSettings } from './x402/sales.js';
 
 export type StrikeEnv = 'mainnet' | 'testnet';
 
@@ -64,6 +65,23 @@ export interface Config {
   erc8004AgentId: number | null;
   /** Argus as a Telegraph miner for CRYPTO_PRICE_USD (always prices from Strike mainnet). */
   telegraphMiner: { enabled: boolean; apiKey: string | null; restUrl: string };
+  /** The risk check sold per request over x402 (Base Sepolia and/or Solana devnet), or null when off. */
+  x402Sell: X402SellSettings | null;
+}
+
+/** Payments go to public addresses only: no key is needed to receive. Base defaults to the ACP wallet. */
+function x402SellSettings(env: NodeJS.ProcessEnv): X402SellSettings | null {
+  if (['0', 'false', 'no', 'off'].includes((env.X402_SELL ?? '').trim().toLowerCase())) return null;
+  const evm = env.X402_SELL_EVM_PAY_TO?.trim() || env.ACP_WALLET_ADDRESS?.trim() || null;
+  const sol = env.X402_SELL_SOLANA_PAY_TO?.trim() || null;
+  if (!evm && !sol) return null;
+  const price = env.X402_SELL_PRICE?.trim() || '$0.05';
+  return {
+    price: price.startsWith('$') ? price : `$${price}`,
+    facilitatorUrl: env.X402_FACILITATOR_URL?.trim() || 'https://x402.org/facilitator',
+    evmPayTo: evm && /^0x[0-9a-fA-F]{40}$/.test(evm) ? evm : null,
+    solanaPayTo: sol && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(sol) ? sol : null,
+  };
 }
 
 function intVar(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -203,6 +221,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           }
         : null,
     erc8004AgentId: /^\d+$/.test(env.ERC8004_AGENT_ID?.trim() ?? '') ? Number(env.ERC8004_AGENT_ID!.trim()) : null,
+    x402Sell: x402SellSettings(env),
     telegraphMiner: {
       enabled: !['0', 'false', 'no', 'off'].includes((env.TELEGRAPH_MINER ?? '').trim().toLowerCase()),
       apiKey: env.TELEGRAPH_MINER_API_KEY?.trim() || null,

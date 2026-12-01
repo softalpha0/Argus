@@ -16,6 +16,8 @@ export interface AgentCardInput {
   /** Argus's Telegraph miner id and the Intent it serves. */
   minerId: string | null;
   symbols: string[];
+  /** The risk check is also sold per request over x402 at /x402. */
+  x402?: boolean;
 }
 
 /**
@@ -38,6 +40,7 @@ export function agentCard(i: AgentCardInput) {
       { name: 'MCP', endpoint: `${base}/mcp`, version: '2025-06-18' },
       { name: 'REST', endpoint: `${base}/v1/executions` },
       { name: 'risk-check', endpoint: `${base}/v1/risk-check` },
+      ...(i.x402 ? [{ name: 'risk-check-x402', endpoint: `${base}/x402` }] : []),
       ...(i.minerId ? [{ name: 'telegraph-miner', endpoint: `${base}/telegraph/miner.yaml`, version: 'CRYPTO_PRICE_USD', minerId: i.minerId }] : []),
       { name: 'telegraph-receipts', endpoint: `${base}/api/telegraph/checks` },
       ...(i.payerAddress ? [{ name: 'agentWallet', endpoint: `eip155:${ERC8004_CHAIN_ID}:${i.payerAddress}` }] : []),

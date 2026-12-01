@@ -30,6 +30,7 @@ import { registerTelegraph } from './api/telegraph.js';
 import type { TelegraphLedger } from './telegraph/Ledger.js';
 import { MinerStats, StrikePriceMiner, registerMiner } from './telegraph/miner.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
+import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
 
 
@@ -54,6 +55,8 @@ export interface AppDeps {
   telegraphLedger?: TelegraphLedger;
   /** Requests Argus's Telegraph miner served (persisted). */
   minerStats?: MinerStats;
+  /** Risk checks sold over x402, when selling is on. */
+  x402Sales?: X402SalesLedger;
 }
 
 export async function buildApp(config: Config, opts: AppDeps = {}): Promise<FastifyInstance> {
@@ -165,7 +168,12 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     payerAddress,
     minerId: config.telegraphMiner.enabled ? config.telegraph.selfMinerId : null,
     symbols: config.symbols,
+    x402: !!config.x402Sell,
   });
+
+  if (config.x402Sell && opts.x402Sales && opts.manager && opts.exchange) {
+    registerX402Sales(app, { manager: opts.manager, settings: config.x402Sell, ledger: opts.x402Sales, venue: { exchange: opts.exchange.id, network: config.env } });
+  }
 
   if (opts.telegraphLedger) {
     registerTelegraph(app, opts.telegraphLedger, { nodeUrl: config.telegraph.nodeUrl, network: config.env, mode: config.telegraph.mode, minerStats: opts.minerStats });

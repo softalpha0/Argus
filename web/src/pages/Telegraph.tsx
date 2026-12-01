@@ -129,13 +129,26 @@ function Entry({ e, node }: { e: LedgerEntry; node: string }) {
   );
 }
 
+interface X402Sales {
+  sold: number;
+  revenueUsd: number;
+  byNetwork: Record<string, number>;
+  price: string;
+  data: { id: string; at: number; network: string; payer: string | null; transaction: string | null; symbol: string; side: string; size: string; verdict: string }[];
+}
+
+const txLink = (network: string, tx: string) => (network.startsWith('solana:') ? `https://explorer.solana.com/tx/${tx}?cluster=devnet` : `https://sepolia.basescan.org/tx/${tx}`);
+const short = (x: string | null) => (x ? `${x.slice(0, 6)}…${x.slice(-4)}` : '—');
+
 export default function Telegraph() {
   const [summary, setSummary] = useState<LedgerSummary | null>(null);
   const [checks, setChecks] = useState<{ node: string; data: LedgerEntry[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [agent, setAgent] = useState<{ erc8004: { agentId: number | null; identityRegistry: string; agentURI: string; explorer: string | null }; services: { name: string; endpoint: string }[] } | null>(null);
+  const [sales, setSales] = useState<X402Sales | null>(null);
   useEffect(() => {
     api<typeof agent>('/api/agent').then(setAgent).catch(() => undefined);
+    api<X402Sales>('/api/x402/sales?limit=10').then(setSales).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -191,6 +204,37 @@ export default function Telegraph() {
         <Tile label="Orders stopped" value={String(s.ordersRefused)} hint={`${s.marketOrdersRefused} market orders refused at the deadline`} />
         <Tile label="Checks" value={String(s.checks.total)} hint={`${s.checks.preTrade.pass ?? 0} price passes · ${s.riskChecksSold ?? 0} risk checks sold`} />
       </div>
+
+      {(sales || s.argusMiner) && (
+        <section className="grid gap-3 rounded-lg border border-ink-700 p-4">
+          <h2 className="text-sm uppercase tracking-wider text-neutral-500">Argus sells</h2>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {sales && <Tile label="Risk checks sold over x402" value={String(sales.sold)} hint={`${sales.price} each · ${Object.entries(sales.byNetwork).map(([n, c]) => `${c} on ${n}`).join(' · ') || 'Base Sepolia or Solana devnet'}`} />}
+            {sales && <Tile label="x402 revenue (test USDC)" value={`$${sales.revenueUsd.toFixed(2)}`} hint="paid per request, no account or API key" />}
+            {s.argusMiner && <Tile label="Telegraph miner requests" value={String((s.argusMiner as { servedRequests: number }).servedRequests)} hint="Strike prices sold to the network (miner #6262)" />}
+          </div>
+          {sales && sales.data.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[40rem] text-left text-xs">
+                <thead className="text-neutral-500"><tr><th className="py-1 pr-3 font-normal">When</th><th className="py-1 pr-3 font-normal">Network</th><th className="py-1 pr-3 font-normal">Buyer</th><th className="py-1 pr-3 font-normal">Check</th><th className="py-1 pr-3 font-normal">Verdict</th><th className="py-1 font-normal">Payment</th></tr></thead>
+                <tbody className="font-mono">
+                  {sales.data.map((x) => (
+                    <tr key={x.id} className="border-t border-ink-700">
+                      <td className="py-1 pr-3 text-neutral-400">{new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td>
+                      <td className="py-1 pr-3">{x.network.startsWith('solana:') ? 'Solana devnet' : 'Base Sepolia'}</td>
+                      <td className="py-1 pr-3 text-neutral-400">{short(x.payer)}</td>
+                      <td className="py-1 pr-3">{x.side} {x.size} {x.symbol.split('-')[0]}</td>
+                      <td className="py-1 pr-3 text-maker">{x.verdict}</td>
+                      <td className="py-1">{x.transaction ? <a className="underline underline-offset-2 hover:text-neutral-100" href={txLink(x.network, x.transaction)} target="_blank" rel="noreferrer">{short(x.transaction)} ↗</a> : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="text-xs text-neutral-500">Buy one yourself: <span className="font-mono">POST /x402/risk-check</span> with any x402 client (details at <a className="underline" href="/x402">/x402</a>).</p>
+        </section>
+      )}
 
       {s.miners.length > 0 && (
         <section className="grid gap-2 rounded-lg border border-ink-700 p-4">

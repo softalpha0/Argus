@@ -15,7 +15,9 @@
     "telegraph:verify": "tsx --env-file-if-exists=../.env scripts/verify-receipts.ts",
     "telegraph:evaluate": "tsx --env-file-if-exists=../.env scripts/evaluate-delivery.ts",
     "erc8004:register": "tsx --env-file-if-exists=../.env scripts/erc8004-register.ts",
-    "acp:buy": "tsx --env-file-if-exists=../.env scripts/acp-buy.ts"
+    "acp:buy": "tsx --env-file-if-exists=../.env scripts/acp-buy.ts",
+    "x402:buy": "tsx --env-file-if-exists=../.env scripts/x402-buy.ts",
+    "solana:wallets": "tsx scripts/solana-wallets.ts"
   },
   "dependencies": {
     "@account-kit/infra": "^4.88.5",
@@ -28,7 +30,9 @@
     "@noble/hashes": "^2.4.0",
     "@virtuals-protocol/acp-node-v2": "^0.1.15",
     "@x402/evm": "^2.32.0",
+    "@x402/fastify": "^2.32.0",
     "@x402/fetch": "^2.32.0",
+    "@x402/svm": "^2.32.0",
     "decimal.js": "^10.6.0",
     "fastify": "^5.12.7",
     "pg": "^8.23.1",
