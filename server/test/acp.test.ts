@@ -7,6 +7,7 @@ describe('ACP seller', () => {
   it('reads a buyer requirement and refuses a bad one with a reason', () => {
     expect(parseRequirement('{"symbol":"eth","side":"BUY","size":"0.5"}')).toEqual({ symbol: 'ETH-USD', side: 'buy', size: '0.5', maxSlippageBps: 10 });
     expect(parseRequirement('{"side":"sell","size":"1","maxSlippageBps":25}')).toEqual({ symbol: undefined, side: 'sell', size: '1', maxSlippageBps: 25 });
+    expect(parseRequirement('{"side":"buy","size":"1","masSlippageBps":30}')).toMatchObject({ maxSlippageBps: 30 });
     expect(parseRequirement('not json')).toMatchObject({ error: expect.stringMatching(/must be JSON/) });
     expect(parseRequirement('{"side":"hold","size":"1"}')).toMatchObject({ error: expect.stringMatching(/side/) });
     expect(parseRequirement('{"side":"buy","size":"-1"}')).toMatchObject({ error: expect.stringMatching(/size/) });

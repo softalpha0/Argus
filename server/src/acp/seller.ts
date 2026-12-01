@@ -34,7 +34,9 @@ export function parseRequirement(content: string): RiskRequirement | { error: st
   if (side !== 'buy' && side !== 'sell') return { error: 'side must be "buy" or "sell"' };
   const size = String(r.size ?? '');
   if (!/^\d+(\.\d+)?$/.test(size) || Number(size) <= 0) return { error: 'size must be a positive number, e.g. "0.5"' };
-  const slip = r.maxSlippageBps === undefined ? 10 : Number(r.maxSlippageBps);
+  // The offering on Virtuals spells the field "masSlippageBps"; accept either.
+  const rawSlip = r.maxSlippageBps ?? r.masSlippageBps;
+  const slip = rawSlip === undefined ? 10 : Number(rawSlip);
   if (!Number.isFinite(slip) || slip < 1 || slip > 500) return { error: 'maxSlippageBps must be from 1 to 500' };
   const symbol = typeof r.symbol === 'string' && r.symbol.trim() ? r.symbol.trim().toUpperCase() : undefined;
   return { symbol: symbol && !symbol.endsWith('-USD') ? `${symbol}-USD` : symbol, side, size, maxSlippageBps: slip };

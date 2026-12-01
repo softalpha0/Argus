@@ -78,5 +78,6 @@ buyer.on('entry', async (session, entry) => {
   }
 });
 await buyer.start();
-const jobId = await buyer.createJobByOfferingName(base.id, ACP_OFFERING, seller, { symbol, side, size, maxSlippageBps: 10 }, { evaluatorAddress: me });
+// The offering's requirement field on Virtuals was saved as "masSlippageBps"; send both spellings.
+const jobId = await buyer.createJobByOfferingName(base.id, ACP_OFFERING, seller, { symbol, side, size, maxSlippageBps: 10, masSlippageBps: 10 }, { evaluatorAddress: me });
 console.log(`Created ACP job ${jobId}: ${side} ${size} ${symbol} risk check from Argus (${seller})`);
