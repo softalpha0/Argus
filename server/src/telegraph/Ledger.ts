@@ -148,6 +148,8 @@ export function publicEntry(e: LedgerEntry) {
 }
 
 const bpsBetween = (a: Decimal, ref: Decimal) => a.minus(ref).abs().div(ref).mul(10_000);
+/** An answer "agrees" when it's this close to the consensus: the price outlier band, and the pool-liquidity agreement band (10%). */
+const AGREE_BPS: Record<string, number> = { CRYPTO_PRICE_USD: 25, LIQUIDITY_DEPTH_VERIFY_GENERAL: 1000 };
 
 /**
  * Every Telegraph check Argus paid for, kept in the DocStore (Postgres on Render), so the proof page and
@@ -232,18 +234,25 @@ export class TelegraphLedger {
       return { total: es.length, ...counts };
     };
     // Per miner: how often it answered, and how far its prices were from the consensus it was part of.
-    const miners = new Map<string, { minerId: string; minerName: string | null; intents: Set<string>; asked: number; answered: number; devs: Decimal[]; ms: number[] }>();
+    // The scorecard: answer rate, agreement with the consensus, gap, speed, and what a good answer cost Argus.
+    const miners = new Map<string, { minerId: string; minerName: string | null; intents: Set<string>; asked: number; answered: number; compared: number; agreed: number; paidUsd: number; devs: Decimal[]; ms: number[] }>();
     for (const { e, a } of answers) {
       const id = a.minerId ?? a.requestedMinerId;
       if (!id) continue;
-      const m = miners.get(id) ?? { minerId: id, minerName: a.minerName, intents: new Set<string>(), asked: 0, answered: 0, devs: [], ms: [] };
+      const m = miners.get(id) ?? { minerId: id, minerName: a.minerName, intents: new Set<string>(), asked: 0, answered: 0, compared: 0, agreed: 0, paidUsd: 0, devs: [], ms: [] };
       m.minerName = m.minerName ?? a.minerName;
       m.intents.add(e.intent);
       m.asked++;
+      if (a.ok && (a.costUsd ?? 0) > 0) m.paidUsd += a.costUsd!;
       if (a.value !== null) {
         m.answered++;
         m.ms.push(a.durationMs);
-        if (e.value && Number(e.value) > 0) m.devs.push(bpsBetween(new Decimal(a.value), new Decimal(e.value)));
+        if (e.value && Number(e.value) > 0) {
+          const dev = bpsBetween(new Decimal(a.value), new Decimal(e.value));
+          m.devs.push(dev);
+          m.compared++;
+          if (dev.lte(AGREE_BPS[e.intent] ?? AGREE_BPS.CRYPTO_PRICE_USD!)) m.agreed++;
+        }
       }
       miners.set(id, m);
     }
@@ -267,8 +276,15 @@ export class TelegraphLedger {
           answered: m.answered,
           medianDeviationBps: m.devs.length ? median(m.devs).toDecimalPlaces(2).toString() : null,
           medianMs: m.ms.length ? Number(median(m.ms.map((x) => new Decimal(x))).toFixed(0)) : null,
+          answerRate: m.asked ? Number((m.answered / m.asked).toFixed(3)) : null,
+          compared: m.compared,
+          agreed: m.agreed,
+          agreementRate: m.compared ? Number((m.agreed / m.compared).toFixed(3)) : null,
+          paidUsd: Number(m.paidUsd.toFixed(6)),
+          costPerGoodAnswerUsd: m.agreed ? Number((m.paidUsd / m.agreed).toFixed(4)) : null,
         }))
-        .sort((a, b) => b.answered - a.answered || a.minerId.localeCompare(b.minerId)),
+        // Best first: agrees with the consensus most often, then the smallest gap, then the fastest.
+        .sort((a, b) => (b.agreementRate ?? -1) - (a.agreementRate ?? -1) || Number(a.medianDeviationBps ?? 1e9) - Number(b.medianDeviationBps ?? 1e9) || (a.medianMs ?? 1e9) - (b.medianMs ?? 1e9) || a.minerId.localeCompare(b.minerId)),
       argusMiner: { servedRequests: this.served },
       firstAt: times.length ? Math.min(...times) : null,
       lastAt: times.length ? Math.max(...times) : null,

@@ -148,6 +148,21 @@ describe('TelegraphLedger', () => {
     expect(ledger.list().map((e) => e.id)).toEqual(['b', 'a']);
     expect(publicEntry({ ...ledger.get('a')!, mode: 'live' }).executionId).toBeNull();
   });
+
+  it('scores each miner: answer rate, agreement with the consensus, and cost per good answer, best first', async () => {
+    const ledger = new TelegraphLedger(new FileDocStore(tmp()), 'c', log);
+    await ledger.init();
+    const base = { network: 'testnet' as const, mode: 'paper' as const, side: 'buy' as const, size: '0.001', kind: 'pre-trade' as const, intent: 'CRYPTO_PRICE_USD', params: {}, reason: null, venueRef: '100000', limitBps: 50, consensus: 'quorum_met', quorum: null, executionId: null, status: 'pass', decision: 'Order started', saved: false, deviationBps: '0', totalCostUsd: 0.03 };
+    const { ledgerAnswer } = await import('../src/telegraph/Ledger.js');
+    // Miner 5 is 50 bps off (outside the 25 bps band) once; miner 4 always agrees; miner 6 fails once.
+    ledger.record({ ...base, id: 'a', at: NOW, value: '100000', answers: [ledgerAnswer(answer('4', '100001')), ledgerAnswer(answer('5', '100500')), ledgerAnswer(answer('6', '100002'))] });
+    ledger.record({ ...base, id: 'b', at: NOW + 1, value: '100000', answers: [ledgerAnswer(answer('4', '99999')), ledgerAnswer(answer('5', '100010')), ledgerAnswer(answer('6', null))] });
+    const s = ledger.summary();
+    expect(s.miners.map((m) => m.minerId)).toEqual(['4', '6', '5']);
+    expect(s.miners[0]).toMatchObject({ answerRate: 1, compared: 2, agreed: 2, agreementRate: 1, paidUsd: 0.02, costPerGoodAnswerUsd: 0.01 });
+    expect(s.miners.find((m) => m.minerId === '5')).toMatchObject({ agreed: 1, agreementRate: 0.5, costPerGoodAnswerUsd: 0.02 });
+    expect(s.miners.find((m) => m.minerId === '6')).toMatchObject({ answerRate: 0.5, agreed: 1, paidUsd: 0.01 });
+  });
 });
 
 describe('verifySignal', () => {

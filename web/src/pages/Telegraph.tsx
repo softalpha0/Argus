@@ -194,16 +194,20 @@ export default function Telegraph() {
 
       {s.miners.length > 0 && (
         <section className="grid gap-2 rounded-lg border border-ink-700 p-4">
-          <h2 className="text-sm uppercase tracking-wider text-neutral-500">Miners Argus paid</h2>
+          <h2 className="text-sm uppercase tracking-wider text-neutral-500">Miner scorecard</h2>
+          <p className="text-sm text-neutral-400">How each miner Argus paid has performed on real orders: how often it answered, how often it agreed with the consensus (within 25 bps for prices, 10% for pool liquidity), how far off it was, how fast, and what one good answer cost Argus. Best first.</p>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[36rem] text-left text-sm">
+            <table className="w-full min-w-[52rem] text-left text-sm">
               <thead className="text-xs text-neutral-500">
                 <tr>
                   <th className="py-1 pr-3 font-normal">Miner</th>
                   <th className="py-1 pr-3 font-normal">Intent</th>
                   <th className="py-1 pr-3 text-right font-normal">Answered</th>
-                  <th className="py-1 pr-3 text-right font-normal">Median gap to consensus</th>
-                  <th className="py-1 text-right font-normal">Median time</th>
+                  <th className="py-1 pr-3 text-right font-normal">Agreed with consensus</th>
+                  <th className="py-1 pr-3 text-right font-normal">Median gap</th>
+                  <th className="py-1 pr-3 text-right font-normal">Median time</th>
+                  <th className="py-1 pr-3 text-right font-normal">Paid</th>
+                  <th className="py-1 text-right font-normal">Cost per good answer</th>
                 </tr>
               </thead>
               <tbody className="font-mono tabular-nums">
@@ -212,8 +216,11 @@ export default function Telegraph() {
                     <td className="py-1 pr-3 font-sans">{m.minerName ?? m.minerId} <span className="text-neutral-500">#{m.minerId}</span></td>
                     <td className="py-1 pr-3 text-xs text-neutral-400">{m.intents.join(', ')}</td>
                     <td className="py-1 pr-3 text-right">{m.answered} / {m.asked}</td>
+                    <td className={`py-1 pr-3 text-right ${m.agreementRate === 1 ? 'text-maker' : typeof m.agreementRate === 'number' && m.agreementRate < 0.8 ? 'text-amber-300' : ''}`}>{m.compared ? `${m.agreed} / ${m.compared}` : '—'}</td>
                     <td className="py-1 pr-3 text-right">{m.medianDeviationBps !== null ? `${m.medianDeviationBps} bps` : '—'}</td>
-                    <td className="py-1 text-right text-neutral-400">{m.medianMs !== null ? `${(m.medianMs / 1000).toFixed(1)}s` : '—'}</td>
+                    <td className="py-1 pr-3 text-right text-neutral-400">{m.medianMs !== null ? `${(m.medianMs / 1000).toFixed(1)}s` : '—'}</td>
+                    <td className="py-1 pr-3 text-right text-neutral-400">{typeof m.paidUsd === 'number' ? `$${m.paidUsd.toFixed(2)}` : '—'}</td>
+                    <td className="py-1 text-right">{m.costPerGoodAnswerUsd ? `$${m.costPerGoodAnswerUsd.toFixed(3)}` : '—'}</td>
                   </tr>
                 ))}
               </tbody>

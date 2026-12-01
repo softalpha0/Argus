@@ -84,7 +84,7 @@ export interface LedgerSummary {
   marketOrdersRefused: number;
   workedPatiently: number;
   executions: number;
-  miners: { minerId: string; minerName: string | null; intents: string[]; asked: number; answered: number; medianDeviationBps: string | null; medianMs: number | null }[];
+  miners: { minerId: string; minerName: string | null; intents: string[]; asked: number; answered: number; medianDeviationBps: string | null; medianMs: number | null; answerRate?: number | null; compared?: number; agreed?: number; agreementRate?: number | null; paidUsd?: number; costPerGoodAnswerUsd?: number | null }[];
   argusMiner: { servedRequests: number };
   firstAt: number | null;
   lastAt: number | null;

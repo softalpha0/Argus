@@ -30,6 +30,7 @@ Argus also **sells** that intelligence: as a Telegraph miner, as a risk-check AP
 | **Liquidity plan** | Strike's own depth plus a paid on-chain pool read. Refuses what can't fill within the limit, works thin markets slowly, otherwise keeps the plan | Live |
 | **Deadline re-check** | A fresh price from the two fastest miners, bought 20 s ahead, before any market order. A gap or no answer cancels instead of crossing | Live |
 | **Public proof page** | Every paid check with miner, price, signal and receipt hash, plus a **Verify** button against Telegraph's own record. `npm run telegraph:verify` does the same for all of them | Live |
+| **Miner scorecard** | Every miner Argus paid, scored on real orders: answer rate, how often it agreed with the consensus, median gap and time, what Argus paid, and the cost of one good answer. Best first, on the proof page and in `/api/telegraph/summary` | Live |
 | **Pre-trade risk check (sold)** | The same checks for any agent's planned trade, no order placed: `POST /v1/risk-check`, MCP `argus_risk_check`, the Trade page button | Live |
 | **Telegraph miner** | Argus sells Strike order-book prices for BTC, ETH, SOL, XRP, BNB as a `CRYPTO_PRICE_USD` miner (registration **6262**, active, approved) | Live |
 | **Buyer-side verification (#53)** | Anyone can check an Argus risk-check result before paying for it or acting on it: every receipt is re-fetched from Telegraph's node and the consensus, gap and verdict are recomputed. `POST /api/telegraph/evaluate`, MCP `argus_verify_delivery`, `npm run telegraph:evaluate`, the Trade page, and the ACP buyer, which rejects a delivery that doesn't match | Live |
@@ -142,6 +143,7 @@ Real runs on 30 Nov 2026 (paper orders on Strike mainnet):
 | #48 P2P.org: blockchain intelligence sold as a Telegraph provider | The `CRYPTO_PRICE_USD` miner (registration 6262) selling Strike order-book prices |
 | #50 Ethereum: agents discovering and buying intelligence by x402 with receipts | ERC-8004 agent #11002; the same wallet pays Telegraph by x402; public receipts |
 | #53 Independently evaluated agentic commerce | Buyers evaluate an Argus delivery against Telegraph's public signal record before paying; the ACP buyer completes only on a match and rejects otherwise |
+| #22 Measuring competing intelligence providers (partial) | The miner scorecard measures each Telegraph miner Argus pays on its real work: answer rate, agreement with the consensus, gap, speed and cost per good answer. It covers price and liquidity miners, not enterprise AI models |
 
 ---
 
