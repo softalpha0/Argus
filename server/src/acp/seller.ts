@@ -13,6 +13,28 @@ export interface AcpSettings {
   /** Price of one risk check, in USDC (Virtuals ACP pays in USDC on Base). */
   priceUsdc: number;
   testnet: boolean;
+  /** Also sell on Solana ACP (mainnet, chain 501) from Argus's Privy Solana wallet; the same signer key signs both. */
+  solana: { walletAddress: string; walletId: string } | null;
+}
+
+/** ACP's id for Solana mainnet. */
+export const ACP_SOLANA_CHAIN = 501;
+
+export interface SubscriptionPackage {
+  packageId: number;
+  name: string;
+  price: number;
+  /** Seconds. */
+  duration: number;
+}
+
+/**
+ * What to charge for a job. Without a package: the offering price. With a package: the first job pays the offering
+ * plus the subscription fee and activates it; while it is active, jobs from that buyer cost nothing.
+ */
+export function quote(offeringPrice: number, pkg: SubscriptionPackage | null, active: boolean): number {
+  if (!pkg) return offeringPrice;
+  return active ? 0 : Number((offeringPrice + pkg.price).toFixed(6));
 }
 
 export interface RiskRequirement {
@@ -70,7 +92,11 @@ export async function startAcpSeller(s: AcpSettings, manager: ExecutionManager, 
   const infra = await import('@account-kit/infra');
   const chain = s.testnet ? infra.baseSepolia : infra.base;
   const constants = acp as unknown as { ACP_TESTNET_SERVER_URL?: string; TESTNET_PRIVY_APP_ID?: string };
+  const solanaProvider = s.solana
+    ? await acp.PrivySolanaProviderAdapter.create({ walletAddress: s.solana.walletAddress, walletId: s.solana.walletId, signerPrivateKey: s.signerPrivateKey, chainIds: [ACP_SOLANA_CHAIN] })
+    : undefined;
   const seller = await acp.AcpAgent.create({
+    ...(solanaProvider ? { solanaProvider } : {}),
     evmProvider: await acp.PrivyAlchemyEvmProviderAdapter.create({
       walletAddress: s.walletAddress as `0x${string}`,
       walletId: s.walletId,
@@ -81,6 +107,20 @@ export async function startAcpSeller(s: AcpSettings, manager: ExecutionManager, 
     } as never),
   });
   const pending = new Map<string, RiskRequirement>();
+  // The offering price and subscription packages, as registered on Virtuals (re-read when a package is unknown).
+  let offeringPrice = s.priceUsdc;
+  const packages = new Map<number, SubscriptionPackage>();
+  const loadRegistry = async () => {
+    try {
+      const me = await seller.getMe();
+      const o = me.offerings.find((x) => x.name === ACP_OFFERING);
+      if (o && Number.isFinite(o.priceValue)) offeringPrice = o.priceValue;
+      for (const p of [...(me.subscriptions ?? []), ...(o?.subscriptions ?? [])]) packages.set(p.packageId, p);
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, 'acp: could not read the offering from the registry');
+    }
+  };
+  await loadRegistry();
 
   seller.on('entry', async (session, entry) => {
     try {
@@ -91,8 +131,23 @@ export async function startAcpSeller(s: AcpSettings, manager: ExecutionManager, 
           return;
         }
         pending.set(session.jobId, req);
-        await session.setBudget(acp.AssetToken.usdc(s.priceUsdc, session.chainId));
-        logger.info({ job: session.jobId, req }, 'acp: quoted a risk check');
+        const packageId = (entry as { packageId?: number }).packageId;
+        if (packageId !== undefined) {
+          if (!packages.has(packageId)) await loadRegistry();
+          const pkg = packages.get(packageId);
+          if (!pkg) {
+            await session.sendMessage(`Subscription package ${packageId} is not offered by Argus`, 'text');
+            return;
+          }
+          const job = await session.fetchJob();
+          const active = await seller.isSubscriptionActive(session.chainId, job.clientAddress, job.providerAddress, pkg.packageId);
+          const amount = quote(offeringPrice, pkg, active);
+          await session.setBudgetWithSubscription(acp.AssetToken.usdc(amount, session.chainId), BigInt(pkg.duration), BigInt(pkg.packageId));
+          logger.info({ job: session.jobId, chain: session.chainId, req, package: pkg.name, active, amount }, active ? 'acp: risk check covered by an active subscription' : 'acp: quoted a risk check with a subscription');
+        } else {
+          await session.setBudget(acp.AssetToken.usdc(offeringPrice, session.chainId));
+          logger.info({ job: session.jobId, chain: session.chainId, req }, 'acp: quoted a risk check');
+        }
       }
       if (entry.kind === 'system' && entry.event.type === 'job.funded') {
         const req = pending.get(session.jobId);
@@ -112,6 +167,6 @@ export async function startAcpSeller(s: AcpSettings, manager: ExecutionManager, 
     }
   });
 
-  await seller.start(() => logger.info({ wallet: s.walletAddress, offering: ACP_OFFERING, priceUsdc: s.priceUsdc, testnet: s.testnet }, 'acp: seller listening for jobs'));
+  await seller.start(() => logger.info({ wallet: s.walletAddress, solanaWallet: s.solana?.walletAddress ?? null, offering: ACP_OFFERING, priceUsdc: offeringPrice, packages: [...packages.values()].map((p) => `${p.name} $${p.price}/${Math.round(p.duration / 86400)}d`), testnet: s.testnet }, 'acp: seller listening for jobs'));
   return { stop: () => seller.stop() };
 }

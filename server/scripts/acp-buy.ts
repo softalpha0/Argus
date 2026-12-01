@@ -4,11 +4,14 @@
  * releasing payment (use case #53): it completes the job only if every receipt and number checks out, and rejects it otherwise.
  * Needs ACP_BUYER_WALLET_ADDRESS, ACP_BUYER_WALLET_ID, ACP_BUYER_SIGNER_KEY (the buyer agent, with a little USDC) and
  * ACP_WALLET_ADDRESS (Argus, the seller).
- * Usage: npm run acp:buy -w server [-- ETH-USD buy 0.5]
+ *   --subscribe  buy with the offering's subscription package: the first job activates it, later ones are covered.
+ *   --solana     buy on Solana ACP (mainnet) from the buyer agent's Solana wallet (ACP_BUYER_SOLANA_WALLET_ADDRESS,
+ *                ACP_BUYER_SOLANA_WALLET_ID) from Argus's Solana wallet (ACP_SOLANA_WALLET_ADDRESS).
+ * Usage: npm run acp:buy -w server [-- ETH-USD buy 0.5] [-- --subscribe] [-- --solana]
  */
-import { AcpAgent, AssetToken, PrivyAlchemyEvmProviderAdapter } from '@virtuals-protocol/acp-node-v2';
+import { AcpAgent, AssetToken, PrivyAlchemyEvmProviderAdapter, PrivySolanaProviderAdapter } from '@virtuals-protocol/acp-node-v2';
 import { base } from '@account-kit/infra';
-import { ACP_OFFERING } from '../src/acp/seller.js';
+import { ACP_OFFERING, ACP_SOLANA_CHAIN } from '../src/acp/seller.js';
 import { evaluateDelivery } from '../src/telegraph/evaluate.js';
 
 const NODE = process.env.TELEGRAPH_NODE_URL?.trim() || 'https://devnode.telegraphprotocol.com';
@@ -21,17 +24,38 @@ const need = (k: string) => {
   }
   return v;
 };
-const [symbol = 'ETH-USD', side = 'buy', size = '0.05'] = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-const seller = need('ACP_WALLET_ADDRESS');
-const buyer = await AcpAgent.create({
-  evmProvider: await PrivyAlchemyEvmProviderAdapter.create({
-    walletAddress: need('ACP_BUYER_WALLET_ADDRESS') as `0x${string}`,
-    walletId: need('ACP_BUYER_WALLET_ID'),
-    signerPrivateKey: need('ACP_BUYER_SIGNER_KEY'),
-    chains: [base],
-  }),
-});
-const me = await buyer.getAddress();
+const args = process.argv.slice(2);
+const [symbol = 'ETH-USD', side = 'buy', size = '0.05'] = args.filter((a) => !a.startsWith('-'));
+const solana = args.includes('--solana');
+const subscribe = args.includes('--subscribe');
+const chainId = solana ? ACP_SOLANA_CHAIN : base.id;
+const seller = solana ? need('ACP_SOLANA_WALLET_ADDRESS') : need('ACP_WALLET_ADDRESS');
+const buyer = await AcpAgent.create(
+  solana
+    ? { solanaProvider: await PrivySolanaProviderAdapter.create({ walletAddress: need('ACP_BUYER_SOLANA_WALLET_ADDRESS'), walletId: need('ACP_BUYER_SOLANA_WALLET_ID'), signerPrivateKey: need('ACP_BUYER_SIGNER_KEY'), chainIds: [ACP_SOLANA_CHAIN] }) }
+    : {
+        evmProvider: await PrivyAlchemyEvmProviderAdapter.create({
+          walletAddress: need('ACP_BUYER_WALLET_ADDRESS') as `0x${string}`,
+          walletId: need('ACP_BUYER_WALLET_ID'),
+          signerPrivateKey: need('ACP_BUYER_SIGNER_KEY'),
+          chains: [base],
+        }),
+      },
+);
+const me = await buyer.getAddress(solana ? 'solana' : 'evm');
+// The subscription package Argus offers on this offering (looked up on the registry).
+let packageId: number | undefined;
+if (subscribe) {
+  const argus = await buyer.getAgentByWalletAddress(seller);
+  const offering = argus?.offerings.find((o) => o.name === ACP_OFFERING);
+  const pkg = offering?.subscriptions?.[0] ?? argus?.subscriptions?.[0];
+  if (!pkg) {
+    console.error(`Argus has no subscription package on "${ACP_OFFERING}" yet. Add one on app.virtuals.io (offering → subscription tiers).`);
+    process.exit(1);
+  }
+  packageId = pkg.packageId;
+  console.log(`Using subscription "${pkg.name}" (package ${pkg.packageId}): $${pkg.price} for ${Math.round(pkg.duration / 86400)} day(s)`);
+}
 // Long enough to approve the wallet's policy prompts in the browser (Virtuals asks when a step is outside the
 // signer's "Virtuals-only" policy; the SDK carries on as soon as you approve).
 const timeout = setTimeout(() => {
@@ -46,7 +70,9 @@ buyer.on('entry', async (session, entry) => {
   switch (entry.event.type) {
     case 'budget.set':
       console.log('Argus quoted the job; funding it...');
-      await session.fund(AssetToken.usdc(Number(process.env.ACP_PRICE_USDC ?? '0.01'), session.chainId));
+      // With a subscription the budget can be zero (covered); fund() reads the quoted budget from the chain.
+      if (subscribe) await session.fund();
+      else await session.fund(AssetToken.usdc(Number(process.env.ACP_PRICE_USDC ?? '0.01'), session.chainId));
       break;
     case 'job.submitted': {
       // The deliverable arrives on the event itself; fall back to the job record if it's missing.
@@ -91,5 +117,5 @@ buyer.on('entry', async (session, entry) => {
 });
 await buyer.start();
 // The offering's requirement field on Virtuals was saved as "masSlippageBps"; send both spellings.
-const jobId = await buyer.createJobByOfferingName(base.id, ACP_OFFERING, seller, { symbol, side, size, maxSlippageBps: 10, masSlippageBps: 10 }, { evaluatorAddress: me });
-console.log(`Created ACP job ${jobId}: ${side} ${size} ${symbol} risk check from Argus (${seller})`);
+const jobId = await buyer.createJobByOfferingName(chainId, ACP_OFFERING, seller, { symbol, side, size, maxSlippageBps: 10, masSlippageBps: 10 }, { evaluatorAddress: me, ...(packageId !== undefined ? { packageId } : {}) });
+console.log(`Created ACP job ${jobId} on ${solana ? 'Solana' : 'Base'}${packageId !== undefined ? ' (subscription)' : ''}: ${side} ${size} ${symbol} risk check from Argus (${seller})`);

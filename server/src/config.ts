@@ -218,6 +218,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
             builderCode: env.ACP_BUILDER_CODE?.trim() || null,
             priceUsdc: Number(env.ACP_PRICE_USDC ?? '0.01') || 0.01,
             testnet: ['1', 'true', 'yes'].includes((env.ACP_TESTNET ?? '').trim().toLowerCase()),
+            solana:
+              env.ACP_SOLANA_WALLET_ADDRESS?.trim() && env.ACP_SOLANA_WALLET_ID?.trim()
+                ? { walletAddress: env.ACP_SOLANA_WALLET_ADDRESS.trim(), walletId: env.ACP_SOLANA_WALLET_ID.trim() }
+                : null,
           }
         : null,
     erc8004AgentId: /^\d+$/.test(env.ERC8004_AGENT_ID?.trim() ?? '') ? Number(env.ERC8004_AGENT_ID!.trim()) : null,

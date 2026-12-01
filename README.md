@@ -145,7 +145,7 @@ First paid agent-to-agent jobs on Virtuals ACP, 1 Dec 2026 (USDC on Base mainnet
 | Use case | How Argus covers it |
 |---|---|
 | #57 Animoca: trading-risk and digital-asset intelligence as a reusable tool | Risk check via REST, MCP and ACP, backed by a registered Telegraph provider |
-| #56 Virtuals: recurring intelligence business on ACP | `pre_trade_risk_check` sold on ACP at a known fulfilment cost |
+| #56 Virtuals: recurring intelligence business on ACP | `pre_trade_risk_check` sold on ACP at a known fulfilment cost, with subscription packages (first job activates, later jobs covered), on Base and Solana |
 | #48 P2P.org: blockchain intelligence sold as a Telegraph provider | The `CRYPTO_PRICE_USD` miner (registration 6262) selling Strike order-book prices |
 | #50 Ethereum: agents discovering and buying intelligence by x402 with receipts | ERC-8004 agent #11002; the same wallet pays Telegraph by x402; public receipts |
 | #53 Independently evaluated agentic commerce | Buyers evaluate an Argus delivery against Telegraph's public signal record before paying; the ACP buyer completes only on a match and rejects otherwise |
@@ -286,6 +286,10 @@ How a job runs:
 3. The buyer funds it.
 4. Argus runs the risk check (paying Telegraph miners on Base Sepolia) and submits the verdict with each miner's price and receipt and a link to the proof page.
 5. The buyer evaluates the delivery against Telegraph's record and completes the job only if it matches; otherwise it rejects it.
+
+**Subscriptions (recurring business).** The offering can carry subscription packages registered on Virtuals. A buyer that creates a job with a package pays the offering price plus the subscription fee once, which activates the package on-chain; while it is active, Argus checks `isSubscriptionActive` and quotes later jobs from that buyer at $0. `npm run acp:buy -w server -- --subscribe` buys with the first package.
+
+**On Solana too.** With `ACP_SOLANA_WALLET_ADDRESS` and `ACP_SOLANA_WALLET_ID` set (Argus's Privy Solana wallet on Virtuals; the same signer key, with a Solana policy), the seller also listens on Solana ACP (mainnet) and sells the same check there. `npm run acp:buy -w server -- --solana` buys one from a buyer agent's Solana wallet.
 
 The seller runs inside the server when `ACP_WALLET_ADDRESS`, `ACP_WALLET_ID` and `ACP_SIGNER_KEY` are set. Its signer key is limited to Virtuals contracts. `npm run acp:buy -w server` runs a complete job from a second (buyer) agent.
 
