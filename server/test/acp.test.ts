@@ -38,6 +38,6 @@ describe('ACP seller', () => {
   it('sells on Solana ACP too when the Solana wallet is set', () => {
     const base = { ACP_WALLET_ADDRESS: '0x500fccb7b0a0343f4448a1c740da508c6362127e', ACP_WALLET_ID: 'w', ACP_SIGNER_KEY: 'k' };
     expect(loadConfig(base).acp?.solana).toBeNull();
-    expect(loadConfig({ ...base, ACP_SOLANA_WALLET_ADDRESS: 'AeQfSolanaAddr', ACP_SOLANA_WALLET_ID: 'svse' }).acp?.solana).toEqual({ walletAddress: 'AeQfSolanaAddr', walletId: 'svse' });
+    expect(loadConfig({ ...base, ACP_SOLANA_WALLET_ADDRESS: 'AeQfSolanaAddr', ACP_SOLANA_WALLET_ID: 'svse' }).acp?.solana).toEqual({ walletAddress: 'AeQfSolanaAddr', walletId: 'svse', sponsored: false });
   });
 });

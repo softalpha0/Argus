@@ -6,7 +6,8 @@
  * ACP_WALLET_ADDRESS (Argus, the seller).
  *   --subscribe  buy with the offering's subscription package: the first job activates it, later ones are covered.
  *   --solana     buy on Solana ACP (mainnet) from the buyer agent's Solana wallet (ACP_BUYER_SOLANA_WALLET_ADDRESS,
- *                ACP_BUYER_SOLANA_WALLET_ID) from Argus's Solana wallet (ACP_SOLANA_WALLET_ADDRESS).
+ *                ACP_BUYER_SOLANA_WALLET_ID) from Argus's Solana wallet (ACP_SOLANA_WALLET_ADDRESS). The wallet pays its
+ *                own small SOL fees unless ACP_SOLANA_SPONSORED=true.
  * Usage: npm run acp:buy -w server [-- ETH-USD buy 0.5] [-- --subscribe] [-- --solana]
  */
 import { AcpAgent, AssetToken, PrivyAlchemyEvmProviderAdapter, PrivySolanaProviderAdapter } from '@virtuals-protocol/acp-node-v2';
@@ -32,7 +33,7 @@ const chainId = solana ? ACP_SOLANA_CHAIN : base.id;
 const seller = solana ? need('ACP_SOLANA_WALLET_ADDRESS') : need('ACP_WALLET_ADDRESS');
 const buyer = await AcpAgent.create(
   solana
-    ? { solanaProvider: await PrivySolanaProviderAdapter.create({ walletAddress: need('ACP_BUYER_SOLANA_WALLET_ADDRESS'), walletId: need('ACP_BUYER_SOLANA_WALLET_ID'), signerPrivateKey: need('ACP_BUYER_SIGNER_KEY'), chainIds: [ACP_SOLANA_CHAIN] }) }
+    ? { solanaProvider: await PrivySolanaProviderAdapter.create({ walletAddress: need('ACP_BUYER_SOLANA_WALLET_ADDRESS'), walletId: need('ACP_BUYER_SOLANA_WALLET_ID'), signerPrivateKey: need('ACP_BUYER_SIGNER_KEY'), chainIds: [ACP_SOLANA_CHAIN], sponsored: ['1', 'true', 'yes'].includes((process.env.ACP_SOLANA_SPONSORED ?? '').trim().toLowerCase()) } as never) }
     : {
         evmProvider: await PrivyAlchemyEvmProviderAdapter.create({
           walletAddress: need('ACP_BUYER_WALLET_ADDRESS') as `0x${string}`,

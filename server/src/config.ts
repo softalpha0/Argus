@@ -220,7 +220,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
             testnet: ['1', 'true', 'yes'].includes((env.ACP_TESTNET ?? '').trim().toLowerCase()),
             solana:
               env.ACP_SOLANA_WALLET_ADDRESS?.trim() && env.ACP_SOLANA_WALLET_ID?.trim()
-                ? { walletAddress: env.ACP_SOLANA_WALLET_ADDRESS.trim(), walletId: env.ACP_SOLANA_WALLET_ID.trim() }
+                ? { walletAddress: env.ACP_SOLANA_WALLET_ADDRESS.trim(), walletId: env.ACP_SOLANA_WALLET_ID.trim(), sponsored: ['1', 'true', 'yes'].includes((env.ACP_SOLANA_SPONSORED ?? '').trim().toLowerCase()) }
                 : null,
           }
         : null,

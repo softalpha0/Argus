@@ -14,7 +14,8 @@ export interface AcpSettings {
   priceUsdc: number;
   testnet: boolean;
   /** Also sell on Solana ACP (mainnet, chain 501) from Argus's Privy Solana wallet; the same signer key signs both. */
-  solana: { walletAddress: string; walletId: string } | null;
+  /** Gas: `sponsored` uses Virtuals' fee payer; false (default) has the wallet pay its own small SOL fees. */
+  solana: { walletAddress: string; walletId: string; sponsored: boolean } | null;
 }
 
 /** ACP's id for Solana mainnet. */
@@ -93,7 +94,7 @@ export async function startAcpSeller(s: AcpSettings, manager: ExecutionManager, 
   const chain = s.testnet ? infra.baseSepolia : infra.base;
   const constants = acp as unknown as { ACP_TESTNET_SERVER_URL?: string; TESTNET_PRIVY_APP_ID?: string };
   const solanaProvider = s.solana
-    ? await acp.PrivySolanaProviderAdapter.create({ walletAddress: s.solana.walletAddress, walletId: s.solana.walletId, signerPrivateKey: s.signerPrivateKey, chainIds: [ACP_SOLANA_CHAIN] })
+    ? await acp.PrivySolanaProviderAdapter.create({ walletAddress: s.solana.walletAddress, walletId: s.solana.walletId, signerPrivateKey: s.signerPrivateKey, chainIds: [ACP_SOLANA_CHAIN], sponsored: s.solana.sponsored } as never)
     : undefined;
   const seller = await acp.AcpAgent.create({
     ...(solanaProvider ? { solanaProvider } : {}),
