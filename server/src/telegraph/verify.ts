@@ -59,6 +59,22 @@ export function nodeValue(intent: string, body: Record<string, unknown>): number
   return null;
 }
 
+/**
+ * Whether the node lists miner `id` (a registration id) under `slug`. True or false when the node answered; null when it
+ * couldn't be asked (unknown, so not counted as a mismatch).
+ */
+async function sameMinerSlug(node: string, id: string, slug: string, opts: { fetch?: FetchLike; timeoutMs?: number }): Promise<boolean | null> {
+  try {
+    const res = await (opts.fetch ?? fetch)(`${node}/api/miners/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(opts.timeoutMs ?? 30_000) });
+    if (res.status === 404) return false;
+    if (!res.ok) return null;
+    const body = (await res.json()) as { miner?: { slug?: unknown } };
+    return body.miner?.slug === slug;
+  } catch {
+    return null;
+  }
+}
+
 const close = (a: number, b: number) => Math.abs(a - b) <= Math.max(1e-9, Math.abs(b) * 1e-9) || Math.abs(a - b) < 0.005;
 
 /**
@@ -92,6 +108,12 @@ export async function verifySignal(nodeUrl: string, rec: RecordedAnswer, opts: {
   out.intent = typeof intent === 'string' ? intent === rec.intent : null;
   const miner = signal.subnet_id ?? payload.subnet_id;
   out.miner = rec.minerId && (typeof miner === 'string' || typeof miner === 'number') ? String(miner) === rec.minerId : null;
+  // On 2 Dec the node retired YAML miner ids for on-chain registration ids, so one side may carry the old id. The slug
+  // never changed: accept the mismatch only when the node says the stated miner has the slug the signal recorded.
+  const slug = signal.miner_slug;
+  if (out.miner === false && rec.minerId && typeof slug === 'string' && slug) {
+    out.miner = await sameMinerSlug(url.slice(0, url.indexOf('/engine/')), rec.minerId, slug, opts);
+  }
   const v = nodeValue(rec.intent, body);
   out.nodeValue = v === null ? null : String(v);
   out.value = v !== null && rec.value !== null ? close(v, Number(rec.value)) : null;

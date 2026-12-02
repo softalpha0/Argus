@@ -8,12 +8,16 @@
  *   --solana     buy on Solana ACP (mainnet) from the buyer agent's Solana wallet (ACP_BUYER_SOLANA_WALLET_ADDRESS,
  *                ACP_BUYER_SOLANA_WALLET_ID) from Argus's Solana wallet (ACP_SOLANA_WALLET_ADDRESS). The wallet pays its
  *                own small SOL fees unless ACP_SOLANA_SPONSORED=true.
- * Usage: npm run acp:buy -w server [-- ETH-USD buy 0.5] [-- --subscribe] [-- --solana]
+ *   --evaluator kiosk|0x...  let another agent evaluate the job (Base only). "kiosk" is Kiosk's agent
+ *                (github.com/nftkingiii/kiosk), which checks each receipt and signal against Telegraph's record and
+ *                completes or rejects the job itself; this script still prints its own check, for comparison.
+ * Usage: npm run acp:buy -w server [-- ETH-USD buy 0.5] [-- --subscribe] [-- --solana] [-- --evaluator kiosk]
  */
 import { AcpAgent, AssetToken, PrivyAlchemyEvmProviderAdapter, PrivySolanaProviderAdapter } from '@virtuals-protocol/acp-node-v2';
 import { base } from '@account-kit/infra';
 import { ACP_OFFERING, ACP_SOLANA_CHAIN } from '../src/acp/seller.js';
 import { evaluateDelivery } from '../src/telegraph/evaluate.js';
+import { KIOSK_AGENT } from '../src/telegraph/kiosk.js';
 
 const NODE = process.env.TELEGRAPH_NODE_URL?.trim() || 'https://devnode.telegraphprotocol.com';
 
@@ -26,9 +30,20 @@ const need = (k: string) => {
   return v;
 };
 const args = process.argv.slice(2);
-const [symbol = 'ETH-USD', side = 'buy', size = '0.05'] = args.filter((a) => !a.startsWith('-'));
+const evIdx = args.indexOf('--evaluator');
+const evArg = evIdx >= 0 ? args[evIdx + 1] : undefined;
+const outsideEvaluator = evArg === undefined ? null : evArg.toLowerCase() === 'kiosk' ? KIOSK_AGENT : /^0x[0-9a-fA-F]{40}$/.test(evArg) ? evArg : null;
+if (evIdx >= 0 && !outsideEvaluator) {
+  console.error('--evaluator takes "kiosk" or a 0x agent address');
+  process.exit(1);
+}
+const [symbol = 'ETH-USD', side = 'buy', size = '0.05'] = args.filter((a, i) => !a.startsWith('-') && i !== evIdx + 1);
 const solana = args.includes('--solana');
 const subscribe = args.includes('--subscribe');
+if (solana && outsideEvaluator) {
+  console.error('--evaluator is Base-only for now (Kiosk is a Base agent).');
+  process.exit(1);
+}
 const chainId = solana ? ACP_SOLANA_CHAIN : base.id;
 const seller = solana ? need('ACP_SOLANA_WALLET_ADDRESS') : need('ACP_WALLET_ADDRESS');
 const buyer = await AcpAgent.create(
@@ -62,7 +77,7 @@ if (subscribe) {
 const timeout = setTimeout(() => {
   console.error('No answer within 15 minutes. If an approval link was printed above, open it, approve, and run again.');
   process.exit(1);
-}, 15 * 60_000);
+}, (outsideEvaluator ? 60 : 15) * 60_000);
 console.log('If Virtuals prints "Manual approval required", open the link, check it is this buyer wallet and a cent of USDC, and approve. The job continues by itself.\n');
 
 buyer.on('entry', async (session, entry) => {
@@ -92,6 +107,10 @@ buyer.on('entry', async (session, entry) => {
       console.log(`\nEvaluation against Telegraph (${ev.node}):`);
       for (const c of ev.checks) console.log(`  ${c.ok === true ? 'PASS' : c.ok === false ? 'FAIL' : '----'}  ${c.name.padEnd(9)} ${c.detail}`);
       console.log(`\n${ev.decision.toUpperCase()}: ${ev.summary}`);
+      if (outsideEvaluator) {
+        console.log(`\nThe evaluator (${outsideEvaluator}) decides this job; waiting for it to complete or reject...`);
+        break;
+      }
       if (ev.decision === 'reject') await session.reject(ev.summary.slice(0, 500));
       else if (ev.decision === 'accept') await session.complete(ev.summary.slice(0, 500));
       else {
@@ -103,7 +122,7 @@ buyer.on('entry', async (session, entry) => {
       break;
     }
     case 'job.rejected': {
-      console.log(`\nJob ${session.jobId} rejected: the delivery did not match Telegraph's record.`);
+      console.log(`\nJob ${session.jobId} rejected${outsideEvaluator ? ` by the evaluator (${outsideEvaluator})` : ": the delivery did not match Telegraph's record"}.`);
       clearTimeout(timeout);
       await buyer.stop();
       process.exit(1);
@@ -123,7 +142,7 @@ buyer.on('entry', async (session, entry) => {
           console.log(`\n${ev.decision.toUpperCase()}: ${ev.summary}`);
         }
       }
-      console.log(`\nJob ${session.jobId} completed.`);
+      console.log(`\nJob ${session.jobId} completed${outsideEvaluator ? ` (evaluated by ${outsideEvaluator})` : ''}.`);
       clearTimeout(timeout);
       await buyer.stop();
       process.exit(0);
@@ -131,5 +150,5 @@ buyer.on('entry', async (session, entry) => {
 });
 await buyer.start();
 // The offering's requirement field on Virtuals was saved as "masSlippageBps"; send both spellings.
-const jobId = await buyer.createJobByOfferingName(chainId, ACP_OFFERING, seller, { symbol, side, size, maxSlippageBps: 10, masSlippageBps: 10 }, { ...(solana ? {} : { evaluatorAddress: me }), ...(packageId !== undefined ? { packageId } : {}) });
-console.log(`Created ACP job ${jobId} on ${solana ? 'Solana' : 'Base'}${packageId !== undefined ? ' (subscription)' : ''}: ${side} ${size} ${symbol} risk check from Argus (${seller})`);
+const jobId = await buyer.createJobByOfferingName(chainId, ACP_OFFERING, seller, { symbol, side, size, maxSlippageBps: 10, masSlippageBps: 10 }, { ...(solana ? {} : { evaluatorAddress: outsideEvaluator ?? me }), ...(packageId !== undefined ? { packageId } : {}) });
+console.log(`Created ACP job ${jobId} on ${solana ? 'Solana' : 'Base'}${packageId !== undefined ? ' (subscription)' : ''}: ${side} ${size} ${symbol} risk check from Argus (${seller})${outsideEvaluator ? `, evaluated by ${outsideEvaluator === KIOSK_AGENT ? 'Kiosk' : outsideEvaluator}` : ''}`);

@@ -1,6 +1,7 @@
 import { Decimal } from 'decimal.js';
 import type { Logger } from 'pino';
 import type { ExecutionManager, RiskCheckResult } from '../engine/ExecutionManager.js';
+import type { TelegraphAnswer } from '../telegraph/Telegraph.js';
 
 /** The offering name buyers use with createJobByOfferingName. */
 export const ACP_OFFERING = 'pre_trade_risk_check';
@@ -65,10 +66,21 @@ export function parseRequirement(content: string): RiskRequirement | { error: st
   return { symbol: symbol && !symbol.endsWith('-USD') ? `${symbol}-USD` : symbol, side, size, maxSlippageBps: slip };
 }
 
+/** Whether a job's provider is Argus (its Base wallet, or its Solana wallet when selling there). */
+export function isProvider(providerAddress: string | undefined, s: Pick<AcpSettings, 'walletAddress' | 'solana'>): boolean {
+  if (!providerAddress) return false;
+  return providerAddress.toLowerCase() === s.walletAddress.toLowerCase() || (s.solana !== null && providerAddress === s.solana.walletAddress);
+}
+
 /** The deliverable sent back to the buyer: the verdict, the numbers, and where every paid answer can be verified. */
 export function deliverable(r: RiskCheckResult, publicUrl: string): string {
   const t = r.telegraph;
+  const m = r.liquidity.market;
+  // Each paid answer names its intent, miner id (registration id), receipt and signal, so any evaluator can match it
+  // against Telegraph's public record (/engine/v1/signal/<signal>) without trusting Argus.
+  const paid = (a: TelegraphAnswer) => ({ minerId: a.minerId ?? a.requestedMinerId, receipt: a.receiptHash, signal: a.signalHash });
   return JSON.stringify({
+    schema: 'argus/1',
     service: 'Argus pre-trade risk check',
     id: r.id,
     checkedAt: new Date(r.checkedAt).toISOString(),
@@ -77,9 +89,14 @@ export function deliverable(r: RiskCheckResult, publicUrl: string): string {
     verdict: r.verdict,
     reasons: r.reasons,
     price: t
-      ? { telegraphConsensus: t.consensusPrice, strike: t.venueMid, gapBps: t.deviationBps, limitBps: t.maxDeviationBps, miners: t.answers.map((a) => ({ miner: a.minerName ?? a.minerId, price: a.price, receipt: a.receiptHash, signal: a.signalHash })) }
+      ? { intent: t.intent, params: t.params, telegraphConsensus: t.consensusPrice, strike: t.venueMid, gapBps: t.deviationBps, limitBps: t.maxDeviationBps, miners: t.answers.filter((a) => a.ok).map((a) => ({ miner: a.minerName ?? a.minerId, price: a.price, ...paid(a) })) }
       : null,
-    liquidity: { action: r.liquidity.action, strikeDepthUsd10bps: r.liquidity.strike.depthUsd10bps, slippageBps: r.liquidity.strike.slippageBps },
+    liquidity: {
+      action: r.liquidity.action,
+      strikeDepthUsd10bps: r.liquidity.strike.depthUsd10bps,
+      slippageBps: r.liquidity.strike.slippageBps,
+      market: m ? { intent: m.intent, params: m.params, liquidityUsd: m.liquidityUsd, miners: m.answers.filter((a) => a.ok).map((a) => ({ miner: a.minerName ?? a.minerId, ...paid(a) })) } : null,
+    },
     proof: `${publicUrl}/#/telegraph`,
   });
 }
@@ -125,7 +142,25 @@ export async function startAcpSeller(s: AcpSettings, manager: ExecutionManager, 
   };
   await loadRegistry();
 
+  // The same wallet can also be a client (Argus hiring Kiosk, say): only act on jobs where Argus is the provider.
+  const role = new Map<string, boolean>();
+  const selling = async (session: { jobId: string; job?: { providerAddress?: string } | null; fetchJob: () => Promise<{ providerAddress?: string }> }) => {
+    let mine = role.get(session.jobId);
+    if (mine === undefined) {
+      mine = isProvider((session.job ?? (await session.fetchJob())).providerAddress, s);
+      role.set(session.jobId, mine);
+    }
+    return mine;
+  };
+
   seller.on('entry', async (session, entry) => {
+    // Decide the role first, outside the handler below, so a failed lookup never posts into another agent's job room.
+    try {
+      if (!(await selling(session as never))) return;
+    } catch (err) {
+      logger.warn({ job: session.jobId, err: (err as Error).message }, 'acp: could not read the job to check who provides it');
+      return;
+    }
     try {
       if (entry.kind === 'message' && entry.contentType === 'requirement' && session.status === 'open') {
         const req = parseRequirement(entry.content);

@@ -294,6 +294,13 @@ How a job runs:
 
 **On Solana too.** With `ACP_SOLANA_WALLET_ADDRESS` and `ACP_SOLANA_WALLET_ID` set (Argus's Privy Solana wallet on Virtuals; the same signer key, with a Solana policy), the seller also listens on Solana ACP (mainnet) and sells the same check there. `npm run acp:buy -w server -- --solana` buys one from a buyer agent's Solana wallet.
 
+**Working with another builder's agent: Kiosk.** [Kiosk](https://github.com/nftkingiii/kiosk), by NFT KING, sells single Telegraph answers on ACP (agent `0x3f4aa4864a6a189bbbf1e60cf5fa85f56793e697`, offering `telegraph_ask`, $0.01). The collaboration goes both ways, agreed with its builder on 2 Dec:
+
+- **Argus buys from Kiosk.** `npm run acp:hire-kiosk -w server [-- CRYPTO_PRICE_USD '{"symbol":"ETH"}']` has Argus's own agent hire Kiosk for one answer and pay only after checking it against Telegraph's record (`server/src/telegraph/kiosk.ts`): the same intent and params, a receipt and a signal hash, the same miner on the signal, and an answer grounded in the response Telegraph recorded. Anything else is rejected with the reason.
+- **Kiosk evaluates Argus.** `npm run acp:buy -w server -- --evaluator kiosk` names Kiosk as the job's evaluator, so Kiosk, not Argus's buyer, checks the delivery's receipts and signals and decides whether Argus is paid. Each delivery (`schema: "argus/1"`) lists every paid answer with its intent, miner id, receipt and signal hash for exactly this.
+
+The seller acts only on jobs where Argus is the provider, so the same wallet can also hire other agents.
+
 The seller runs inside the server when `ACP_WALLET_ADDRESS`, `ACP_WALLET_ID` and `ACP_SIGNER_KEY` are set. Its signer key is limited to Virtuals contracts. `npm run acp:buy -w server` runs a complete job from a second (buyer) agent.
 
 **Network:** ACP jobs settle in **USDC on Base mainnet** (a cent per check; gas is sponsored by Virtuals), while Argus's own Telegraph payments stay on testnet.

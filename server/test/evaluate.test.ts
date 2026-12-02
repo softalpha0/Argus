@@ -106,9 +106,9 @@ describe('evaluateDelivery (use case #53)', () => {
       {
         id: 'rc1', checkedAt: 0, symbol: 'BTC-USD', side: 'buy', size: '1.5', maxSlippageBps: 10, verdict: 'trade', reasons: [], fulfilmentCostUsd: 0.03,
         telegraph: { consensusPrice: '57957.835', venueMid: '57958.5', deviationBps: '0.11', maxDeviationBps: 50, answers: [
-          { minerId: '880401', minerName: 'Upswing', price: '57955.445', receiptHash: '0xr1', signalHash: hash(1) },
-          { minerId: '32005', minerName: 'Preflight', price: '57957.835', receiptHash: '0xr2', signalHash: hash(2) },
-          { minerId: '77001', minerName: 'Coinbase', price: '57968.835', receiptHash: '0xr3', signalHash: hash(3) },
+          { ok: true, minerId: '880401', minerName: 'Upswing', price: '57955.445', receiptHash: '0xr1', signalHash: hash(1) },
+          { ok: true, minerId: '32005', minerName: 'Preflight', price: '57957.835', receiptHash: '0xr2', signalHash: hash(2) },
+          { ok: true, minerId: '77001', minerName: 'Coinbase', price: '57968.835', receiptHash: '0xr3', signalHash: hash(3) },
         ] },
         liquidity: { action: 'keep', strike: { depthUsd10bps: '1000000', slippageBps: '0.5' } },
       } as never,

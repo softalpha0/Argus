@@ -13,14 +13,28 @@ describe('ACP seller', () => {
     expect(parseRequirement('{"side":"buy","size":"-1"}')).toMatchObject({ error: expect.stringMatching(/size/) });
   });
 
-  it('delivers the verdict with the miners, receipts and the proof page', () => {
+  it('delivers the verdict with each paid answer\'s intent, miner id, receipt and signal, so anyone can evaluate it', () => {
     const r = {
       id: 'risk-1', checkedAt: 0, symbol: 'ETH-USD', side: 'buy', size: '0.5', maxSlippageBps: 10, verdict: 'trade', reasons: ['Deep enough'], fulfilmentCostUsd: 0.05,
-      telegraph: { consensusPrice: '1625.1', venueMid: '1625', deviationBps: '0.6', maxDeviationBps: 50, answers: [{ minerName: 'Coinbase', minerId: '32002', price: '1625.1', receiptHash: '0xr', signalHash: '0xs' }] },
-      liquidity: { action: 'keep', strike: { depthUsd10bps: '359428', slippageBps: '0.2' } },
+      telegraph: {
+        intent: 'CRYPTO_PRICE_USD', params: { symbol: 'ETH' }, consensusPrice: '1625.1', venueMid: '1625', deviationBps: '0.6', maxDeviationBps: 50,
+        answers: [
+          { ok: true, minerName: 'Coinbase', minerId: '2864', requestedMinerId: '2864', price: '1625.1', receiptHash: '0xr', signalHash: '0xs' },
+          { ok: false, minerName: null, minerId: null, requestedMinerId: '6236', price: null, receiptHash: null, signalHash: null },
+        ],
+      },
+      liquidity: {
+        action: 'keep', strike: { depthUsd10bps: '359428', slippageBps: '0.2' },
+        market: { intent: 'LIQUIDITY_DEPTH_VERIFY_GENERAL', params: { pool: '0xpool', chain: 'ethereum' }, liquidityUsd: '18551422', answers: [{ ok: true, minerName: 'VerifyWire', minerId: null, requestedMinerId: '5059', receiptHash: '0xlr', signalHash: '0xls' }] },
+      },
     } as unknown as RiskCheckResult;
     const d = JSON.parse(deliverable(r, 'https://tradeargusio.xyz'));
-    expect(d).toMatchObject({ verdict: 'trade', market: 'ETH-USD on Strike Finance', price: { gapBps: '0.6', miners: [{ miner: 'Coinbase', receipt: '0xr', signal: '0xs' }] }, proof: 'https://tradeargusio.xyz/#/telegraph' });
+    expect(d).toMatchObject({
+      schema: 'argus/1', verdict: 'trade', market: 'ETH-USD on Strike Finance', proof: 'https://tradeargusio.xyz/#/telegraph',
+      price: { intent: 'CRYPTO_PRICE_USD', params: { symbol: 'ETH' }, gapBps: '0.6', miners: [{ miner: 'Coinbase', minerId: '2864', price: '1625.1', receipt: '0xr', signal: '0xs' }] },
+      liquidity: { action: 'keep', market: { intent: 'LIQUIDITY_DEPTH_VERIFY_GENERAL', liquidityUsd: '18551422', miners: [{ miner: 'VerifyWire', minerId: '5059', receipt: '0xlr', signal: '0xls' }] } },
+    });
+    expect(d.price.miners).toHaveLength(1); // a failed ask has no receipt to check, so it isn't listed
   });
 
   it('is on only when the wallet, wallet id and signer key are all set', () => {

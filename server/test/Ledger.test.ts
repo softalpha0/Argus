@@ -189,6 +189,15 @@ describe('verifySignal', () => {
     expect(await verifySignal('n', rec, { fetch: async () => json({ error: 'not found' }, 404) })).toMatchObject({ ok: false, found: false, error: 'node answered 404' });
   });
 
+  it('matches a registration id to an old YAML-id signal only when the node gives both the same slug', async () => {
+    const old = signal({ signal: { signal_hash: hash(11), subnet_id: '32005', miner_slug: 'crypto-bitstamp', intent_id: 'CRYPTO_PRICE_USD' } });
+    const node = (slug: string | null) => async (u: string) =>
+      u.includes('/api/miners/') ? (slug ? json({ miner: { registration_id: 2867, slug } }) : json({ error: 'not found' }, 404)) : json(old);
+    expect(await verifySignal('https://n', { ...rec, minerId: '2867' }, { fetch: node('crypto-bitstamp') })).toMatchObject({ ok: true, miner: true });
+    expect(await verifySignal('https://n', { ...rec, minerId: '2864' }, { fetch: node('crypto-coinbase') })).toMatchObject({ ok: false, error: 'miner differs' });
+    expect(await verifySignal('https://n', { ...rec, minerId: '9999' }, { fetch: node(null) })).toMatchObject({ ok: false, error: 'miner differs' });
+  });
+
   it('retries a slow node, and reports an unreachable node as not checked rather than a mismatch', async () => {
     let n = 0;
     const flaky = vi.fn(async () => {
