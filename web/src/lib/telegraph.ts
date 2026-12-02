@@ -51,6 +51,8 @@ export interface TgVenueView {
   statusCode: number | null;
   latencyMs: number | null;
   checkedBy: { partner: string; minerId: string | null };
+  /** telegraph: paid, with a receipt. direct: the partner's own endpoint, unpaid (the node can't route this intent yet). */
+  via?: 'telegraph' | 'direct' | null;
   totalCostUsd: number;
   signalHash: string | null;
   receiptHash: string | null;

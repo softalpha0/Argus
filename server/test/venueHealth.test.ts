@@ -50,8 +50,23 @@ describe('reading an API health answer', () => {
     expect(await broken.check('BTC-USD')).toMatchObject({ status: 'unavailable', answer: null });
   });
 
+  it("falls back to MONEY OWED's own endpoint, labelled unpaid, when Telegraph can't route the intent", async () => {
+    const refused = (): TelegraphAnswer => ({ intent: VENUE_HEALTH_INTENT, params: {}, requestedMinerId: '6198', ok: false, httpStatus: 400, error: 'Telegraph answered 400: no_input_schema', result: null, price: null, costUsd: null, minerId: null, minerName: null, signalHash: null, receiptHash: null, txHash: null, receipt: null, durationMs: 300 });
+    const config = { minerId: '6198', partner: 'MONEY OWED', restUrl: 'https://api.strikefinance.org', directUrl: 'https://moneyowed.vercel.app/api-health' };
+    const direct = vi.fn(async () => json(HEALTHY));
+    const r = await new VenueHealthCheck(config, { ask: async () => refused() }, log, () => NOW, direct).check('BTC-USD');
+    expect(direct).toHaveBeenCalledWith(`https://moneyowed.vercel.app/api-health?url=${encodeURIComponent('https://api.strikefinance.org/v2/l3/snapshot?symbol=BTC-USD')}`, expect.anything());
+    expect(r).toMatchObject({ status: 'healthy', via: 'direct', statusCode: 200, totalCostUsd: 0, reason: expect.stringMatching(/directly \(Telegraph couldn't route the ask: .*no_input_schema; unpaid, no receipt\)/) });
+    // A venue that is down stops the order whichever way it was checked.
+    expect((await new VenueHealthCheck(config, { ask: async () => refused() }, log, () => NOW, async () => json(DOWN)).check('BTC-USD')).status).toBe('down');
+    // No usable direct answer either: unavailable, and the order goes ahead on the other checks.
+    expect(await new VenueHealthCheck(config, { ask: async () => refused() }, log, () => NOW, async () => json({ error: 'busy' }, 503)).check('BTC-USD')).toMatchObject({ status: 'unavailable', via: null });
+    expect(await new VenueHealthCheck({ ...config, directUrl: null }, { ask: async () => refused() }, log, () => NOW, direct).check('BTC-USD')).toMatchObject({ status: 'unavailable' });
+  });
+
   it('is on by default with MONEY OWED (registration id 6198) on the venue Argus trades, and can be turned off', () => {
-    expect(loadConfig({ STRIKE_ENV: 'mainnet' }).telegraph.venueHealth).toEqual({ minerId: '6198', partner: 'MONEY OWED', restUrl: 'https://api.strikefinance.org' });
+    expect(loadConfig({ STRIKE_ENV: 'mainnet' }).telegraph.venueHealth).toEqual({ minerId: '6198', partner: 'MONEY OWED', restUrl: 'https://api.strikefinance.org', directUrl: 'https://moneyowed.vercel.app/api-health' });
+    expect(loadConfig({ TELEGRAPH_VENUE_HEALTH_DIRECT: 'off' }).telegraph.venueHealth?.directUrl).toBeNull();
     expect(loadConfig({ STRIKE_ENV: 'testnet' }).telegraph.venueHealth?.restUrl).toBe('https://api-v2-testnet.strikefinance.org');
     expect(loadConfig({ TELEGRAPH_VENUE_HEALTH_MINER: 'off' }).telegraph.venueHealth).toBeNull();
   });

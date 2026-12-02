@@ -369,7 +369,7 @@ export class TelegraphPriceCheck implements PriceCheck {
         preferredIds: settings.fallbackMiners,
       });
     this.liquidity = settings.liquidity ? new LiquidityCheck(settings.liquidity, this.client, this.directory, logger) : null;
-    this.venueHealth = settings.venueHealth ? new VenueHealthCheck(settings.venueHealth, this.client, logger, this.now) : null;
+    this.venueHealth = settings.venueHealth ? new VenueHealthCheck(settings.venueHealth, this.client, logger, this.now, opts.fetch) : null;
   }
 
   get mode(): TelegraphMode {

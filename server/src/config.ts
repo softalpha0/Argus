@@ -124,7 +124,13 @@ function liquiditySettings(env: NodeJS.ProcessEnv, symbol: string): LiquiditySet
 function venueHealthSettings(env: NodeJS.ProcessEnv, strikeEnv: StrikeEnv): VenueHealthSettings | null {
   const miner = (env.TELEGRAPH_VENUE_HEALTH_MINER ?? '6198').trim();
   if (!miner || ['off', 'false', '0', 'no'].includes(miner.toLowerCase())) return null;
-  return { minerId: miner, partner: env.TELEGRAPH_VENUE_HEALTH_PARTNER?.trim() || 'MONEY OWED', restUrl: HOSTS[strikeEnv].rest };
+  const direct = (env.TELEGRAPH_VENUE_HEALTH_DIRECT ?? 'https://moneyowed.vercel.app/api-health').trim();
+  return {
+    minerId: miner,
+    partner: env.TELEGRAPH_VENUE_HEALTH_PARTNER?.trim() || 'MONEY OWED',
+    restUrl: HOSTS[strikeEnv].rest,
+    directUrl: !direct || ['off', 'false', '0', 'no'].includes(direct.toLowerCase()) ? null : direct,
+  };
 }
 
 function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: StrikeEnv, symbol: string): TelegraphSettings {

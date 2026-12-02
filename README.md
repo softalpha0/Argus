@@ -247,7 +247,9 @@ A price can agree and the book can look deep while the exchange itself is failin
 | down (no answer, or HTTP 5xx) | refuses the order in enforce mode (HTTP 503) and says `do_not_trade` on a risk check; record mode goes ahead and notes it |
 | no answer from the miner | goes ahead on the other checks: one outside source being unreachable is not a reason to refuse |
 
-Each check is on the proof page as "Venue health, checked by MONEY OWED", on the order's receipt (`telegraph.venue`), in the API and x402 risk-check answers (`venue`), and in the ACP delivery (`venue.miners[]` with its receipt and signal). Agreed with MONEY OWED's builder on 2 Dec 2026; `TELEGRAPH_VENUE_HEALTH_MINER=off` turns it off.
+Each check is on the proof page as "Venue health, checked by MONEY OWED", on the order's receipt (`telegraph.venue`), in the API and x402 risk-check answers (`venue`), and in the ACP delivery (`venue.miners[]` with its receipt and signal). **Status on 2 Dec 2026 (honest):** the Telegraph node doesn't route `API_HEALTH_CHECK_GENERAL` yet. It answers `400 no_input_schema` because no input format is registered for the intent, so that ask is refused and not charged (seen on order `18c5f8a4`). Until it does, Argus asks MONEY OWED's own public endpoint (`moneyowed.vercel.app/api-health`) for the same check. Those results are labelled **"directly ... unpaid, no receipt"** on the receipt and proof page, and they still stop an order if Strike is down. The paid Telegraph route takes over by itself once the node routes the intent. (MONEY OWED's miner also answers `SLA_COMPLIANCE_GENERAL`, which is routed, but it honestly reports "not assessed" for Strike, which has no tracked incident history, so Argus doesn't use it.)
+
+Agreed with MONEY OWED's builder on 2 Dec 2026. `TELEGRAPH_VENUE_HEALTH_MINER=off` turns the check off; `TELEGRAPH_VENUE_HEALTH_DIRECT=off` turns off the direct fallback.
 
 ## Pre-trade risk check (sold as a service)
 

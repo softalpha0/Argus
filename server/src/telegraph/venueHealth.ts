@@ -3,6 +3,10 @@
  * registration id 6198) for API_HEALTH_CHECK_GENERAL on the exact Strike endpoint Argus depends on, the order-book
  * snapshot for the market being traded. A venue that is down stops the order in enforce mode; a degraded one is noted.
  * The partner miner being unreachable never blocks a trade on its own: one outside source isn't a reason to refuse.
+ *
+ * On 2 Dec the Telegraph node refused this intent (400 no_input_schema: no input format is registered for it yet), so
+ * when the paid ask fails, Argus asks MONEY OWED's own public endpoint for the same check. That answer is labelled
+ * "direct": not paid through Telegraph, with no receipt. The Telegraph route takes over by itself once the node routes it.
  */
 import type { Logger } from 'pino';
 import type { TelegraphAnswer } from './Telegraph.js';
@@ -16,6 +20,8 @@ export interface VenueHealthSettings {
   partner: string;
   /** Strike's REST host for the venue Argus trades on. */
   restUrl: string;
+  /** The partner's own public endpoint for the same check (`?url=`), used when Telegraph can't route the ask; null for none. */
+  directUrl?: string | null;
 }
 
 /** healthy: 2xx, fast, valid JSON. degraded: answering but not healthy. down: not answering or 5xx. unavailable: no usable answer. */
@@ -31,6 +37,8 @@ export interface VenueHealth {
   latencyMs: number | null;
   partner: string;
   minerId: string;
+  /** telegraph: a paid answer with a receipt. direct: from the partner's own endpoint, unpaid, no receipt. */
+  via: 'telegraph' | 'direct' | null;
   answer: TelegraphAnswer | null;
   checkedAt: number;
   totalCostUsd: number;
@@ -75,13 +83,36 @@ export function venueUrl(restUrl: string, symbol: string): string {
   return `${restUrl.replace(/\/$/, '')}/v2/l3/snapshot?symbol=${encodeURIComponent(symbol)}`;
 }
 
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
 export class VenueHealthCheck {
   constructor(
     readonly config: VenueHealthSettings,
     private readonly client: { ask(intent: string, params: Record<string, unknown>, minerId?: string | null): Promise<TelegraphAnswer> },
     private readonly logger: Logger,
     private readonly now: () => number = Date.now,
+    private readonly fetchFn: FetchLike = fetch,
   ) {}
+
+  /** The same check from the partner's own public endpoint (unpaid, no receipt), or null when it gives nothing usable. */
+  private async direct(url: string): Promise<ReturnType<typeof readHealth> | null> {
+    if (!this.config.directUrl) return null;
+    try {
+      const res = await this.fetchFn(`${this.config.directUrl}?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) return null;
+      const h = readHealth(await res.json());
+      return h.status === 'unavailable' ? null : h;
+    } catch (err) {
+      this.logger.warn({ err: (err as Error).message }, 'direct venue health check failed');
+      return null;
+    }
+  }
+
+  private fromDirect(base: Omit<VenueHealth, 'status' | 'reason' | 'statusCode' | 'latencyMs' | 'via' | 'answer' | 'totalCostUsd'>, h: ReturnType<typeof readHealth>, answer: TelegraphAnswer | null, why: string): VenueHealth {
+    const where = `Strike's order-book API${h.statusCode !== null ? ` (HTTP ${h.statusCode}${h.latencyMs !== null ? ` in ${h.latencyMs} ms` : ''})` : ''}`;
+    const reason = `Venue health checked by ${this.config.partner}, directly (${why}; unpaid, no receipt): ${where} is ${h.status}${h.status !== 'healthy' && h.summary ? `: ${h.summary}` : ''}`;
+    return { ...base, status: h.status, reason, statusCode: h.statusCode, latencyMs: h.latencyMs, via: 'direct', answer, totalCostUsd: 0 };
+  }
 
   async check(symbol: string): Promise<VenueHealth> {
     const url = venueUrl(this.config.restUrl, symbol);
@@ -91,11 +122,15 @@ export class VenueHealthCheck {
       answer = await this.client.ask(VENUE_HEALTH_INTENT, { url }, this.config.minerId);
     } catch (err) {
       this.logger.warn({ err: (err as Error).message }, 'venue health check failed');
-      return { ...base, status: 'unavailable', reason: `Venue health check by ${this.config.partner} didn't run (${(err as Error).message}); going ahead on the other checks`, statusCode: null, latencyMs: null, answer: null, totalCostUsd: 0 };
+      const d = await this.direct(url);
+      if (d) return this.fromDirect(base, d, null, `the Telegraph ask didn't run: ${(err as Error).message}`);
+      return { ...base, via: null, status: 'unavailable', reason: `Venue health check by ${this.config.partner} didn't run (${(err as Error).message}); going ahead on the other checks`, statusCode: null, latencyMs: null, answer: null, totalCostUsd: 0 };
     }
     const cost = answer.ok ? (answer.costUsd ?? 0) : 0;
     if (!answer.ok) {
-      return { ...base, status: 'unavailable', reason: `${this.config.partner}'s miner didn't answer the venue health check (${answer.error ?? `HTTP ${answer.httpStatus}`}); going ahead on the other checks`, statusCode: null, latencyMs: null, answer, totalCostUsd: cost };
+      const d = await this.direct(url);
+      if (d) return this.fromDirect(base, d, answer, `Telegraph couldn't route the ask: ${answer.error ?? `HTTP ${answer.httpStatus}`}`);
+      return { ...base, via: null, status: 'unavailable', reason: `${this.config.partner}'s miner didn't answer the venue health check (${answer.error ?? `HTTP ${answer.httpStatus}`}); going ahead on the other checks`, statusCode: null, latencyMs: null, answer, totalCostUsd: cost };
     }
     const h = readHealth(answer.result);
     const where = `Strike's order-book API${h.statusCode !== null ? ` (HTTP ${h.statusCode}${h.latencyMs !== null ? ` in ${h.latencyMs} ms` : ''})` : ''}`;
@@ -108,6 +143,6 @@ export class VenueHealthCheck {
             ? `Venue health checked by ${this.config.partner}: ${where} is degraded${h.summary ? `: ${h.summary}` : ''}`
             : `${this.config.partner}'s venue health answer couldn't be read; going ahead on the other checks`;
     this.logger.info({ status: h.status, statusCode: h.statusCode, latencyMs: h.latencyMs, signal: answer.signalHash }, 'venue health');
-    return { ...base, status: h.status, reason, statusCode: h.statusCode, latencyMs: h.latencyMs, answer, totalCostUsd: cost };
+    return { ...base, status: h.status, reason, statusCode: h.statusCode, latencyMs: h.latencyMs, via: 'telegraph', answer, totalCostUsd: cost };
   }
 }

@@ -114,6 +114,7 @@ export function venueView(v: VenueHealth | undefined) {
     statusCode: v.statusCode,
     latencyMs: v.latencyMs,
     checkedBy: { partner: v.partner, minerId: a?.minerId ?? v.minerId },
+    via: v.via ?? (a?.ok ? 'telegraph' : null),
     checkedAt: v.checkedAt,
     totalCostUsd: v.totalCostUsd,
     signalHash: a?.signalHash ?? null,

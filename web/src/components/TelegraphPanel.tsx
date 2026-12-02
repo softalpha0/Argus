@@ -107,7 +107,13 @@ export default function TelegraphPanel({ t }: { t: TgExecutionView | null | unde
             <h3 className="text-sm text-neutral-200">Venue health, checked by {venue.checkedBy.partner}</h3>
             <span className={`font-mono text-xs uppercase ${tone(venue.status)}`}>{venue.status}</span>
           </div>
-          <p className="text-xs text-neutral-500">{venue.reason}. A partner miner on Telegraph (miner {venue.checkedBy.minerId ?? '—'}) probed Strike's order-book API; a venue that is down stops the order.</p>
+          <p className="text-xs text-neutral-500">
+            {venue.reason}.{' '}
+            {venue.via === 'direct'
+              ? `Asked on MONEY OWED's own endpoint because Telegraph doesn't route this intent yet; its miner on Telegraph is ${venue.checkedBy.minerId ?? '—'}.`
+              : `A partner miner on Telegraph (miner ${venue.checkedBy.minerId ?? '—'}) probed Strike's order-book API.`}{' '}
+            A venue that is down stops the order.
+          </p>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
             <div><dt className="eyebrow">HTTP</dt><dd className="font-mono tabular-nums">{venue.statusCode ?? '—'}</dd></div>
             <div><dt className="eyebrow">Latency</dt><dd className="font-mono tabular-nums">{venue.latencyMs != null ? `${venue.latencyMs} ms` : '—'}</dd></div>
