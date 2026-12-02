@@ -113,7 +113,8 @@ sequenceDiagram
 | Virtuals ACP | Agent "Argus", wallet `0x500fccb7b0a0343f4448a1c740da508c6362127e`, offering `pre_trade_risk_check`. Completed paid jobs **83123**, **83124**, and subscription jobs **83128** (activates the package) and **83129** (covered at $0) (USDC on Base mainnet), bought by a separate buyer agent (`0xfe474d03e0eb0b0cf8ebe21cfb5a3ac105e4d1c0`) that evaluated each delivery against Telegraph's record before paying |
 | x402 sales | `GET /api/x402/sales`; first sales on Base Sepolia ([transaction](https://sepolia.basescan.org/tx/0x3bd4e93308bdafc2b2fe4acab7850243dd4b4754f977ce97c150e61bcea778af)) and Solana devnet ([transaction](https://explorer.solana.com/tx/4ZfM2U8xS6fENMFP5QQjR2sVJkh5EWsNr8SzMqMe5xGrjhZ9y3A8SiKd6CSDKtBj2yLo7vRBdfnWnRi6vuoZPPQD?cluster=devnet)) |
 | Buyer-side verification (#53) | `npm run telegraph:evaluate -w server` (add `-- --tamper` to see a rejection); `POST /api/telegraph/evaluate`; MCP `argus_verify_delivery` |
-| Tests | 237 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
+| Collaborations with other builders | [Kiosk](https://github.com/nftkingiii/kiosk) (Argus hires it on ACP and evaluates the answer before paying; Kiosk can evaluate Argus jobs: `npm run acp:hire-kiosk`, `acp:buy -- --evaluator kiosk`) · [MONEY OWED](https://github.com/Jennycruzy/moneyowed) (venue health before each order, miner 6198) |
+| Tests | 260 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
 
 Real runs on 30 Nov 2026 (paper orders on Strike mainnet):
 - Three miners agreed within 0.11 bps of Strike, and the order started.
