@@ -3,7 +3,7 @@ import { ApiError, api } from '../lib/api';
 import { usd } from '../lib/format';
 import { shortHash, signalUrl, type LedgerEntry, type LedgerSummary, type Verification } from '../lib/telegraph';
 
-const KIND: Record<LedgerEntry['kind'], string> = { 'pre-trade': 'Price, before the order', liquidity: 'Liquidity plan', 'pre-cross': 'Re-check, at the deadline', 'risk-check': 'Risk check, sold to an agent' };
+const KIND: Record<LedgerEntry['kind'], string> = { 'pre-trade': 'Price, before the order', liquidity: 'Liquidity plan', 'pre-cross': 'Re-check, at the deadline', 'risk-check': 'Risk check, sold to an agent', 'venue-health': 'Venue health, checked by MONEY OWED' };
 
 const tone = (s: string) =>
   s === 'pass' || s === 'keep' ? 'text-emerald-400' : s === 'blocked' || s === 'refuse' ? 'text-rose-400' : s === 'patient' ? 'text-amber-300' : 'text-neutral-400';
@@ -64,7 +64,7 @@ function Entry({ e, node }: { e: LedgerEntry; node: string }) {
           </div>
         </td>
         <td className="py-2 pr-3 text-right font-mono text-sm tabular-nums">
-          {e.kind === 'liquidity' ? usd(e.value, 0) : usd(e.value, 2)}
+          {e.kind === 'venue-health' ? <span className="font-sans">{e.venueRef ?? '—'}</span> : e.kind === 'liquidity' ? usd(e.value, 0) : usd(e.value, 2)}
           {e.kind !== 'liquidity' && e.deviationBps && <div className="text-xs text-neutral-500">{e.deviationBps} bps vs Strike</div>}
         </td>
         <td className={`py-2 pr-3 font-mono text-xs uppercase ${tone(e.status)}`}>{e.status}</td>
@@ -103,7 +103,7 @@ function Entry({ e, node }: { e: LedgerEntry; node: string }) {
                           {a.minerName ?? a.minerId ?? 'auto'} <span className="text-neutral-500">#{a.minerId ?? a.requestedMinerId ?? '—'}</span>
                           {a.late && <span className="ml-1 text-neutral-500">(after the re-check had its price)</span>}
                         </td>
-                        <td className="py-1 pr-3 text-right">{a.value != null ? usd(a.value, e.kind === 'liquidity' ? 0 : 2) : <span className="font-sans text-rose-300">{(a.error ?? 'no answer').slice(0, 48)}</span>}</td>
+                        <td className="py-1 pr-3 text-right">{a.value != null ? (e.kind === 'venue-health' ? <span className="font-sans">{a.value}</span> : usd(a.value, e.kind === 'liquidity' ? 0 : 2)) : <span className="font-sans text-rose-300">{(a.error ?? 'no answer').slice(0, 48)}</span>}</td>
                         <td className="py-1 pr-3 text-right text-neutral-500">{a.durationMs ? `${(a.durationMs / 1000).toFixed(1)}s` : '—'}</td>
                         <td className="py-1 pr-3">
                           {a.signalHash ? (

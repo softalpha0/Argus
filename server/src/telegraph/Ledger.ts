@@ -4,10 +4,12 @@ import type { DocStore } from '../db/DocStore.js';
 import { median } from './math.js';
 import type { TelegraphAnswer, TelegraphCheck } from './Telegraph.js';
 import type { LiquidityPlan } from './liquidity.js';
+import type { VenueHealth } from './venueHealth.js';
 
 /** Which of Argus's checks a ledger entry is. */
 /** pre-trade/liquidity/pre-cross run around Argus's own orders; risk-check is the price check sold as a service. */
-export type LedgerKind = 'pre-trade' | 'liquidity' | 'pre-cross' | 'risk-check';
+/** venue-health is the partner check (MONEY OWED's miner) that Strike's order-book API is up. */
+export type LedgerKind = 'pre-trade' | 'liquidity' | 'pre-cross' | 'risk-check' | 'venue-health';
 
 /** One paid (or attempted) Telegraph ask, as the public proof page shows it. */
 export interface LedgerAnswer {
@@ -142,6 +144,31 @@ export function liquidityEntry(id: string, at: number, p: LiquidityPlan, ctx: Or
   };
 }
 
+/** The venue health check as a ledger entry: the partner miner's answer, with its status as the value. */
+export function venueHealthEntry(id: string, v: VenueHealth, ctx: OrderContext, decision: string, saved: boolean): LedgerEntry {
+  const answers = v.answer ? [{ ...ledgerAnswer(v.answer), minerName: v.answer.minerName ?? v.partner, value: v.answer.ok && v.status !== 'unavailable' ? v.status : null }] : [];
+  return {
+    id,
+    at: v.checkedAt,
+    ...ctx,
+    kind: 'venue-health',
+    intent: v.intent,
+    params: v.params,
+    status: v.status,
+    decision,
+    saved,
+    reason: v.reason,
+    value: null,
+    venueRef: v.statusCode === null ? null : `HTTP ${v.statusCode}${v.latencyMs !== null ? `, ${v.latencyMs} ms` : ''}`,
+    deviationBps: null,
+    limitBps: null,
+    consensus: null,
+    quorum: null,
+    totalCostUsd: sumCost(answers),
+    answers,
+  };
+}
+
 /** What the public API shows: no wallet, no keys, and live executions stay private (their id is withheld). */
 export function publicEntry(e: LedgerEntry) {
   return { ...e, executionId: e.mode === 'paper' ? e.executionId : null };
@@ -261,7 +288,7 @@ export class TelegraphLedger {
       paidRequests: paid.length,
       failedRequests: answers.length - paid.length,
       spentUsd: Number(paid.reduce((s, { a }) => s + (a.costUsd ?? 0), 0).toFixed(6)),
-      checks: { total: all.length, preTrade: byKind('pre-trade'), liquidity: byKind('liquidity'), preCross: byKind('pre-cross'), riskCheck: byKind('risk-check') },
+      checks: { total: all.length, preTrade: byKind('pre-trade'), liquidity: byKind('liquidity'), preCross: byKind('pre-cross'), riskCheck: byKind('risk-check'), venueHealth: byKind('venue-health') },
       riskChecksSold: all.filter((e) => e.kind === 'risk-check').length,
       ordersRefused: all.filter((e) => e.saved && e.kind !== 'pre-cross').length,
       marketOrdersRefused: all.filter((e) => e.saved && e.kind === 'pre-cross').length,

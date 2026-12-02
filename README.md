@@ -236,6 +236,19 @@ To re-check every payment yourself, run `npm run telegraph:verify -w server` aga
 
 ---
 
+### Venue health, checked by MONEY OWED
+
+A price can agree and the book can look deep while the exchange itself is failing. So before each order and each risk check, Argus also pays [MONEY OWED](https://github.com/Jennycruzy/moneyowed)'s Telegraph miner (`moneyowed-sla`, registration id `6198`) $0.01 for `API_HEALTH_CHECK_GENERAL` on the exact Strike endpoint Argus depends on: the L3 order-book snapshot for the market being traded. It runs in parallel with the price and liquidity checks.
+
+| MONEY OWED reports | What Argus does |
+|---|---|
+| healthy (HTTP 2xx, fast, valid JSON) | goes ahead; the receipt says "Venue health checked by MONEY OWED" with the HTTP status, latency and signal hash |
+| degraded (answering, but not healthy) | goes ahead and notes it |
+| down (no answer, or HTTP 5xx) | refuses the order in enforce mode (HTTP 503) and says `do_not_trade` on a risk check; record mode goes ahead and notes it |
+| no answer from the miner | goes ahead on the other checks: one outside source being unreachable is not a reason to refuse |
+
+Each check is on the proof page as "Venue health, checked by MONEY OWED", on the order's receipt (`telegraph.venue`), in the API and x402 risk-check answers (`venue`), and in the ACP delivery (`venue.miners[]` with its receipt and signal). Agreed with MONEY OWED's builder on 2 Dec 2026; `TELEGRAPH_VENUE_HEALTH_MINER=off` turns it off.
+
 ## Pre-trade risk check (sold as a service)
 
 Any agent can ask Argus whether a planned trade is safe before it trades, without placing an order. It's an API call (`POST /v1/risk-check` with `side`, `size`, `symbol`, `maxSlippageBps`) or the MCP tool `argus_risk_check`. Argus then:

@@ -116,7 +116,8 @@ export async function verifySignal(nodeUrl: string, rec: RecordedAnswer, opts: {
   }
   const v = nodeValue(rec.intent, body);
   out.nodeValue = v === null ? null : String(v);
-  out.value = v !== null && rec.value !== null ? close(v, Number(rec.value)) : null;
+  // Only numeric answers (prices, pool liquidity) are compared; a status such as the venue check's "healthy" isn't a number.
+  out.value = v !== null && rec.value !== null && Number.isFinite(Number(rec.value)) ? close(v, Number(rec.value)) : null;
   out.ok = out.found && out.verified !== false && out.intent !== false && out.miner !== false && out.value !== false;
   if (!out.ok && !out.error) {
     out.error = !out.found ? 'signal not found' : out.verified === false ? 'commitment check failed' : out.intent === false ? 'intent differs' : out.miner === false ? 'miner differs' : 'value differs';

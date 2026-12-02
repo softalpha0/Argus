@@ -9,7 +9,7 @@ import { ExactSvmScheme } from '@x402/svm/exact/server';
 import type { DocStore } from '../db/DocStore.js';
 import type { ExecutionManager } from '../engine/ExecutionManager.js';
 import { parseExecutionBody } from '../api/routes.js';
-import { liquidityView, telegraphView } from '../api/receipt.js';
+import { liquidityView, telegraphView, venueView } from '../api/receipt.js';
 
 /** Base Sepolia, and Solana devnet (by its genesis hash), as x402 names them. */
 export const X402_BASE_SEPOLIA = 'eip155:84532';
@@ -134,6 +134,7 @@ export function registerX402Sales(app: FastifyInstance, d: X402SalesDeps): void 
       reasons: r.reasons,
       price: telegraphView(r.telegraph ?? undefined),
       liquidity: liquidityView(r.liquidity),
+      venue: venueView(r.venue ?? undefined),
       fulfilmentCostUsd: r.fulfilmentCostUsd,
       verify: 'POST this body to /api/telegraph/evaluate (or MCP argus_verify_delivery) to check every receipt against Telegraph before relying on it.',
     };

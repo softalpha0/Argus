@@ -11,7 +11,8 @@ import { PaperVenue } from './PaperVenue.js';
 import type { Venue } from './Venue.js';
 import { rebaseCheck, type PriceCheck, type TelegraphAnswer, type TelegraphCheck } from '../telegraph/Telegraph.js';
 import { planLiquidity, walkStrikeBook, type LiquidityPlan } from '../telegraph/liquidity.js';
-import { liquidityEntry, priceEntry, type OrderContext, type TelegraphLedger } from '../telegraph/Ledger.js';
+import { liquidityEntry, priceEntry, venueHealthEntry, type OrderContext, type TelegraphLedger } from '../telegraph/Ledger.js';
+import type { VenueHealth } from '../telegraph/venueHealth.js';
 
 interface ManagerEvents {
   change: [Execution];
@@ -40,6 +41,8 @@ export interface ExecutionMeta {
   telegraphPreCross?: TelegraphCheck;
   /** The liquidity plan: Strike's own depth plus the paid market-wide read, and what it changed. */
   telegraphLiquidity?: LiquidityPlan;
+  /** The partner check that Strike's order-book API was up (MONEY OWED's miner). */
+  telegraphVenue?: VenueHealth;
 }
 
 export type RiskVerdict = 'trade' | 'work_slowly' | 'do_not_trade' | 'unverified';
@@ -56,6 +59,8 @@ export interface RiskCheckResult {
   reasons: string[];
   telegraph: TelegraphCheck | null;
   liquidity: LiquidityPlan;
+  /** Strike's order-book API, checked by a partner miner (MONEY OWED); null when not configured or not needed. */
+  venue: VenueHealth | null;
   /** What Argus paid Telegraph for this answer (test USDC). */
   fulfilmentCostUsd: number;
 }
@@ -205,6 +210,18 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     return plan;
   }
 
+  /** The partner venue-health check for this market; never throws (an outside source failing isn't a reason to stop). */
+  private async runVenueHealth(book: MarketData): Promise<VenueHealth | undefined> {
+    const vh = this.priceCheck?.venueHealth;
+    if (!vh) return undefined;
+    try {
+      return await vh.check(book.symbol);
+    } catch (err) {
+      this.logger.warn({ err: (err as Error).message }, 'venue health check failed');
+      return undefined;
+    }
+  }
+
   /**
    * The pre-trade risk check as a service: what Argus checks before its own orders, for any agent's planned trade,
    * without placing anything. Strike's book decides an unfillable size first (nothing paid); otherwise Telegraph's
@@ -224,24 +241,28 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     const strikeOnly = planLiquidity(strike, null, { maxSlippageBps: req.maxSlippageBps, preset: 'balanced', settings });
     let telegraph: TelegraphCheck | undefined;
     let liquidity: LiquidityPlan = strikeOnly;
+    let venue: VenueHealth | undefined;
     if (strikeOnly.action !== 'refuse') {
-      const [price, liq] = await Promise.all([this.runPriceCheck(market), this.runLiquidity(params, market)]);
+      const [price, liq, vh] = await Promise.all([this.runPriceCheck(market), this.runLiquidity(params, market), this.runVenueHealth(market)]);
       telegraph = price;
       if (liq) liquidity = liq;
+      venue = vh;
     }
     const verdict: RiskVerdict =
-      liquidity.action === 'refuse' || telegraph?.status === 'blocked' ? 'do_not_trade' : !telegraph || telegraph.status === 'unavailable' ? 'unverified' : liquidity.action === 'patient' ? 'work_slowly' : 'trade';
+      liquidity.action === 'refuse' || telegraph?.status === 'blocked' || venue?.status === 'down' ? 'do_not_trade' : !telegraph || telegraph.status === 'unavailable' ? 'unverified' : liquidity.action === 'patient' ? 'work_slowly' : 'trade';
     const reasons = [
       ...(telegraph?.status === 'blocked' ? [telegraph.reason ?? 'Strike disagrees with Telegraph'] : []),
       ...(telegraph?.status === 'unavailable' ? [`Price could not be verified: ${telegraph.reason}`] : []),
       ...liquidity.reasons,
+      ...(venue ? [venue.reason] : []),
     ];
     const decision = `Risk check sold: ${verdict.replace('_', ' ')}`;
     if (telegraph) this.ledger?.record(priceEntry(`${id}-price`, 'risk-check', telegraph, ctx, decision, verdict === 'do_not_trade'));
     this.ledger?.record(liquidityEntry(`${id}-liquidity`, checkedAt, liquidity, ctx, strikeOnly.action === 'refuse' ? "Risk check: refused from Strike's book (no miner paid)" : decision, liquidity.action === 'refuse'));
-    const totalCostUsd = Number(((telegraph?.totalCostUsd ?? 0) + (liquidity.market?.totalCostUsd ?? 0)).toFixed(6));
+    if (venue) this.ledger?.record(venueHealthEntry(`${id}-venue`, venue, ctx, decision, venue.status === 'down'));
+    const totalCostUsd = Number(((telegraph?.totalCostUsd ?? 0) + (liquidity.market?.totalCostUsd ?? 0) + (venue?.totalCostUsd ?? 0)).toFixed(6));
     this.logger.info({ id, symbol: market.symbol, side: req.side, size: req.size.toString(), verdict, cost: totalCostUsd }, 'risk check');
-    return { id, checkedAt, symbol: market.symbol, side: req.side, size: req.size.toString(), maxSlippageBps: req.maxSlippageBps, verdict, reasons, telegraph: telegraph ?? null, liquidity, fulfilmentCostUsd: totalCostUsd };
+    return { id, checkedAt, symbol: market.symbol, side: req.side, size: req.size.toString(), maxSlippageBps: req.maxSlippageBps, verdict, reasons, telegraph: telegraph ?? null, liquidity, venue: venue ?? null, fulfilmentCostUsd: totalCostUsd };
   }
 
   async create(params: ExecutionParams, owner: string | null, opts: CreateOptions = {}): Promise<Execution> {
@@ -277,12 +298,17 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       }
     }
     const checkedAt = this.now();
-    const [priceRes, liquidityRes] = await Promise.allSettled([this.runPriceCheck(market), this.runLiquidity(params, market)]);
+    const [priceRes, liquidityRes, venueHealth] = await Promise.all([
+      this.runPriceCheck(market).then((v) => ({ status: 'fulfilled' as const, value: v }), (reason: unknown) => ({ status: 'rejected' as const, reason })),
+      this.runLiquidity(params, market).then((v) => ({ status: 'fulfilled' as const, value: v }), (reason: unknown) => ({ status: 'rejected' as const, reason })),
+      this.runVenueHealth(market),
+    ]);
     const telegraph = priceRes.status === 'fulfilled' ? priceRes.value : undefined;
     const liquidity = liquidityRes.status === 'fulfilled' ? liquidityRes.value : undefined;
     const liquidityRefused = enforce && liquidity?.action === 'refuse';
     const priceRefused = enforce && telegraph !== undefined && telegraph.status !== 'pass';
-    const refused = liquidityRefused || priceRefused || priceRes.status === 'rejected' || liquidityRes.status === 'rejected';
+    const venueRefused = enforce && venueHealth?.status === 'down';
+    const refused = liquidityRefused || priceRefused || venueRefused || priceRes.status === 'rejected' || liquidityRes.status === 'rejected';
     const ctx = this.orderContext(refused ? null : id, params);
     if (telegraph) {
       const decision = priceRefused ? 'Order refused' : refused ? 'Passed; the order was refused by the liquidity check' : telegraph.status === 'pass' ? 'Order started' : 'Order started (record mode)';
@@ -300,8 +326,13 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
               : 'Kept the chosen style';
       this.ledger?.record(liquidityEntry(`${id}-liquidity`, checkedAt, liquidity, ctx, decision, liquidityRefused));
     }
+    if (venueHealth) {
+      const decision = venueRefused ? 'Order refused: the venue is down' : refused ? 'Order refused by another check' : venueHealth.status === 'down' ? 'Order started (record mode)' : 'Order started';
+      this.ledger?.record(venueHealthEntry(`${id}-venue`, venueHealth, ctx, decision, venueRefused));
+    }
     // A liquidity refusal is definite, a failed price lookup may be the network: report the refusal first.
     if (liquidityRefused) throw new UserError(`Order stopped by the liquidity check: ${liquidity!.reasons[0]}`, 409);
+    if (venueRefused) throw new UserError(`Order stopped by the venue health check: ${venueHealth!.reason}`, 503);
     if (priceRes.status === 'rejected') throw priceRes.reason;
     if (priceRefused) throw new UserError(`Order stopped by the Telegraph price check: ${telegraph!.reason}`, telegraph!.status === 'blocked' ? 409 : 503);
     if (liquidityRes.status === 'rejected') throw liquidityRes.reason;
@@ -336,9 +367,10 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
       minActionGapMs: 500,
       bookLive: () => market.isLive,
       ...this.preCrossFor(id, market.symbol, params, market),
-      startNotes: liquidity
-        ? [`Telegraph liquidity read: ${liquidity.action === 'patient' ? 'working slowly. ' : liquidity.action === 'refuse' ? 'record mode, going ahead. ' : ''}${liquidity.reasons.join('. ')}`]
-        : [],
+      startNotes: [
+        ...(liquidity ? [`Telegraph liquidity read: ${liquidity.action === 'patient' ? 'working slowly. ' : liquidity.action === 'refuse' ? 'record mode, going ahead. ' : ''}${liquidity.reasons.join('. ')}`] : []),
+        ...(venueHealth ? [`${venueHealth.reason}${venueHealth.status === 'down' ? ' (record mode, going ahead)' : ''}`] : []),
+      ],
     });
     exec.on('change', (e) => this.emit('change', e));
     exec.on('fill', (e, f) => this.emit('fill', e, f));
@@ -356,6 +388,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     if (opts.clientRef) meta.clientRef = opts.clientRef;
     if (telegraph) meta.telegraph = telegraph;
     if (liquidity) meta.telegraphLiquidity = liquidity;
+    if (venueHealth) meta.telegraphVenue = venueHealth;
     const early = this.pendingPreCross.get(id);
     if (early) {
       meta.telegraphPreCross = early;
@@ -437,6 +470,7 @@ export class ExecutionManager extends EventEmitter<ManagerEvents> {
     if (r.telegraph && typeof r.telegraph === 'object') out.telegraph = r.telegraph as TelegraphCheck;
     if (r.telegraphPreCross && typeof r.telegraphPreCross === 'object') out.telegraphPreCross = r.telegraphPreCross as TelegraphCheck;
     if (r.telegraphLiquidity && typeof r.telegraphLiquidity === 'object') out.telegraphLiquidity = r.telegraphLiquidity as LiquidityPlan;
+    if (r.telegraphVenue && typeof r.telegraphVenue === 'object') out.telegraphVenue = r.telegraphVenue as VenueHealth;
     return out;
   }
 

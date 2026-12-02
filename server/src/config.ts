@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { TelegraphMode, TelegraphSettings } from './telegraph/Telegraph.js';
 import type { LiquiditySettings } from './telegraph/liquidity.js';
+import type { VenueHealthSettings } from './telegraph/venueHealth.js';
 import type { AcpSettings } from './acp/seller.js';
 import type { X402SellSettings } from './x402/sales.js';
 
@@ -119,6 +120,13 @@ function liquiditySettings(env: NodeJS.ProcessEnv, symbol: string): LiquiditySet
   };
 }
 
+/** MONEY OWED's Telegraph miner (moneyowed-sla), registration id 6198: API health checks, agreed with its builder on 2 Dec. */
+function venueHealthSettings(env: NodeJS.ProcessEnv, strikeEnv: StrikeEnv): VenueHealthSettings | null {
+  const miner = (env.TELEGRAPH_VENUE_HEALTH_MINER ?? '6198').trim();
+  if (!miner || ['off', 'false', '0', 'no'].includes(miner.toLowerCase())) return null;
+  return { minerId: miner, partner: env.TELEGRAPH_VENUE_HEALTH_PARTNER?.trim() || 'MONEY OWED', restUrl: HOSTS[strikeEnv].rest };
+}
+
 function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: StrikeEnv, symbol: string): TelegraphSettings {
   const key = env.TELEGRAPH_PRIVATE_KEY?.trim() || null;
   if (key && !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error('TELEGRAPH_PRIVATE_KEY must be 0x followed by 64 hex characters');
@@ -143,6 +151,7 @@ function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: S
     fallbackMiners: (env.TELEGRAPH_PRICE_MINERS ?? '2867,2864,6236,6255,6204').split(',').map((x) => x.trim()).filter(Boolean),
     preCrossTimeoutMs: intVar(env, 'TELEGRAPH_PRECROSS_TIMEOUT_MS', 20000),
     liquidity: liquiditySettings(env, symbol),
+    venueHealth: venueHealthSettings(env, strikeEnv),
     maxPaymentMicroUsdc: maxPayment,
     dailyLimitMicroUsdc: intVar(env, 'TELEGRAPH_DAILY_LIMIT_MICRO_USDC', 1_000_000),
     timeoutMs: intVar(env, 'TELEGRAPH_TIMEOUT_MS', 20000),

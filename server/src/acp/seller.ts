@@ -97,6 +97,9 @@ export function deliverable(r: RiskCheckResult, publicUrl: string): string {
       slippageBps: r.liquidity.strike.slippageBps,
       market: m ? { intent: m.intent, params: m.params, liquidityUsd: m.liquidityUsd, miners: m.answers.filter((a) => a.ok).map((a) => ({ miner: a.minerName ?? a.minerId, ...paid(a) })) } : null,
     },
+    venue: r.venue
+      ? { intent: r.venue.intent, params: r.venue.params, status: r.venue.status, reason: r.venue.reason, checkedBy: r.venue.partner, miners: r.venue.answer?.ok ? [{ miner: r.venue.answer.minerName ?? r.venue.partner, ...paid(r.venue.answer) }] : [] }
+      : null,
     proof: `${publicUrl}/#/telegraph`,
   });
 }

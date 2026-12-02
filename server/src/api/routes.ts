@@ -7,7 +7,7 @@ import type { Store } from '../store/Store.js';
 import { computeStats } from '../store/stats.js';
 import { PATIENCE, type Preset } from '../engine/Strategy.js';
 import { AuthError, type Caller } from './auth.js';
-import { liquidityView, telegraphView, telegraphWithPreCross } from './receipt.js';
+import { liquidityView, telegraphView, telegraphWithPreCross, venueView } from './receipt.js';
 
 export interface RouteDeps {
   config: Config;
@@ -163,6 +163,6 @@ export function registerRoutes(app: FastifyInstance, d: RouteDeps): void {
     riskHits.set(req.ip, [...hits, now]);
     const p = parseExecutionBody({ ...((req.body ?? {}) as Record<string, unknown>), mode: 'paper' });
     const r = await d.manager.riskCheck({ symbol: p.symbol, side: p.side, size: p.size, maxSlippageBps: p.maxSlippageBps });
-    return { ...r, telegraph: telegraphView(r.telegraph ?? undefined), liquidity: liquidityView(r.liquidity) };
+    return { ...r, telegraph: telegraphView(r.telegraph ?? undefined), liquidity: liquidityView(r.liquidity), venue: venueView(r.venue ?? undefined) };
   });
 }

@@ -8,6 +8,7 @@ import type { Logger } from 'pino';
 import { MinerDirectory } from './miners.js';
 import { median } from './math.js';
 import { LiquidityCheck, type LiquidityRead, type LiquiditySettings } from './liquidity.js';
+import { VenueHealthCheck, type VenueHealth, type VenueHealthSettings } from './venueHealth.js';
 
 export { median };
 
@@ -50,6 +51,8 @@ export interface TelegraphSettings {
   logFile: string | null;
   /** The market-wide liquidity read (LIQUIDITY_DEPTH_VERIFY_GENERAL), or null to skip it. */
   liquidity: LiquiditySettings | null;
+  /** The partner venue-health check (MONEY OWED's API_HEALTH_CHECK_GENERAL miner), or null to skip it. */
+  venueHealth?: VenueHealthSettings | null;
 }
 
 /** One paid Telegraph ask and what came back. */
@@ -124,6 +127,8 @@ export interface PriceCheck {
   readonly mode: TelegraphMode;
   /** The paid market-wide liquidity read, when configured. */
   readonly liquidity?: { read(): Promise<LiquidityRead>; readonly config: LiquiditySettings } | null;
+  /** The paid venue-health check by a partner miner, when configured. */
+  readonly venueHealth?: { check(symbol: string): Promise<VenueHealth>; readonly config: VenueHealthSettings } | null;
   /** Hard limit for the deadline re-check, in ms. */
   readonly preCrossTimeoutMs?: number;
   /** `quorum: 1` is the fast deadline re-check: the fastest miners are raced and the first price is used. */
@@ -341,6 +346,7 @@ export class TelegraphPriceCheck implements PriceCheck {
   readonly client: TelegraphClient;
   readonly directory: MinerDirectory;
   readonly liquidity: LiquidityCheck | null;
+  readonly venueHealth: VenueHealthCheck | null;
   private readonly now: () => number;
   /** When each miner last answered with an error or without a price. */
   private readonly failedAt = new Map<string, number>();
@@ -363,6 +369,7 @@ export class TelegraphPriceCheck implements PriceCheck {
         preferredIds: settings.fallbackMiners,
       });
     this.liquidity = settings.liquidity ? new LiquidityCheck(settings.liquidity, this.client, this.directory, logger) : null;
+    this.venueHealth = settings.venueHealth ? new VenueHealthCheck(settings.venueHealth, this.client, logger, this.now) : null;
   }
 
   get mode(): TelegraphMode {

@@ -4,7 +4,7 @@ import type { Execution, RecordedFill } from '../engine/Execution.js';
 import { UserError } from '../engine/ExecutionManager.js';
 import { parseExecutionBody } from './routes.js';
 import { AuthError, type Caller } from './auth.js';
-import { buildReceipt, executionView, liquidityView, telegraphView, fillView, isFinished, type ExecutionSnapshot, type VenueInfo } from './receipt.js';
+import { buildReceipt, executionView, liquidityView, telegraphView, venueView, fillView, isFinished, type ExecutionSnapshot, type VenueInfo } from './receipt.js';
 import { fingerprint, validIdempotencyKey, type Idempotency } from './idempotency.js';
 
 export interface V1Deps {
@@ -130,6 +130,7 @@ export function registerV1(app: FastifyInstance, d: V1Deps): void {
           reasons: r.reasons,
           price: telegraphView(r.telegraph ?? undefined),
           liquidity: liquidityView(r.liquidity),
+          venue: venueView(r.venue ?? undefined),
           fulfilmentCostUsd: r.fulfilmentCostUsd,
           proof: 'Every paid answer is listed at /api/telegraph/checks and can be re-checked at /api/telegraph/verify/{signalHash}.',
         };

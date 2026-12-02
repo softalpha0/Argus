@@ -42,7 +42,21 @@ export interface TgLiquidityView {
 }
 
 /** The pre-trade check fields at the top level, plus the deadline re-check and the liquidity plan. */
-export type TgExecutionView = Partial<TgCheckView> & { preCross: TgCheckView | null; liquidity: TgLiquidityView | null };
+/** Strike's order-book API, checked by a partner miner (MONEY OWED) before the order. */
+export interface TgVenueView {
+  intent: string;
+  params: { url: string };
+  status: 'healthy' | 'degraded' | 'down' | 'unavailable';
+  reason: string;
+  statusCode: number | null;
+  latencyMs: number | null;
+  checkedBy: { partner: string; minerId: string | null };
+  totalCostUsd: number;
+  signalHash: string | null;
+  receiptHash: string | null;
+}
+
+export type TgExecutionView = Partial<TgCheckView> & { preCross: TgCheckView | null; liquidity: TgLiquidityView | null; venue?: TgVenueView | null };
 
 export interface LedgerEntry {
   id: string;
@@ -53,7 +67,7 @@ export interface LedgerEntry {
   symbol?: string;
   side: 'buy' | 'sell';
   size: string;
-  kind: 'pre-trade' | 'liquidity' | 'pre-cross' | 'risk-check';
+  kind: 'pre-trade' | 'liquidity' | 'pre-cross' | 'risk-check' | 'venue-health';
   intent: string;
   params: Record<string, unknown>;
   status: string;

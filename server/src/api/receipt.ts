@@ -2,6 +2,7 @@ import type { ExecutionReport } from '../report/Report.js';
 import type { RecordedFill } from '../engine/Execution.js';
 import type { TelegraphCheck } from '../telegraph/Telegraph.js';
 import type { LiquidityPlan } from '../telegraph/liquidity.js';
+import type { VenueHealth } from '../telegraph/venueHealth.js';
 
 export const RECEIPT_SCHEMA = 'argus.receipt.v1';
 
@@ -45,6 +46,7 @@ export interface ExecutionMeta {
   telegraph?: TelegraphCheck;
   telegraphPreCross?: TelegraphCheck;
   telegraphLiquidity?: LiquidityPlan;
+  telegraphVenue?: VenueHealth;
 }
 
 /** The Telegraph price check as v1 reports it: what was bought, from whom, for how much, and how it compared. */
@@ -95,8 +97,29 @@ export function telegraphWithPreCross(meta: ExecutionMeta) {
   const main = telegraphView(meta.telegraph);
   const preCross = telegraphView(meta.telegraphPreCross);
   const liquidity = liquidityView(meta.telegraphLiquidity);
-  if (!main && !preCross && !liquidity) return null;
-  return { ...(main ?? {}), preCross, liquidity };
+  const venue = venueView(meta.telegraphVenue);
+  if (!main && !preCross && !liquidity && !venue) return null;
+  return { ...(main ?? {}), preCross, liquidity, venue };
+}
+
+/** The venue health check: who checked which endpoint, what they found, and the receipt. */
+export function venueView(v: VenueHealth | undefined) {
+  if (!v) return null;
+  const a = v.answer;
+  return {
+    intent: v.intent,
+    params: v.params,
+    status: v.status,
+    reason: v.reason,
+    statusCode: v.statusCode,
+    latencyMs: v.latencyMs,
+    checkedBy: { partner: v.partner, minerId: a?.minerId ?? v.minerId },
+    checkedAt: v.checkedAt,
+    totalCostUsd: v.totalCostUsd,
+    signalHash: a?.signalHash ?? null,
+    receiptHash: a?.receiptHash ?? null,
+    txHash: a?.txHash ?? null,
+  };
 }
 
 /** The liquidity plan, with each paid answer reduced to who answered, what and its receipt. */

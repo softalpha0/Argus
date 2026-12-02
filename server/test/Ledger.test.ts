@@ -198,6 +198,11 @@ describe('verifySignal', () => {
     expect(await verifySignal('https://n', { ...rec, minerId: '9999' }, { fetch: node(null) })).toMatchObject({ ok: false, error: 'miner differs' });
   });
 
+  it("doesn't compare a non-numeric answer (the venue check's status) as a value", async () => {
+    const r = await verifySignal('n', { ...rec, intent: 'API_HEALTH_CHECK_GENERAL', value: 'healthy' }, { fetch: async () => json(signal({ signal: { signal_hash: hash(11), subnet_id: '32005', intent_id: 'API_HEALTH_CHECK_GENERAL' } })) });
+    expect(r).toMatchObject({ ok: true, value: null, intent: true });
+  });
+
   it('retries a slow node, and reports an unreachable node as not checked rather than a mismatch', async () => {
     let n = 0;
     const flaky = vi.fn(async () => {

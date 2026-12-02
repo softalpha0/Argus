@@ -2,7 +2,7 @@ import { usd } from '../lib/format';
 import { shortHash, signalUrl, type TgAnswer, type TgCheckView, type TgExecutionView } from '../lib/telegraph';
 
 const tone = (s: string | undefined) =>
-  s === 'pass' || s === 'keep' ? 'text-emerald-400' : s === 'blocked' || s === 'refuse' ? 'text-rose-400' : s === 'patient' ? 'text-amber-300' : 'text-neutral-400';
+  s === 'pass' || s === 'keep' || s === 'healthy' ? 'text-emerald-400' : s === 'blocked' || s === 'refuse' || s === 'down' ? 'text-rose-400' : s === 'patient' || s === 'degraded' ? 'text-amber-300' : 'text-neutral-400';
 
 function Hash({ h, label }: { h: string | null; label?: string }) {
   if (!h) return <span className="text-neutral-600">—</span>;
@@ -74,7 +74,8 @@ export default function TelegraphPanel({ t }: { t: TgExecutionView | null | unde
   if (!t) return null;
   const main = t.intent ? (t as unknown as TgCheckView) : null;
   const liq = t.liquidity;
-  const total = (main?.totalCostUsd ?? 0) + (liq?.market?.totalCostUsd ?? 0) + (t.preCross?.totalCostUsd ?? 0);
+  const venue = t.venue;
+  const total = (main?.totalCostUsd ?? 0) + (liq?.market?.totalCostUsd ?? 0) + (t.preCross?.totalCostUsd ?? 0) + (venue?.totalCostUsd ?? 0);
   return (
     <section className="grid gap-4 rounded-lg border border-ink-700 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -98,6 +99,21 @@ export default function TelegraphPanel({ t }: { t: TgExecutionView | null | unde
             <div><dt className="eyebrow">On-chain pool</dt><dd className="font-mono tabular-nums">{usd(liq.market?.liquidityUsd, 0)}</dd></div>
           </dl>
           {liq.market && <Answers answers={liq.market.answers} kind="liquidity" />}
+        </div>
+      )}
+      {venue && (
+        <div className="grid gap-2 border-t border-ink-700 pt-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm text-neutral-200">Venue health, checked by {venue.checkedBy.partner}</h3>
+            <span className={`font-mono text-xs uppercase ${tone(venue.status)}`}>{venue.status}</span>
+          </div>
+          <p className="text-xs text-neutral-500">{venue.reason}. A partner miner on Telegraph (miner {venue.checkedBy.minerId ?? '—'}) probed Strike's order-book API; a venue that is down stops the order.</p>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+            <div><dt className="eyebrow">HTTP</dt><dd className="font-mono tabular-nums">{venue.statusCode ?? '—'}</dd></div>
+            <div><dt className="eyebrow">Latency</dt><dd className="font-mono tabular-nums">{venue.latencyMs != null ? `${venue.latencyMs} ms` : '—'}</dd></div>
+            <div><dt className="eyebrow">Signal</dt><dd><Hash h={venue.signalHash} /></dd></div>
+            <div><dt className="eyebrow">Cost</dt><dd className="font-mono tabular-nums">${venue.totalCostUsd.toFixed(2)}</dd></div>
+          </dl>
         </div>
       )}
       {t.preCross && (
