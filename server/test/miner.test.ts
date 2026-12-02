@@ -144,8 +144,9 @@ describe('telegraph/miner.yaml', () => {
     expect(yaml).not.toMatch(/api_key|secret|TELEGRAPH_MINER_API_KEY/i);
   });
 
-  it('uses the miner id Argus excludes from its own price checks', () => {
-    const id = /^id: (\d+)$/m.exec(yaml)![1];
-    expect(loadConfig({}).telegraph.selfMinerId).toBe(id);
+  it('excludes its own miner by registration id (the node retired YAML ids on 2 Dec)', () => {
+    // The YAML keeps its original id: its hash is registered on-chain. The node now addresses miners by registration id.
+    expect(/^id: (\d+)$/m.exec(yaml)![1]).toBe('7311042');
+    expect(loadConfig({}).telegraph.selfMinerId).toBe('6262');
   });
 });

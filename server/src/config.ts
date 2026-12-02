@@ -111,7 +111,7 @@ function liquiditySettings(env: NodeJS.ProcessEnv, symbol: string): LiquiditySet
   return {
     pool: pool || DEFAULT_LIQUIDITY_POOL,
     chain: env.TELEGRAPH_LIQUIDITY_CHAIN?.trim() || 'ethereum',
-    preferredMiners: (env.TELEGRAPH_LIQUIDITY_MINERS ?? '77081,9002').split(',').map((x) => x.trim()).filter(Boolean),
+    preferredMiners: (env.TELEGRAPH_LIQUIDITY_MINERS ?? '5059,6121').split(',').map((x) => x.trim()).filter(Boolean),
     quorum: intVar(env, 'TELEGRAPH_LIQUIDITY_QUORUM', 2),
     agreePct: Number(decimalVar(env, 'TELEGRAPH_LIQUIDITY_AGREE_PCT', '10')),
     minPoolLiquidityUsd: intVar(env, 'TELEGRAPH_MIN_POOL_LIQUIDITY_USD', 5_000_000),
@@ -137,10 +137,10 @@ function telegraphSettings(env: NodeJS.ProcessEnv, dataDir: string, strikeEnv: S
     quorum: intVar(env, 'TELEGRAPH_QUORUM', 3),
     outlierBps: Number(decimalVar(env, 'TELEGRAPH_OUTLIER_BPS', '25')),
     // Argus's own miner (telegraph/miner.yaml), never asked, so Argus does not confirm its own data.
-    selfMinerId: env.TELEGRAPH_SELF_MINER_ID?.trim() || '7311042',
+    selfMinerId: env.TELEGRAPH_SELF_MINER_ID?.trim() || '6262',
     // Top CRYPTO_PRICE_USD miners on 30 Nov 2026 (Bitstamp, Coinbase, Nightshift, Preflight, ChainSight),
     // asked directly when the node's listing can't be loaded.
-    fallbackMiners: (env.TELEGRAPH_PRICE_MINERS ?? '32005,32002,914004,20260828,302').split(',').map((x) => x.trim()).filter(Boolean),
+    fallbackMiners: (env.TELEGRAPH_PRICE_MINERS ?? '2867,2864,6236,6255,6204').split(',').map((x) => x.trim()).filter(Boolean),
     preCrossTimeoutMs: intVar(env, 'TELEGRAPH_PRECROSS_TIMEOUT_MS', 20000),
     liquidity: liquiditySettings(env, symbol),
     maxPaymentMicroUsdc: maxPayment,

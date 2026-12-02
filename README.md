@@ -322,9 +322,9 @@ Argus also sells data to the Telegraph network. It is a miner for `CRYPTO_PRICE_
 - **Refusals:** a one-sided, crossed or stale book is refused with HTTP 503, and an unsupported symbol with 400, never a guess. Confidence drops for a wide, old or resyncing book.
 - **Protection:** a per-caller rate limit (HTTP 429).
 - **Proof:** requests served are counted on the proof page (`argusMiner` in `/api/telegraph/summary`).
-- **No self-checking:** Argus never asks its own miner (id `7311042`) during its own price checks.
+- **No self-checking:** Argus never asks its own miner (id `6262`) during its own price checks.
 
-On 30 Nov the endpoint's answers were within 15 to 24 bps of CoinGecko spot for all five assets; Telegraph scores this intent with a 100 bps tolerance. Registered on 30 Nov 2026 from the owner's wallet at https://anjoman.ai/dashboard/earn: **registration ID `6262`** (miner id `7311042`, slug `argus-strike-price`, floor $0.01, YAML hash `0x40175ef9…e36790`). Status: **active**, `CRYPTO_PRICE_USD` approved and routable after Telegraph graded its first answers (2 asked, 2 passed). Check it with `GET https://devnode.telegraphprotocol.com/api/miners/6262`.
+On 30 Nov the endpoint's answers were within 15 to 24 bps of CoinGecko spot for all five assets; Telegraph scores this intent with a 100 bps tolerance. Registered on 30 Nov 2026 from the owner's wallet at https://anjoman.ai/dashboard/earn: **registration ID `6262`**, which is its miner id since the node retired YAML ids on 2 Dec (YAML id `7311042`, slug `argus-strike-price`, floor $0.01, YAML hash `0x40175ef9…e36790`). Status: **active**, `CRYPTO_PRICE_USD` approved and routable after Telegraph graded its first answers (2 asked, 2 passed). Check it with `GET https://devnode.telegraphprotocol.com/api/miners/6262`.
 
 ## Run it yourself
 
