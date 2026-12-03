@@ -146,7 +146,10 @@ export function liquidityEntry(id: string, at: number, p: LiquidityPlan, ctx: Or
 
 /** The venue health check as a ledger entry: the partner miner's answer, with its status as the value. */
 export function venueHealthEntry(id: string, v: VenueHealth, ctx: OrderContext, decision: string, saved: boolean): LedgerEntry {
-  const answers = v.answer ? [{ ...ledgerAnswer(v.answer), minerName: v.answer.minerName ?? v.partner, value: v.answer.ok && v.status !== 'unavailable' ? v.status : null }] : [];
+  const answers: LedgerAnswer[] = v.answer ? [{ ...ledgerAnswer(v.answer), minerName: v.answer.minerName ?? v.partner, value: v.answer.ok && v.status !== 'unavailable' ? v.status : null }] : [];
+  // Strike's 24-hour uptime from the same partner (SLA_COMPLIANCE_GENERAL), listed as its own paid answer.
+  const up = v.uptime;
+  if (up?.answer) answers.push({ ...ledgerAnswer(up.answer), minerName: `${up.answer.minerName ?? v.partner} (24h uptime)`, value: up.uptimePct !== null ? `${up.uptimePct}% uptime` : null });
   return {
     id,
     at: v.checkedAt,

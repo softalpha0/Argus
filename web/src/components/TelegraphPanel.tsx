@@ -120,6 +120,14 @@ export default function TelegraphPanel({ t }: { t: TgExecutionView | null | unde
             <div><dt className="eyebrow">Signal</dt><dd><Hash h={venue.signalHash} /></dd></div>
             <div><dt className="eyebrow">Cost</dt><dd className="font-mono tabular-nums">${venue.totalCostUsd.toFixed(2)}</dd></div>
           </dl>
+          {venue.uptime && (
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+              <div><dt className="eyebrow">24h uptime</dt><dd className="font-mono tabular-nums">{venue.uptime.uptimePct != null ? `${venue.uptime.uptimePct}%` : '—'}</dd></div>
+              <div><dt className="eyebrow">Reference target</dt><dd className="font-mono tabular-nums">{venue.uptime.targetPct != null ? `${venue.uptime.targetPct}%` : '—'}</dd></div>
+              <div><dt className="eyebrow">Signal</dt><dd><Hash h={venue.uptime.signalHash} /></dd></div>
+              <div><dt className="eyebrow">Probes</dt><dd><a className="link font-mono text-xs" href={venue.uptime.probes} target="_blank" rel="noreferrer">every probe ↗</a></dd></div>
+            </dl>
+          )}
         </div>
       )}
       {t.preCross && (

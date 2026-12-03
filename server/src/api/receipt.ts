@@ -2,7 +2,7 @@ import type { ExecutionReport } from '../report/Report.js';
 import type { RecordedFill } from '../engine/Execution.js';
 import type { TelegraphCheck } from '../telegraph/Telegraph.js';
 import type { LiquidityPlan } from '../telegraph/liquidity.js';
-import type { VenueHealth } from '../telegraph/venueHealth.js';
+import { VENUE_UPTIME_PROBES, type VenueHealth } from '../telegraph/venueHealth.js';
 
 export const RECEIPT_SCHEMA = 'argus.receipt.v1';
 
@@ -120,6 +120,19 @@ export function venueView(v: VenueHealth | undefined) {
     signalHash: a?.signalHash ?? null,
     receiptHash: a?.receiptHash ?? null,
     txHash: a?.txHash ?? null,
+    uptime: v.uptime
+      ? {
+          intent: v.uptime.intent,
+          params: v.uptime.params,
+          uptimePct: v.uptime.uptimePct,
+          targetPct: v.uptime.targetPct,
+          compliant: v.uptime.compliant,
+          costUsd: v.uptime.costUsd,
+          signalHash: v.uptime.answer?.signalHash ?? null,
+          receiptHash: v.uptime.answer?.receiptHash ?? null,
+          probes: VENUE_UPTIME_PROBES,
+        }
+      : null,
   };
 }
 

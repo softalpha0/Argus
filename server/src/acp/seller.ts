@@ -113,7 +113,7 @@ export function deliverable(r: RiskCheckResult, publicUrl: string, opts: { misma
       market: m ? { intent: m.intent, params: m.params, liquidityUsd: m.liquidityUsd, miners: m.answers.filter((a) => a.ok).map((a) => ({ miner: a.minerName ?? a.minerId, liquidityUsd: liquidityOf(a), ...paid(a) })) } : null,
     },
     venue: r.venue
-      ? { intent: r.venue.intent, params: r.venue.params, status: r.venue.status, reason: r.venue.reason, checkedBy: r.venue.partner, via: r.venue.via, miners: r.venue.answer?.ok ? [{ miner: r.venue.answer.minerName ?? r.venue.partner, ...paid(r.venue.answer) }] : [] }
+      ? { intent: r.venue.intent, params: r.venue.params, status: r.venue.status, reason: r.venue.reason, checkedBy: r.venue.partner, via: r.venue.via, miners: r.venue.answer?.ok ? [{ miner: r.venue.answer.minerName ?? r.venue.partner, ...paid(r.venue.answer) }] : [], uptime: r.venue.uptime?.answer?.ok ? { intent: r.venue.uptime.intent, params: r.venue.uptime.params, uptimePct: r.venue.uptime.uptimePct, targetPct: r.venue.uptime.targetPct, miners: [{ miner: r.venue.uptime.answer.minerName ?? r.venue.partner, ...paid(r.venue.uptime.answer) }] } : null }
       : null,
     proof: `${publicUrl}/#/telegraph`,
   };

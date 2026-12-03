@@ -125,11 +125,14 @@ function venueHealthSettings(env: NodeJS.ProcessEnv, strikeEnv: StrikeEnv): Venu
   const miner = (env.TELEGRAPH_VENUE_HEALTH_MINER ?? '6198').trim();
   if (!miner || ['off', 'false', '0', 'no'].includes(miner.toLowerCase())) return null;
   const direct = (env.TELEGRAPH_VENUE_HEALTH_DIRECT ?? 'https://moneyowed.vercel.app/api-health').trim();
+  // MONEY OWED's SLA miner measures Strike's API uptime from its own once-a-minute probes (since 3 Dec 2026).
+  const uptime = (env.TELEGRAPH_VENUE_UPTIME_SERVICE ?? 'strike finance api').trim();
   return {
     minerId: miner,
     partner: env.TELEGRAPH_VENUE_HEALTH_PARTNER?.trim() || 'MONEY OWED',
     restUrl: HOSTS[strikeEnv].rest,
     directUrl: !direct || ['off', 'false', '0', 'no'].includes(direct.toLowerCase()) ? null : direct,
+    uptimeService: !uptime || ['off', 'false', '0', 'no'].includes(uptime.toLowerCase()) ? null : uptime,
   };
 }
 

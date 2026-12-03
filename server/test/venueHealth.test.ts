@@ -27,6 +27,27 @@ const HEALTHY = { summary: 'https://api.strikefinance.org/v2/l3/snapshot?symbol=
 const DEGRADED = { summary: 'https://api.strikefinance.org/price is DEGRADED: HTTP 404 in 224 ms, text/html.', check: { result: 'degraded', reasons: ['client error HTTP 404'] }, healthy: false, is_up: true, status_code: 404, latency_ms: 224 };
 const DOWN = { summary: 'api.strikefinance.org is DOWN: connection refused.', check: { result: 'down' }, healthy: false, is_up: false, status_code: null, latency_ms: null };
 
+describe('Strike uptime from MONEY OWED', () => {
+  const answer = (over: Partial<TelegraphAnswer>): TelegraphAnswer => ({ intent: VENUE_HEALTH_INTENT, params: {}, requestedMinerId: '6198', ok: true, httpStatus: 200, error: null, result: HEALTHY, price: null, costUsd: 0.01, minerId: '6198', minerName: 'MONEY OWED', signalHash: '0xsig', receiptHash: '0xrec', txHash: null, receipt: null, durationMs: 900, ...over });
+  it('asks the SLA miner for the last 24 hours alongside the health check, adds its cost and notes the figure', async () => {
+    const ask = vi.fn(async (intent: string) =>
+      intent === 'SLA_COMPLIANCE_GENERAL'
+        ? answer({ result: { service: 'Strike Finance API', uptime_pct: 100, sla_target_pct: 99.9, compliant: true, period: 'last 24 hours' }, signalHash: '0xup' })
+        : answer({}),
+    );
+    const cfg = { minerId: '6198', partner: 'MONEY OWED', restUrl: 'https://api.strikefinance.org', uptimeService: 'strike finance api' };
+    const r = await new VenueHealthCheck(cfg, { ask }, log, () => NOW).check('BTC-USD');
+    expect(ask).toHaveBeenCalledWith('SLA_COMPLIANCE_GENERAL', { service: 'strike finance api', period: 'last 24 hours' }, '6198');
+    expect(r.uptime).toMatchObject({ uptimePct: 100, targetPct: 99.9, compliant: true, costUsd: 0.01 });
+    expect(r.totalCostUsd).toBeCloseTo(0.02);
+    expect(r.reason).toMatch(/uptime over the last 24 hours: 100% \(MONEY OWED's once-a-minute probes, reference target 99.9%\)/);
+    // Not configured: not asked.
+    const plain = vi.fn(async () => answer({}));
+    expect((await new VenueHealthCheck({ ...cfg, uptimeService: null }, { ask: plain }, log, () => NOW).check('BTC-USD')).uptime).toBeUndefined();
+    expect(plain).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('reading an API health answer', () => {
   it('reads healthy, degraded and down, however the node wraps it', () => {
     expect(readHealth(HEALTHY)).toMatchObject({ status: 'healthy', statusCode: 200, latencyMs: 132 });
@@ -71,7 +92,8 @@ describe('reading an API health answer', () => {
   });
 
   it('is on by default with MONEY OWED (registration id 6198) on the venue Argus trades, and can be turned off', () => {
-    expect(loadConfig({ STRIKE_ENV: 'mainnet' }).telegraph.venueHealth).toEqual({ minerId: '6198', partner: 'MONEY OWED', restUrl: 'https://api.strikefinance.org', directUrl: 'https://moneyowed.vercel.app/api-health' });
+    expect(loadConfig({ STRIKE_ENV: 'mainnet' }).telegraph.venueHealth).toEqual({ minerId: '6198', partner: 'MONEY OWED', restUrl: 'https://api.strikefinance.org', directUrl: 'https://moneyowed.vercel.app/api-health', uptimeService: 'strike finance api' });
+    expect(loadConfig({ TELEGRAPH_VENUE_UPTIME_SERVICE: 'off' }).telegraph.venueHealth?.uptimeService).toBeNull();
     expect(loadConfig({ TELEGRAPH_VENUE_HEALTH_DIRECT: 'off' }).telegraph.venueHealth?.directUrl).toBeNull();
     expect(loadConfig({ STRIKE_ENV: 'testnet' }).telegraph.venueHealth?.restUrl).toBe('https://api-v2-testnet.strikefinance.org');
     expect(loadConfig({ TELEGRAPH_VENUE_HEALTH_MINER: 'off' }).telegraph.venueHealth).toBeNull();

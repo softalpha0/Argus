@@ -56,6 +56,8 @@ export interface TgVenueView {
   totalCostUsd: number;
   signalHash: string | null;
   receiptHash: string | null;
+  /** Strike's API uptime over the last 24 hours from the partner's probes (SLA_COMPLIANCE_GENERAL, paid). */
+  uptime?: { uptimePct: number | null; targetPct: number | null; compliant: boolean | null; costUsd: number; signalHash: string | null; receiptHash: string | null; probes: string } | null;
 }
 
 export type TgExecutionView = Partial<TgCheckView> & { preCross: TgCheckView | null; liquidity: TgLiquidityView | null; venue?: TgVenueView | null };

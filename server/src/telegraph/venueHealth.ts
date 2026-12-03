@@ -13,6 +13,11 @@ import type { Logger } from 'pino';
 import type { TelegraphAnswer } from './Telegraph.js';
 
 export const VENUE_HEALTH_INTENT = 'API_HEALTH_CHECK_GENERAL';
+/** Strike's API uptime over the last 24 hours, from MONEY OWED's own probes (its SLA miner; this intent has a live schema). */
+export const VENUE_UPTIME_INTENT = 'SLA_COMPLIANCE_GENERAL';
+export const VENUE_UPTIME_PERIOD = 'last 24 hours';
+/** Every probe behind the uptime figure, public. */
+export const VENUE_UPTIME_PROBES = 'https://moneyowed.vercel.app/miner/probes/strike';
 
 export interface VenueHealthSettings {
   /** The partner miner's registration id (MONEY OWED: 6198). */
@@ -23,6 +28,19 @@ export interface VenueHealthSettings {
   restUrl: string;
   /** The partner's own public endpoint for the same check (`?url=`), used when Telegraph can't route the ask; null for none. */
   directUrl?: string | null;
+  /** The `service` asked of the partner's SLA miner for Strike's uptime (null or unset: not asked). */
+  uptimeService?: string | null;
+}
+
+/** Strike's API uptime as the partner measured it: informational, it doesn't stop an order on its own. */
+export interface VenueUptime {
+  intent: string;
+  params: { service: string; period: string };
+  uptimePct: number | null;
+  targetPct: number | null;
+  compliant: boolean | null;
+  answer: TelegraphAnswer | null;
+  costUsd: number;
 }
 
 /** healthy: 2xx, fast, valid JSON. degraded: answering but not healthy. down: not answering or 5xx. unavailable: no usable answer. */
@@ -41,6 +59,8 @@ export interface VenueHealth {
   /** telegraph: a paid answer with a receipt. direct: from the partner's own endpoint, unpaid, no receipt. */
   via: 'telegraph' | 'direct' | null;
   answer: TelegraphAnswer | null;
+  /** Strike's 24-hour uptime from the partner's probes, paid through Telegraph; null when not asked. */
+  uptime?: VenueUptime | null;
   checkedAt: number;
   totalCostUsd: number;
 }
@@ -128,7 +148,41 @@ export class VenueHealthCheck {
     return { ...base, status: h.status, reason, statusCode: h.statusCode, latencyMs: h.latencyMs, via: 'direct', answer, totalCostUsd: 0 };
   }
 
+  /** Asks the partner's SLA miner for Strike's API uptime over the last 24 hours; never throws. */
+  private async uptime(): Promise<VenueUptime | null> {
+    const service = this.config.uptimeService;
+    if (!service) return null;
+    const params = { service, period: VENUE_UPTIME_PERIOD };
+    let answer: TelegraphAnswer | null = null;
+    try {
+      answer = await this.client.ask(VENUE_UPTIME_INTENT, params, this.config.minerId);
+    } catch (err) {
+      this.logger.warn({ err: (err as Error).message }, 'venue uptime ask failed');
+      return { intent: VENUE_UPTIME_INTENT, params, uptimePct: null, targetPct: null, compliant: null, answer: null, costUsd: 0 };
+    }
+    const r = answer.ok ? answer.result : null;
+    return {
+      intent: VENUE_UPTIME_INTENT,
+      params,
+      uptimePct: num(find(r, ['uptime_pct'])),
+      targetPct: num(find(r, ['sla_target_pct'])),
+      compliant: bool(find(r, ['compliant'])),
+      answer,
+      costUsd: answer.ok ? (answer.costUsd ?? 0) : 0,
+    };
+  }
+
   async check(symbol: string): Promise<VenueHealth> {
+    const [health, uptime] = await Promise.all([this.health(symbol), this.uptime()]);
+    if (!uptime) return health;
+    const note =
+      uptime.uptimePct !== null
+        ? `; Strike's API uptime over the last 24 hours: ${uptime.uptimePct}% (${this.config.partner}'s once-a-minute probes${uptime.targetPct !== null ? `, reference target ${uptime.targetPct}%` : ''})`
+        : '';
+    return { ...health, reason: health.reason + note, uptime, totalCostUsd: health.totalCostUsd + uptime.costUsd };
+  }
+
+  private async health(symbol: string): Promise<VenueHealth> {
     const url = venueUrl(this.config.restUrl, symbol);
     const base = { intent: VENUE_HEALTH_INTENT, params: { url }, partner: this.config.partner, minerId: this.config.minerId, checkedAt: this.now() };
     let answer: TelegraphAnswer | null = null;
