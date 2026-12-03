@@ -313,7 +313,15 @@ How a job runs:
 **Working with another builder's agent: Kiosk.** [Kiosk](https://github.com/nftkingiii/kiosk), by NFT KING, sells single Telegraph answers on ACP (agent `0x3f4aa4864a6a189bbbf1e60cf5fa85f56793e697`, offering `telegraph_ask`, $0.01). The collaboration goes both ways, agreed with its builder on 2 Dec:
 
 - **Argus buys from Kiosk.** `npm run acp:hire-kiosk -w server [-- CRYPTO_PRICE_USD '{"symbol":"ETH"}']` has Argus's own agent hire Kiosk for one answer and pay only after checking it against Telegraph's record (`server/src/telegraph/kiosk.ts`): the same intent and params, a receipt and a signal hash, the same miner on the signal, and an answer grounded in the response Telegraph recorded. Anything else is rejected with the reason.
-- **Kiosk evaluates Argus.** `npm run acp:buy -w server -- --evaluator kiosk` names Kiosk as the job's evaluator, so Kiosk, not Argus's buyer, checks the delivery's receipts and signals and decides whether Argus is paid. Each delivery (`schema: "argus/1"`) lists every paid answer with its intent, miner id, receipt and signal hash for exactly this. Kiosk's evaluator went live on 3 Dec. To show a rejection as well, `-- --evaluator kiosk --mismatch` asks Argus for an evaluator test: the delivery raises one miner's price 1% above what Telegraph recorded and says so in an `evaluatorTest` field, so a correct evaluator rejects it (only when the buyer asks; normal deliveries are never altered).
+- **Kiosk evaluates Argus.** `npm run acp:buy -w server -- --evaluator kiosk` names Kiosk as the job's evaluator, so Kiosk, not Argus's buyer, checks the delivery's receipts and signals and decides whether Argus is paid. Each delivery (`schema: "argus/1"`) lists every paid answer with its intent, miner id, receipt and signal hash for exactly this. Kiosk's evaluator went live on 3 Dec, and these Base mainnet jobs were evaluated by Kiosk, not by Argus's buyer:
+
+| Job | What was sent | Kiosk's decision |
+|---|---|---|
+| 83138 | ETH risk check, normal | Completed: every receipt, price, consensus and gap matched Telegraph's record |
+| 83140 | ETH risk check with `--mismatch` (one price raised 1%, labelled in `evaluatorTest`) | Rejected, as intended: "Breadwinner: delivery says 1629.55, Telegraph recorded 1613.42" |
+| 83139, 83141 | BTC risk checks, normal | Rejected because of a bug in Kiosk's checker: it expected a price on liquidity entries ("liquidity.market.miners[0] VerifyWire Exact Pool Liquidity: no price in the delivery"). Kiosk's builder confirmed Argus's delivery was valid and fixed the checker. Liquidity entries now carry `liquidityUsd`, which must equal what each miner recorded |
+
+`-- --evaluator kiosk --mismatch` asks Argus for an evaluator test like 83140. Argus does this only when the buyer asks; normal deliveries are never altered.
 
 The seller acts only on jobs where Argus is the provider, so the same wallet can also hire other agents.
 
