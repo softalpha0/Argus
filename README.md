@@ -319,7 +319,8 @@ How a job runs:
 |---|---|---|
 | 83138 | ETH risk check, normal | Completed: every receipt, price, consensus and gap matched Telegraph's record |
 | 83140 | ETH risk check with `--mismatch` (one price raised 1%, labelled in `evaluatorTest`) | Rejected, as intended: "Breadwinner: delivery says 1629.55, Telegraph recorded 1613.42" |
-| 83139, 83141 | BTC risk checks, normal | Rejected because of a bug in Kiosk's checker: it expected a price on liquidity entries ("liquidity.market.miners[0] VerifyWire Exact Pool Liquidity: no price in the delivery"). Kiosk's builder confirmed Argus's delivery was valid and fixed the checker. Liquidity entries now carry `liquidityUsd`, which must equal what each miner recorded |
+| 83139, 83141, 83142, 83143 | BTC risk checks, normal | Rejected by Kiosk's checker, not by Argus's data: first it expected a price on liquidity entries ("liquidity.market.miners[0] VerifyWire Exact Pool Liquidity: no price in the delivery"), then a stricter rule that Kiosk relaxed at 06:00 UTC. Kiosk's builder confirmed Argus's deliveries were valid; every value matched Telegraph's record |
+| 83144 | BTC risk check, normal, after Kiosk's fix | Completed: prices, consensus, gap and both liquidity answers (`liquidityUsd` per entry) matched Telegraph's record |
 
 `-- --evaluator kiosk --mismatch` asks Argus for an evaluator test like 83140. Argus does this only when the buyer asks; normal deliveries are never altered.
 
