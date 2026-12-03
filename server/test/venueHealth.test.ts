@@ -34,6 +34,11 @@ describe('reading an API health answer', () => {
     expect(readHealth(DOWN).status).toBe('down');
     expect(readHealth({ execution: { response: { status_code: 503 } } }).status).toBe('down');
     expect(readHealth({ answer: 'looks fine' }).status).toBe('unavailable');
+    // MONEY OWED's short answer through Telegraph is one sentence (paid ask, 3 Dec 2026).
+    expect(readHealth({ answer: 'https://api.strikefinance.org/v2/l3/snapshot?symbol=BTC-USD is healthy: it answered HTTP 200 in 137 ms with application/json, and the body is valid JSON' })).toMatchObject({ status: 'healthy', statusCode: 200, latencyMs: 137 });
+    expect(readHealth({ answer: 'https://x.test/api is degraded: it answered HTTP 404 in 220 ms with text/html' })).toMatchObject({ status: 'degraded', statusCode: 404, latencyMs: 220 });
+    expect(readHealth({ answer: 'https://x.test/api is down: it did not answer (connection refused)' })).toMatchObject({ status: 'down', statusCode: null });
+    expect(readHealth({ answer: 'https://x.test/api was not checked: private address' }).status).toBe('unavailable');
     expect(venueUrl('https://api.strikefinance.org/', 'ETH-USD')).toBe('https://api.strikefinance.org/v2/l3/snapshot?symbol=ETH-USD');
   });
 
@@ -42,7 +47,8 @@ describe('reading an API health answer', () => {
     const ask = vi.fn(async () => answer({}));
     const vh = new VenueHealthCheck({ minerId: '6198', partner: 'MONEY OWED', restUrl: 'https://api.strikefinance.org' }, { ask }, log, () => NOW);
     const ok = await vh.check('BTC-USD');
-    expect(ask).toHaveBeenCalledWith(VENUE_HEALTH_INTENT, { url: 'https://api.strikefinance.org/v2/l3/snapshot?symbol=BTC-USD' }, '6198');
+    // The node has no input schema for this intent, so the URL goes in a free-form query (params are kept for the record).
+    expect(ask).toHaveBeenCalledWith(VENUE_HEALTH_INTENT, { url: 'https://api.strikefinance.org/v2/l3/snapshot?symbol=BTC-USD' }, '6198', { query: 'Is this API healthy? https://api.strikefinance.org/v2/l3/snapshot?symbol=BTC-USD' });
     expect(ok).toMatchObject({ status: 'healthy', statusCode: 200, latencyMs: 132, totalCostUsd: 0.01, reason: expect.stringMatching(/checked by MONEY OWED.*healthy/) });
     const unanswered = new VenueHealthCheck(vh.config, { ask: async () => answer({ ok: false, httpStatus: 504, error: 'miner timed out', costUsd: null }) }, log);
     expect(await unanswered.check('BTC-USD')).toMatchObject({ status: 'unavailable', totalCostUsd: 0, reason: expect.stringMatching(/going ahead/) });

@@ -236,7 +236,11 @@ export class TelegraphClient {
     return this.spentMicro;
   }
 
-  async ask(intent: string, params: Record<string, unknown>, minerId: string | null = null): Promise<TelegraphAnswer> {
+  /**
+   * One paid ask. `opts.query` sends a free-form question instead of `params`, for intents the node has no input
+   * schema for (it answers 400 no_input_schema to params and extracts what it needs from the query text).
+   */
+  async ask(intent: string, params: Record<string, unknown>, minerId: string | null = null, opts: { query?: string } = {}): Promise<TelegraphAnswer> {
     const started = this.now();
     const answer: TelegraphAnswer = {
       intent,
@@ -277,7 +281,7 @@ export class TelegraphClient {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             // Ask the node to give up on the miner a little before our own limit.
-            body: JSON.stringify({ intent, params, deadline_ms: Math.min(Math.max(limitMs - 3000, 2000), 60_000) }),
+            body: JSON.stringify({ intent, ...(opts.query ? { query: opts.query } : { params }), deadline_ms: Math.min(Math.max(limitMs - 3000, 2000), 60_000) }),
             signal: AbortSignal.timeout(limitMs),
           }),
           new Promise<never>((_, reject) => {

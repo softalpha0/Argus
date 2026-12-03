@@ -4,9 +4,10 @@
  * snapshot for the market being traded. A venue that is down stops the order in enforce mode; a degraded one is noted.
  * The partner miner being unreachable never blocks a trade on its own: one outside source isn't a reason to refuse.
  *
- * On 2 Dec the Telegraph node refused this intent (400 no_input_schema: no input format is registered for it yet), so
- * when the paid ask fails, Argus asks MONEY OWED's own public endpoint for the same check. That answer is labelled
- * "direct": not paid through Telegraph, with no receipt. The Telegraph route takes over by itself once the node routes it.
+ * The node has no input schema for this intent, so it refuses `params` (400 no_input_schema) and takes the URL inside a
+ * free-form `query` instead (found by MONEY OWED's builder on 3 Dec). Through Telegraph the miner answers with one
+ * sentence ("<url> is healthy: it answered HTTP 200 in 137 ms ..."), which readHealth parses. If the paid ask fails,
+ * Argus asks MONEY OWED's own public endpoint for the same check, labelled "direct": unpaid, with no receipt.
  */
 import type { Logger } from 'pino';
 import type { TelegraphAnswer } from './Telegraph.js';
@@ -73,6 +74,14 @@ export function readHealth(result: unknown): { status: VenueHealthStatus; status
   if (up === false || (statusCode !== null && statusCode >= 500) || w === 'down') status = 'down';
   else if (healthy === true || w === 'healthy') status = 'healthy';
   else if (healthy === false || w === 'degraded') status = 'degraded';
+  else if (statusCode === null && healthy === null && up === null && summary && /\bwas not checked\b/i.test(summary)) status = 'unavailable';
+  else if (statusCode === null && healthy === null && up === null && summary && /\bis (healthy|degraded|down)\b/i.test(summary)) {
+    // MONEY OWED's short answer through Telegraph: "<url> is healthy|degraded|down: it answered HTTP <code> in <ms> ms ...".
+    const code = /HTTP (\d{3})/.exec(summary);
+    const ms = /in (\d+) ms/.exec(summary);
+    const said = (/\bis (healthy|degraded|down)\b/i.exec(summary)?.[1] ?? '').toLowerCase() as VenueHealthStatus;
+    return { status: said, statusCode: code?.[1] ? Number(code[1]) : null, latencyMs: ms?.[1] ? Number(ms[1]) : null, summary };
+  }
   else if (statusCode !== null) status = statusCode < 400 ? 'healthy' : 'degraded';
   else status = 'unavailable';
   return { status, statusCode, latencyMs, summary };
@@ -83,12 +92,17 @@ export function venueUrl(restUrl: string, symbol: string): string {
   return `${restUrl.replace(/\/$/, '')}/v2/l3/snapshot?symbol=${encodeURIComponent(symbol)}`;
 }
 
+/** The free-form question the node routes to the miner (it extracts the URL from the text). */
+export function venueQuery(url: string): string {
+  return `Is this API healthy? ${url}`;
+}
+
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export class VenueHealthCheck {
   constructor(
     readonly config: VenueHealthSettings,
-    private readonly client: { ask(intent: string, params: Record<string, unknown>, minerId?: string | null): Promise<TelegraphAnswer> },
+    private readonly client: { ask(intent: string, params: Record<string, unknown>, minerId?: string | null, opts?: { query?: string }): Promise<TelegraphAnswer> },
     private readonly logger: Logger,
     private readonly now: () => number = Date.now,
     private readonly fetchFn: FetchLike = fetch,
@@ -119,7 +133,7 @@ export class VenueHealthCheck {
     const base = { intent: VENUE_HEALTH_INTENT, params: { url }, partner: this.config.partner, minerId: this.config.minerId, checkedAt: this.now() };
     let answer: TelegraphAnswer | null = null;
     try {
-      answer = await this.client.ask(VENUE_HEALTH_INTENT, { url }, this.config.minerId);
+      answer = await this.client.ask(VENUE_HEALTH_INTENT, { url }, this.config.minerId, { query: venueQuery(url) });
     } catch (err) {
       this.logger.warn({ err: (err as Error).message }, 'venue health check failed');
       const d = await this.direct(url);
