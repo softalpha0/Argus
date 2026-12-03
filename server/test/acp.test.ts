@@ -25,14 +25,14 @@ describe('ACP seller', () => {
       },
       liquidity: {
         action: 'keep', strike: { depthUsd10bps: '359428', slippageBps: '0.2' },
-        market: { intent: 'LIQUIDITY_DEPTH_VERIFY_GENERAL', params: { pool: '0xpool', chain: 'ethereum' }, liquidityUsd: '18551422', answers: [{ ok: true, minerName: 'VerifyWire', minerId: null, requestedMinerId: '5059', receiptHash: '0xlr', signalHash: '0xls' }] },
+        market: { intent: 'LIQUIDITY_DEPTH_VERIFY_GENERAL', params: { pool: '0xpool', chain: 'ethereum' }, liquidityUsd: '18551422', answers: [{ ok: true, minerName: 'VerifyWire', minerId: null, requestedMinerId: '5059', receiptHash: '0xlr', signalHash: '0xls', result: { liquidity_usd: 18551422.4 } }] },
       },
     } as unknown as RiskCheckResult;
     const d = JSON.parse(deliverable(r, 'https://tradeargusio.xyz'));
     expect(d).toMatchObject({
       schema: 'argus/1', verdict: 'trade', market: 'ETH-USD on Strike Finance', proof: 'https://tradeargusio.xyz/#/telegraph',
       price: { intent: 'CRYPTO_PRICE_USD', params: { symbol: 'ETH' }, gapBps: '0.6', miners: [{ miner: 'Coinbase', minerId: '2864', price: '1625.1', receipt: '0xr', signal: '0xs' }] },
-      liquidity: { action: 'keep', market: { intent: 'LIQUIDITY_DEPTH_VERIFY_GENERAL', liquidityUsd: '18551422', miners: [{ miner: 'VerifyWire', minerId: '5059', receipt: '0xlr', signal: '0xls' }] } },
+      liquidity: { action: 'keep', market: { intent: 'LIQUIDITY_DEPTH_VERIFY_GENERAL', liquidityUsd: '18551422', miners: [{ miner: 'VerifyWire', liquidityUsd: '18551422.4', minerId: '5059', receipt: '0xlr', signal: '0xls' }] } },
     });
     expect(d.price.miners).toHaveLength(1); // a failed ask has no receipt to check, so it isn't listed
     expect(d.evaluatorTest).toBeUndefined();

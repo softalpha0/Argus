@@ -81,6 +81,12 @@ export function isProvider(providerAddress: string | undefined, s: Pick<AcpSetti
  * Telegraph recorded and the delivery says so in `evaluatorTest`, so an evaluator that checks prices against Telegraph
  * should reject it. Everything else stays real.
  */
+/** A liquidity miner's answer as Telegraph recorded it (`liquidity_usd` in the response), so an evaluator can compare it. */
+function liquidityOf(a: TelegraphAnswer): string | null {
+  const v = (a.result as { liquidity_usd?: unknown } | null)?.liquidity_usd;
+  return typeof v === 'number' && Number.isFinite(v) ? String(v) : typeof v === 'string' && v.trim() !== '' ? v : null;
+}
+
 export function deliverable(r: RiskCheckResult, publicUrl: string, opts: { mismatch?: boolean } = {}): string {
   const t = r.telegraph;
   const m = r.liquidity.market;
@@ -104,7 +110,7 @@ export function deliverable(r: RiskCheckResult, publicUrl: string, opts: { misma
       action: r.liquidity.action,
       strikeDepthUsd10bps: r.liquidity.strike.depthUsd10bps,
       slippageBps: r.liquidity.strike.slippageBps,
-      market: m ? { intent: m.intent, params: m.params, liquidityUsd: m.liquidityUsd, miners: m.answers.filter((a) => a.ok).map((a) => ({ miner: a.minerName ?? a.minerId, ...paid(a) })) } : null,
+      market: m ? { intent: m.intent, params: m.params, liquidityUsd: m.liquidityUsd, miners: m.answers.filter((a) => a.ok).map((a) => ({ miner: a.minerName ?? a.minerId, liquidityUsd: liquidityOf(a), ...paid(a) })) } : null,
     },
     venue: r.venue
       ? { intent: r.venue.intent, params: r.venue.params, status: r.venue.status, reason: r.venue.reason, checkedBy: r.venue.partner, via: r.venue.via, miners: r.venue.answer?.ok ? [{ miner: r.venue.answer.minerName ?? r.venue.partner, ...paid(r.venue.answer) }] : [] }
