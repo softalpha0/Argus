@@ -114,7 +114,7 @@ sequenceDiagram
 | x402 sales | `GET /api/x402/sales`; first sales on Base Sepolia ([transaction](https://sepolia.basescan.org/tx/0x3bd4e93308bdafc2b2fe4acab7850243dd4b4754f977ce97c150e61bcea778af)) and Solana devnet ([transaction](https://explorer.solana.com/tx/4ZfM2U8xS6fENMFP5QQjR2sVJkh5EWsNr8SzMqMe5xGrjhZ9y3A8SiKd6CSDKtBj2yLo7vRBdfnWnRi6vuoZPPQD?cluster=devnet)) |
 | Buyer-side verification (#53) | `npm run telegraph:evaluate -w server` (add `-- --tamper` to see a rejection); `POST /api/telegraph/evaluate`; MCP `argus_verify_delivery` |
 | Collaborations with other builders | [Kiosk](https://github.com/nftkingiii/kiosk) (Argus hires it on ACP and evaluates the answer before paying; Kiosk can evaluate Argus jobs: `npm run acp:hire-kiosk`, `acp:buy -- --evaluator kiosk`) · [MONEY OWED](https://github.com/Jennycruzy/moneyowed), both ways: Argus pays its miner 6198 for Strike's API health and 24h uptime before each order, and MONEY OWED buys crypto prices from Argus's miner 6262 for bills paid in crypto ([their integration](https://github.com/Jennycruzy/moneyowed/commit/9bfe0ed), [live check](https://moneyowed.vercel.app/check/AhRRdbtQ)) |
-| Tests | 260 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
+| Tests | 261 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
 
 Real runs on 30 Nov 2026 (paper orders on Strike mainnet):
 - Three miners agreed within 0.11 bps of Strike, and the order started.
