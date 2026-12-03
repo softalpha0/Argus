@@ -35,6 +35,14 @@ describe('ACP seller', () => {
       liquidity: { action: 'keep', market: { intent: 'LIQUIDITY_DEPTH_VERIFY_GENERAL', liquidityUsd: '18551422', miners: [{ miner: 'VerifyWire', minerId: '5059', receipt: '0xlr', signal: '0xls' }] } },
     });
     expect(d.price.miners).toHaveLength(1); // a failed ask has no receipt to check, so it isn't listed
+    expect(d.evaluatorTest).toBeUndefined();
+    // Evaluator test, only when the buyer asks: one price off by 1%, labelled, everything else unchanged.
+    const t = JSON.parse(deliverable(r, 'https://tradeargusio.xyz', { mismatch: true }));
+    expect(t.price.miners[0]).toMatchObject({ price: '1641.35', receipt: '0xr', signal: '0xs' });
+    expect(t.price.telegraphConsensus).toBe('1625.1');
+    expect(t.evaluatorTest).toMatchObject({ kind: 'mismatch', note: expect.stringMatching(/raised 1% from what Telegraph recorded \(1625\.1\)/) });
+    expect(parseRequirement('{"side":"buy","size":"1","evaluatorTest":"mismatch"}')).toMatchObject({ evaluatorTest: 'mismatch' });
+    expect(parseRequirement('{"side":"buy","size":"1","evaluatorTest":"other"}')).not.toHaveProperty('evaluatorTest');
   });
 
   it('is on only when the wallet, wallet id and signer key are all set', () => {

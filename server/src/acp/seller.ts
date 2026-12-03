@@ -44,6 +44,8 @@ export interface RiskRequirement {
   side: 'buy' | 'sell';
   size: string;
   maxSlippageBps: number;
+  /** Buyer-requested evaluator test: the delivery carries one deliberately wrong price, labelled as such (see deliverable). */
+  evaluatorTest?: 'mismatch';
 }
 
 /** Reads the buyer's requirement message; returns an error message when it can't be served. */
@@ -63,7 +65,8 @@ export function parseRequirement(content: string): RiskRequirement | { error: st
   const slip = rawSlip === undefined ? 10 : Number(rawSlip);
   if (!Number.isFinite(slip) || slip < 1 || slip > 500) return { error: 'maxSlippageBps must be from 1 to 500' };
   const symbol = typeof r.symbol === 'string' && r.symbol.trim() ? r.symbol.trim().toUpperCase() : undefined;
-  return { symbol: symbol && !symbol.endsWith('-USD') ? `${symbol}-USD` : symbol, side, size, maxSlippageBps: slip };
+  const base: RiskRequirement = { symbol: symbol && !symbol.endsWith('-USD') ? `${symbol}-USD` : symbol, side, size, maxSlippageBps: slip };
+  return r.evaluatorTest === 'mismatch' ? { ...base, evaluatorTest: 'mismatch' } : base;
 }
 
 /** Whether a job's provider is Argus (its Base wallet, or its Solana wallet when selling there). */
@@ -72,14 +75,22 @@ export function isProvider(providerAddress: string | undefined, s: Pick<AcpSetti
   return providerAddress.toLowerCase() === s.walletAddress.toLowerCase() || (s.solana !== null && providerAddress === s.solana.walletAddress);
 }
 
-/** The deliverable sent back to the buyer: the verdict, the numbers, and where every paid answer can be verified. */
-export function deliverable(r: RiskCheckResult, publicUrl: string): string {
+/**
+ * The deliverable sent back to the buyer: the verdict, the numbers, and where every paid answer can be verified.
+ * With `mismatch` (only when the buyer asks for an evaluator test), the first miner's price is raised 1% from what
+ * Telegraph recorded and the delivery says so in `evaluatorTest`, so an evaluator that checks prices against Telegraph
+ * should reject it. Everything else stays real.
+ */
+export function deliverable(r: RiskCheckResult, publicUrl: string, opts: { mismatch?: boolean } = {}): string {
   const t = r.telegraph;
   const m = r.liquidity.market;
   // Each paid answer names its intent, miner id (registration id), receipt and signal, so any evaluator can match it
   // against Telegraph's public record (/engine/v1/signal/<signal>) without trusting Argus.
   const paid = (a: TelegraphAnswer) => ({ minerId: a.minerId ?? a.requestedMinerId, receipt: a.receiptHash, signal: a.signalHash });
-  return JSON.stringify({
+  const priceBlock = t
+    ? { intent: t.intent, params: t.params, telegraphConsensus: t.consensusPrice, strike: t.venueMid, gapBps: t.deviationBps, limitBps: t.maxDeviationBps, miners: t.answers.filter((a) => a.ok).map((a) => ({ miner: a.minerName ?? a.minerId, price: a.price, ...paid(a) })) }
+    : null;
+  const out: Record<string, unknown> = {
     schema: 'argus/1',
     service: 'Argus pre-trade risk check',
     id: r.id,
@@ -88,9 +99,7 @@ export function deliverable(r: RiskCheckResult, publicUrl: string): string {
     request: { side: r.side, size: r.size, maxSlippageBps: r.maxSlippageBps },
     verdict: r.verdict,
     reasons: r.reasons,
-    price: t
-      ? { intent: t.intent, params: t.params, telegraphConsensus: t.consensusPrice, strike: t.venueMid, gapBps: t.deviationBps, limitBps: t.maxDeviationBps, miners: t.answers.filter((a) => a.ok).map((a) => ({ miner: a.minerName ?? a.minerId, price: a.price, ...paid(a) })) }
-      : null,
+    price: priceBlock,
     liquidity: {
       action: r.liquidity.action,
       strikeDepthUsd10bps: r.liquidity.strike.depthUsd10bps,
@@ -101,7 +110,17 @@ export function deliverable(r: RiskCheckResult, publicUrl: string): string {
       ? { intent: r.venue.intent, params: r.venue.params, status: r.venue.status, reason: r.venue.reason, checkedBy: r.venue.partner, via: r.venue.via, miners: r.venue.answer?.ok ? [{ miner: r.venue.answer.minerName ?? r.venue.partner, ...paid(r.venue.answer) }] : [] }
       : null,
     proof: `${publicUrl}/#/telegraph`,
-  });
+  };
+  const first = priceBlock?.miners[0];
+  if (opts.mismatch && first?.price) {
+    const recorded = first.price;
+    first.price = (Number(recorded) * 1.01).toFixed(2);
+    out.evaluatorTest = {
+      kind: 'mismatch',
+      note: `On purpose, at the buyer's request: price.miners[0].price was raised 1% from what Telegraph recorded (${recorded}) to ${first.price}, to test the evaluator. Everything else is real. An evaluator that checks prices against Telegraph should reject this delivery.`,
+    };
+  }
+  return JSON.stringify(out);
 }
 
 /**
@@ -199,9 +218,9 @@ export async function startAcpSeller(s: AcpSettings, manager: ExecutionManager, 
           return;
         }
         const r = await manager.riskCheck({ symbol: req.symbol, side: req.side, size: new Decimal(req.size), maxSlippageBps: req.maxSlippageBps });
-        await session.submit(deliverable(r, publicUrl));
+        await session.submit(deliverable(r, publicUrl, { mismatch: req.evaluatorTest === 'mismatch' }));
         pending.delete(session.jobId);
-        logger.info({ job: session.jobId, verdict: r.verdict, cost: r.fulfilmentCostUsd, charged: quoted.get(session.jobId) ?? offeringPrice }, 'acp: delivered a risk check');
+        logger.info({ job: session.jobId, verdict: r.verdict, evaluatorTest: req.evaluatorTest ?? null, cost: r.fulfilmentCostUsd, charged: quoted.get(session.jobId) ?? offeringPrice }, 'acp: delivered a risk check');
         quoted.delete(session.jobId);
       }
       if (entry.kind === 'system' && entry.event.type === 'job.completed') logger.info({ job: session.jobId }, 'acp: job completed');

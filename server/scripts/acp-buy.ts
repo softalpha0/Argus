@@ -11,6 +11,8 @@
  *   --evaluator kiosk|0x...  let another agent evaluate the job (Base only). "kiosk" is Kiosk's agent
  *                (github.com/nftkingiii/kiosk), which checks each receipt and signal against Telegraph's record and
  *                completes or rejects the job itself; this script still prints its own check, for comparison.
+ *   --mismatch   ask Argus for an evaluator test: the delivery carries one deliberately wrong price (raised 1%, and
+ *                labelled in "evaluatorTest"), so the evaluator should reject it. Use it to show a rejection.
  * Usage: npm run acp:buy -w server [-- ETH-USD buy 0.5] [-- --subscribe] [-- --solana] [-- --evaluator kiosk]
  */
 import { AcpAgent, AssetToken, PrivyAlchemyEvmProviderAdapter, PrivySolanaProviderAdapter } from '@virtuals-protocol/acp-node-v2';
@@ -40,6 +42,7 @@ if (evIdx >= 0 && !outsideEvaluator) {
 const [symbol = 'ETH-USD', side = 'buy', size = '0.05'] = args.filter((a, i) => !a.startsWith('-') && i !== evIdx + 1);
 const solana = args.includes('--solana');
 const subscribe = args.includes('--subscribe');
+const mismatch = args.includes('--mismatch');
 if (solana && outsideEvaluator) {
   console.error('--evaluator is Base-only for now (Kiosk is a Base agent).');
   process.exit(1);
@@ -150,5 +153,5 @@ buyer.on('entry', async (session, entry) => {
 });
 await buyer.start();
 // The offering's requirement field on Virtuals was saved as "masSlippageBps"; send both spellings.
-const jobId = await buyer.createJobByOfferingName(chainId, ACP_OFFERING, seller, { symbol, side, size, maxSlippageBps: 10, masSlippageBps: 10 }, { ...(solana ? {} : { evaluatorAddress: outsideEvaluator ?? me }), ...(packageId !== undefined ? { packageId } : {}) });
-console.log(`Created ACP job ${jobId} on ${solana ? 'Solana' : 'Base'}${packageId !== undefined ? ' (subscription)' : ''}: ${side} ${size} ${symbol} risk check from Argus (${seller})${outsideEvaluator ? `, evaluated by ${outsideEvaluator === KIOSK_AGENT ? 'Kiosk' : outsideEvaluator}` : ''}`);
+const jobId = await buyer.createJobByOfferingName(chainId, ACP_OFFERING, seller, { symbol, side, size, maxSlippageBps: 10, masSlippageBps: 10, ...(mismatch ? { evaluatorTest: 'mismatch' } : {}) }, { ...(solana ? {} : { evaluatorAddress: outsideEvaluator ?? me }), ...(packageId !== undefined ? { packageId } : {}) });
+console.log(`Created ACP job ${jobId} on ${solana ? 'Solana' : 'Base'}${packageId !== undefined ? ' (subscription)' : ''}: ${side} ${size} ${symbol} risk check from Argus (${seller})${outsideEvaluator ? `, evaluated by ${outsideEvaluator === KIOSK_AGENT ? 'Kiosk' : outsideEvaluator}` : ''}${mismatch ? '. Evaluator test: one price is wrong on purpose, so expect a rejection' : ''}`);
