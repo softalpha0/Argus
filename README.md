@@ -151,6 +151,7 @@ First paid agent-to-agent jobs on Virtuals ACP, 1 Dec 2026 (USDC on Base mainnet
 | #48 P2P.org: blockchain intelligence sold as a Telegraph provider | The `CRYPTO_PRICE_USD` miner (registration 6262) selling Strike order-book prices |
 | #50 Ethereum: agents discovering and buying intelligence by x402 with receipts | ERC-8004 agent #11002; the same wallet pays Telegraph by x402; public receipts |
 | #53 Independently evaluated agentic commerce | Buyers evaluate an Argus delivery against Telegraph's public signal record before paying; the ACP buyer completes only on a match and rejects otherwise |
+| #55 Funded workflows between independently developed agents | Paid ACP jobs on Base mainnet between Argus and Kiosk (another team's agent): Kiosk evaluates Argus's risk checks against Telegraph before Argus is paid (83138 and 83144 completed, deliberate mismatch 83140 rejected), and Argus can hire Kiosk the same way (`acp:hire-kiosk`) |
 | #22 Measuring competing intelligence providers (partial) | The miner scorecard measures each Telegraph miner Argus pays on its real work: answer rate, agreement with the consensus, gap, speed and cost per good answer. It covers price and liquidity miners, not enterprise AI models |
 
 ---
