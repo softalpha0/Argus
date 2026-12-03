@@ -113,7 +113,7 @@ sequenceDiagram
 | Virtuals ACP | Agent "Argus", wallet `0x500fccb7b0a0343f4448a1c740da508c6362127e`, offering `pre_trade_risk_check`. Completed paid jobs **83123**, **83124**, and subscription jobs **83128** (activates the package) and **83129** (covered at $0) (USDC on Base mainnet), bought by a separate buyer agent (`0xfe474d03e0eb0b0cf8ebe21cfb5a3ac105e4d1c0`) that evaluated each delivery against Telegraph's record before paying |
 | x402 sales | `GET /api/x402/sales`; first sales on Base Sepolia ([transaction](https://sepolia.basescan.org/tx/0x3bd4e93308bdafc2b2fe4acab7850243dd4b4754f977ce97c150e61bcea778af)) and Solana devnet ([transaction](https://explorer.solana.com/tx/4ZfM2U8xS6fENMFP5QQjR2sVJkh5EWsNr8SzMqMe5xGrjhZ9y3A8SiKd6CSDKtBj2yLo7vRBdfnWnRi6vuoZPPQD?cluster=devnet)) |
 | Buyer-side verification (#53) | `npm run telegraph:evaluate -w server` (add `-- --tamper` to see a rejection); `POST /api/telegraph/evaluate`; MCP `argus_verify_delivery` |
-| Collaborations with other builders | [Kiosk](https://github.com/nftkingiii/kiosk) (Argus hires it on ACP and evaluates the answer before paying; Kiosk can evaluate Argus jobs: `npm run acp:hire-kiosk`, `acp:buy -- --evaluator kiosk`) · [MONEY OWED](https://github.com/Jennycruzy/moneyowed) (venue health before each order, miner 6198) |
+| Collaborations with other builders | [Kiosk](https://github.com/nftkingiii/kiosk) (Argus hires it on ACP and evaluates the answer before paying; Kiosk can evaluate Argus jobs: `npm run acp:hire-kiosk`, `acp:buy -- --evaluator kiosk`) · [MONEY OWED](https://github.com/Jennycruzy/moneyowed), both ways: Argus pays its miner 6198 for Strike's API health and 24h uptime before each order, and MONEY OWED buys crypto prices from Argus's miner 6262 for bills paid in crypto ([their integration](https://github.com/Jennycruzy/moneyowed/commit/9bfe0ed), [live check](https://moneyowed.vercel.app/check/AhRRdbtQ)) |
 | Tests | 260 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
 
 Real runs on 30 Nov 2026 (paper orders on Strike mainnet):
@@ -240,7 +240,7 @@ To re-check every payment yourself, run `npm run telegraph:verify -w server` aga
 
 ### Venue health, checked by MONEY OWED
 
-A price can agree and the book can look deep while the exchange itself is failing. So before each order and each risk check, Argus also pays [MONEY OWED](https://github.com/Jennycruzy/moneyowed)'s Telegraph miner (`moneyowed-sla`, registration id `6198`) $0.01 for `API_HEALTH_CHECK_GENERAL` on the exact Strike endpoint Argus depends on: the L3 order-book snapshot for the market being traded. It runs in parallel with the price and liquidity checks.
+A price can agree and the book can look deep while the exchange itself is failing. So before each order and each risk check, Argus also pays [MONEY OWED](https://github.com/Jennycruzy/moneyowed)'s Telegraph miner (`moneyowed-sla`, registration id `6198`) $0.01 for `API_HEALTH_CHECK_GENERAL`, plus $0.01 for Strike's 24h uptime (below), on the exact Strike endpoint Argus depends on: the L3 order-book snapshot for the market being traded. It runs in parallel with the price and liquidity checks.
 
 | MONEY OWED reports | What Argus does |
 |---|---|
@@ -249,9 +249,17 @@ A price can agree and the book can look deep while the exchange itself is failin
 | down (no answer, or HTTP 5xx) | refuses the order in enforce mode (HTTP 503) and says `do_not_trade` on a risk check; record mode goes ahead and notes it |
 | no answer from the miner | goes ahead on the other checks: one outside source being unreachable is not a reason to refuse |
 
-Each check is on the proof page as "Venue health, checked by MONEY OWED", on the order's receipt (`telegraph.venue`), in the API and x402 risk-check answers (`venue`), and in the ACP delivery (`venue.miners[]` with its receipt and signal). **Status on 2 Dec 2026 (honest):** the Telegraph node doesn't route `API_HEALTH_CHECK_GENERAL` yet. It answers `400 no_input_schema` because no input format is registered for the intent, so that ask is refused and not charged (seen on order `18c5f8a4`). Until it does, Argus asks MONEY OWED's own public endpoint (`moneyowed.vercel.app/api-health`) for the same check. Those results are labelled **"directly ... unpaid, no receipt"** on the receipt and proof page, and they still stop an order if Strike is down. The paid Telegraph route takes over by itself once the node routes the intent. (MONEY OWED's miner also answers `SLA_COMPLIANCE_GENERAL`, which is routed, but it honestly reports "not assessed" for Strike, which has no tracked incident history, so Argus doesn't use it.)
+Each check is on the proof page as "Venue health, checked by MONEY OWED", on the order's receipt (`telegraph.venue`), in the API and x402 risk-check answers (`venue`), and in the ACP delivery (`venue.miners[]` and `venue.uptime`, with receipts and signals).
 
-Agreed with MONEY OWED's builder on 2 Dec 2026. `TELEGRAPH_VENUE_HEALTH_MINER=off` turns the check off; `TELEGRAPH_VENUE_HEALTH_DIRECT=off` turns off the direct fallback.
+**How the ask works.** The node has no input schema for `API_HEALTH_CHECK_GENERAL` yet (it answers `400 no_input_schema` to `params`), so Argus sends the URL inside a free-form `query` ("Is this API healthy? <url>"), which the node routes to the miner. MONEY OWED's builder found this route on 3 Dec. Through Telegraph the miner answers with one sentence ("<url> is healthy: it answered HTTP 200 in 137 ms ..."), which Argus parses. If the paid ask ever fails, Argus asks MONEY OWED's public endpoint (`moneyowed.vercel.app/api-health`) for the same check and labels the result **"directly ... unpaid, no receipt"** (this was the only route on 2 Dec).
+
+**Strike's 24h uptime.** In the same check Argus also pays MONEY OWED's `SLA_COMPLIANCE_GENERAL` miner (`service: "strike finance api"`, `period: "last 24 hours"`). Since 15:04 UTC on 3 Dec, MONEY OWED probes Strike's order-book snapshot once a minute; a minute is down on no answer within 8 s, a non-200 status or invalid JSON. Strike publishes no SLA, so the target is a 99.9% reference. The figure is informational: it goes on the receipt and doesn't stop an order on its own. Every probe is public at [moneyowed.vercel.app/miner/probes/strike](https://moneyowed.vercel.app/miner/probes/strike).
+
+**Proven live on 3 Dec 2026:** a BTC risk check paid miner 6198 twice through Telegraph: health `healthy`, HTTP 200 in 153 ms (signal `0x270dcf5a66a12247d81c473c3696e75ab6f26eb13c128f27a41f370b8d6efcf4`), and 24h uptime 100% against 99.9% (signal `0xa0e77cf82eed3e7438bd63ba17ff63b506a88a14b326a99e4d72fa9d1c07bcff`).
+
+**The other way round:** MONEY OWED buys from Argus. When a vendor bill was paid in BTC, ETH, SOL, XRP or BNB, MONEY OWED asks Argus's miner 6262 (`CRYPTO_PRICE_USD`, $0.01) for the dollar value at check time and shows Argus's price, the miner and the answer hash on its check page ([integration](https://github.com/Jennycruzy/moneyowed/commit/9bfe0ed), [live example](https://moneyowed.vercel.app/check/AhRRdbtQ)). Argus is listed in MONEY OWED's README both ways ([commit](https://github.com/Jennycruzy/moneyowed/commit/4c91c86)).
+
+Agreed with MONEY OWED's builder on 2–3 Dec 2026. `TELEGRAPH_VENUE_HEALTH_MINER=off` turns the check off; `TELEGRAPH_VENUE_UPTIME_SERVICE=off` turns off the uptime ask; `TELEGRAPH_VENUE_HEALTH_DIRECT=off` turns off the direct fallback.
 
 ## Pre-trade risk check (sold as a service)
 
