@@ -83,6 +83,14 @@ const timeout = setTimeout(() => {
 }, (outsideEvaluator ? 60 : 15) * 60_000);
 console.log('If Virtuals prints "Manual approval required", open the link, check it is this buyer wallet and a cent of USDC, and approve. The job continues by itself.\n');
 
+// With an outside evaluator the decision can arrive before this script sees the submission, so print the delivery then.
+let shown = false;
+async function showDelivery(session: { fetchJob(): Promise<{ deliverable?: string | null }> }) {
+  if (shown) return;
+  const content = (await session.fetchJob().catch(() => null))?.deliverable ?? null;
+  if (content) console.log('\nDeliverable:\n', content);
+}
+
 buyer.on('entry', async (session, entry) => {
   if (entry.kind === 'message' && entry.contentType === 'text') console.log(`Argus says: ${entry.content}`);
   if (entry.kind !== 'system') return;
@@ -98,6 +106,7 @@ buyer.on('entry', async (session, entry) => {
       let content = (entry.event as { deliverable?: string }).deliverable ?? null;
       if (!content) content = session.job?.deliverable ?? (await session.fetchJob().catch(() => null))?.deliverable ?? null;
       console.log('\nDeliverable:\n', content ?? '(not readable yet)');
+      shown = !!content;
       if (!content) {
         console.log("\nCouldn't read the deliverable, so not paying and not rejecting. Check the job room on Virtuals.");
         clearTimeout(timeout);
@@ -125,7 +134,10 @@ buyer.on('entry', async (session, entry) => {
       break;
     }
     case 'job.rejected': {
+      if (outsideEvaluator) await showDelivery(session);
       console.log(`\nJob ${session.jobId} rejected${outsideEvaluator ? ` by the evaluator (${outsideEvaluator})` : ": the delivery did not match Telegraph's record"}.`);
+      const why = (entry.event as { reason?: string }).reason;
+      if (why) console.log(`Reason: ${why}`);
       clearTimeout(timeout);
       await buyer.stop();
       process.exit(1);
@@ -145,7 +157,9 @@ buyer.on('entry', async (session, entry) => {
           console.log(`\n${ev.decision.toUpperCase()}: ${ev.summary}`);
         }
       }
+      if (outsideEvaluator) await showDelivery(session);
       console.log(`\nJob ${session.jobId} completed${outsideEvaluator ? ` (evaluated by ${outsideEvaluator})` : ''}.`);
+      if ((entry.event as { reason?: string }).reason) console.log(`Reason: ${(entry.event as { reason?: string }).reason}`);
       clearTimeout(timeout);
       await buyer.stop();
       process.exit(0);
