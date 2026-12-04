@@ -55,6 +55,12 @@ interface Feed {
 
 const SCAN = 'https://sepolia.basescan.org';
 const units = (raw: string, decimals: number, digits = 6) => (Number(raw) / 10 ** decimals).toLocaleString('en-US', { maximumFractionDigits: digits });
+// Receipt bps = (filled out − one-swap-at-arrival out) / one-swap out. Positive = more tokens received.
+const vsText = (bps: string) => {
+  const n = Number(bps);
+  if (n === 0) return 'same as one swap at arrival';
+  return `${Math.abs(n).toFixed(2)} bps ${n > 0 ? 'better' : 'worse'} than one swap at arrival`;
+};
 const short = (h: string) => `${h.slice(0, 10)}…${h.slice(-6)}`;
 
 function Badge({ kind, children }: { kind: 'good' | 'bad' | 'warn' | 'muted'; children: React.ReactNode }) {
@@ -148,7 +154,7 @@ function Card({ d }: { d: Decision }) {
               </ol>
               <p className="text-neutral-300">
                 Filled {units(r.filled.amountIn, r.tokenIn.decimals)} {r.tokenIn.symbol} → {units(r.filled.amountOut, r.tokenOut.decimals, 8)} {r.tokenOut.symbol} ({r.filled.pct}%)
-                {r.vsBenchmark && ` · ${r.vsBenchmark.bps} bps vs one swap at arrival`} · fee {units(r.fee.amount, r.tokenIn.decimals)} {r.tokenIn.symbol} ({r.fee.bps} bps, {r.fee.charged ? 'charged' : 'not charged'})
+                {r.vsBenchmark && ` · ${vsText(r.vsBenchmark.bps)}`} · fee {units(r.fee.amount, r.tokenIn.decimals)} {r.tokenIn.symbol} ({r.fee.bps} bps, {r.fee.charged ? 'charged' : 'not charged'})
               </p>
             </>
           )}
