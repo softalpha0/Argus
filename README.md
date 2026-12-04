@@ -372,7 +372,7 @@ On 30 Nov the endpoint's answers were within 15 to 24 bps of CoinGecko spot for 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.
 
 ```powershell
-git clone https://github.com/softalpha0/Argus
+git clone -b telegraph-s2 https://github.com/softalpha0/Argus
 cd Argus
 npm install
 copy .env.example .env      # macOS/Linux: cp .env.example .env

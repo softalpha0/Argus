@@ -134,7 +134,7 @@ export default function App() {
               <div className="grid gap-8 p-6 sm:grid-cols-2 sm:p-8 lg:grid-cols-4">
                 {[
                   ['Product', [['Home', '#/'], ['Trade', '#/trade'], ['Stats', '#/stats'], ['Proof', '#/telegraph']]],
-                  ['Developers', [['API & MCP', '#/developers'], ['Docs', '#/docs'], ['GitHub', 'https://github.com/softalpha0/Argus']]],
+                  ['Developers', [['API & MCP', '#/developers'], ['Docs', '#/docs'], ['GitHub', 'https://github.com/softalpha0/Argus/tree/telegraph-s2']]],
                   ['Telegraph', [['Every payment', '#/telegraph'], ['Miner YAML', '/telegraph/miner.yaml'], ['Telegraph docs', 'https://anjoman.ai/docs']]],
                   ['Venue', [['Strike Finance', 'https://strikefinance.org'], ['Strike docs', 'https://docs.strikefinance.org']]],
                 ].map(([title, links]) => (

@@ -267,7 +267,7 @@ const SECTIONS: Section[] = [
     body: (
       <>
         <p>Node.js 20 or newer. Paper mode works with no configuration.</p>
-        <Code>{`git clone https://github.com/softalpha0/Argus
+        <Code>{`git clone -b telegraph-s2 https://github.com/softalpha0/Argus
 cd Argus
 npm install
 cp .env.example .env      # Windows: copy .env.example .env

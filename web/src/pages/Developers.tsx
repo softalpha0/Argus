@@ -320,7 +320,7 @@ curl -N ${origin}/v1/executions/<id>/events -H "authorization: Bearer $ARGUS_KEY
 curl ${origin}/v1/executions/<id>/receipt -H "authorization: Bearer $ARGUS_KEY"`}</Code>
         <p className="text-neutral-400">
           Or run the Node quickstart (no dependencies), which does all three:{' '}
-          <a className="text-maker hover:underline" href="https://github.com/softalpha0/Argus/blob/main/examples/quickstart.mjs" target="_blank" rel="noreferrer">examples/quickstart.mjs</a>
+          <a className="text-maker hover:underline" href="https://github.com/softalpha0/Argus/blob/telegraph-s2/examples/quickstart.mjs" target="_blank" rel="noreferrer">examples/quickstart.mjs</a>
         </p>
         <Code>{`ARGUS_KEY=argus_... node examples/quickstart.mjs --side buy --size 0.002 --deadline 120`}</Code>
       </Step>
