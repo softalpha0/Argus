@@ -1,0 +1,58 @@
+// Public, read-only Argus Desk feed: every decision (facts, the LLM's reason, each guardrail
+// check, what the Desk did) with its execution's slices, BaseScan links and both hashes.
+
+import type { FastifyInstance } from 'fastify';
+import type { Desk } from '../desk/Desk.js';
+import type { DeskDecision } from '../desk/log.js';
+import type { UniswapJobs } from '../uniswap/jobs.js';
+
+export interface DeskFeedDeps {
+  desk: Desk | null;
+  jobs: UniswapJobs | null;
+}
+
+function withExecution(d: DeskDecision, jobs: UniswapJobs | null) {
+  if (d.action.type !== 'execution_started' || !jobs) return { ...d, execution: null };
+  const got = jobs.get(d.action.executionId);
+  if (!got) return { ...d, execution: null };
+  const { view, receipt } = got;
+  return {
+    ...d,
+    execution: {
+      view,
+      receipt: receipt
+        ? {
+            id: receipt.id,
+            hash: receipt.hash.value,
+            outcome: receipt.outcome,
+            benchmark: receipt.benchmark,
+            limit: receipt.limit,
+            filled: receipt.filled,
+            vsBenchmark: receipt.vsBenchmark,
+            fee: receipt.fee,
+            slices: receipt.slices.map((s) => ({ index: s.index, status: s.status, amountIn: s.amountIn, minOut: s.minOut, quote: s.quote, fill: s.fill, error: s.error })),
+            otherTxs: receipt.otherTxs,
+            tokenIn: receipt.tokenIn,
+            tokenOut: receipt.tokenOut,
+          }
+        : null,
+    },
+  };
+}
+
+export function registerDesk(app: FastifyInstance, d: DeskFeedDeps): void {
+  app.get('/api/desk/feed', async (req) => {
+    if (!d.desk) return { enabled: false, decisions: [] };
+    const q = req.query as { limit?: string };
+    const limit = Math.min(Math.max(Number(q.limit) || 20, 1), 100);
+    return { enabled: true, ...d.desk.info(), decisions: d.desk.list(limit).map((x) => withExecution(x, d.jobs)) };
+  });
+
+  app.get('/api/desk/decisions/:id', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const dec = d.desk?.get(id);
+    if (!dec) return reply.code(404).send({ error: 'No such decision' });
+    const full = d.jobs && dec.action.type === 'execution_started' ? d.jobs.get(dec.action.executionId)?.receipt ?? null : null;
+    return { decision: dec, receipt: full };
+  });
+}

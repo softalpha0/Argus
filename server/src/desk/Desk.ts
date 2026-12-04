@@ -68,6 +68,11 @@ export class Desk extends EventEmitter {
     if (ends.length) this.lastTradeAt = Math.max(...ends);
   }
 
+  /** Public settings for the feed. */
+  info() {
+    return { model: this.d.llm.model, wallet: this.d.owner, intervalSec: this.d.intervalSec, limits: this.d.limits, running: this.running };
+  }
+
   get isRunning(): boolean {
     return this.running;
   }

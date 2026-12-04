@@ -41,7 +41,7 @@ async function main() {
     return null;
   });
   if (desk && process.env.DESK_ENABLED?.trim() === 'true') desk.start();
-  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, uniswap: uniswap ?? undefined });
+  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, uniswap: uniswap ?? undefined, desk: desk ?? undefined });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
 

@@ -9,6 +9,7 @@ import Stats from './pages/Stats';
 import Landing from './pages/Landing';
 import Docs from './pages/Docs';
 import Developers from './pages/Developers';
+import Desk from './pages/Desk';
 import WalletModal from './components/WalletModal';
 import FundsModal from './components/FundsModal';
 import { useRef, useState as useLocalState } from 'react';
@@ -53,6 +54,7 @@ function Header({ env }: { env: string }) {
         {link('#/', 'Product', route.page === 'home')}
         {link('#/developers', 'Developers', route.page === 'developers')}
         {link('#/trade', 'Trade', route.page === 'trade' || route.page === 'execution' || route.page === 'report')}
+        {link('#/desk', 'Desk', route.page === 'desk')}
         {link('#/docs', 'Docs', route.page === 'docs')}
         {link('#/stats', 'Stats', route.page === 'stats')}
       </nav>
@@ -98,6 +100,7 @@ function Body({ config }: { config: ServerConfig }) {
   if (route.page === 'report') return <Report id={route.id} />;
   if (route.page === 'stats') return <Stats />;
   if (route.page === 'developers') return <Developers />;
+  if (route.page === 'desk') return <Desk />;
   if (route.page === 'docs') return <Docs section={route.section} />;
   if (route.page === 'trade') return <Trade config={config} />;
   return <Landing />;

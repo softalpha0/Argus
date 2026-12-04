@@ -27,6 +27,8 @@ import { buildReceipt, executionView, type ExecutionSnapshot } from './api/recei
 import type { Execution } from './engine/Execution.js';
 import type { Idempotency } from './api/idempotency.js';
 import type { UniswapJobs } from './uniswap/jobs.js';
+import type { Desk } from './desk/Desk.js';
+import { registerDesk } from './api/desk.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Works from both src/ (tsx) and dist/ (built).
@@ -47,6 +49,8 @@ export interface AppDeps {
   webhooks?: Webhooks;
   /** Uniswap venue on Base Sepolia, and which owners may use it over /v1. */
   uniswap?: { jobs: UniswapJobs; allowed: (owner: string) => boolean };
+  /** Argus Desk (buyer agent); its feed is public and read-only. */
+  desk?: Desk;
 }
 
 export async function buildApp(config: Config, opts: AppDeps = {}): Promise<FastifyInstance> {
@@ -67,6 +71,7 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
   await app.register(websocket);
 
   app.get('/healthz', async () => ({ ok: true }));
+  registerDesk(app, { desk: opts.desk ?? null, jobs: opts.uniswap?.jobs ?? null });
 
   app.get('/api/config', async () => ({
     env: config.env,
