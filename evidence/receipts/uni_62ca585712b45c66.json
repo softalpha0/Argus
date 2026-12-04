@@ -1,0 +1,134 @@
+{
+  "schema": "argus.receipt.v1",
+  "object": "receipt",
+  "id": "uni_62ca585712b45c66",
+  "venue": {
+    "exchange": "uniswap",
+    "network": "base-sepolia",
+    "chainId": 84532,
+    "explorer": "https://sepolia.basescan.org"
+  },
+  "wallet": "0xf76BA6280aAda755b3Be5e3d50ff8FE6e17E3BF5",
+  "tokenIn": {
+    "address": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    "symbol": "USDC",
+    "decimals": 6
+  },
+  "tokenOut": {
+    "address": "0x4200000000000000000000000000000000000006",
+    "symbol": "WETH",
+    "decimals": 18
+  },
+  "plan": {
+    "amountIn": "3000000",
+    "slices": 3,
+    "deadlineSec": 90,
+    "maxSlippageBps": 100
+  },
+  "outcome": "filled",
+  "stoppedBy": null,
+  "startedAt": "2026-12-04T09:54:46.920Z",
+  "endedAt": "2026-12-04T09:55:49.926Z",
+  "benchmark": {
+    "amountIn": "3000000",
+    "amountOut": "1119955406663276",
+    "price": "0.000373318468887758",
+    "source": "uniswap-v3",
+    "at": "2026-12-04T09:54:49.944Z"
+  },
+  "limit": {
+    "amountOut": "1108755852596643",
+    "price": "0.000369585284198881"
+  },
+  "slices": [
+    {
+      "index": 0,
+      "plannedAt": "2026-12-04T09:54:46.920Z",
+      "amountIn": "1000000",
+      "minOut": "369585284198881",
+      "status": "filled",
+      "quote": {
+        "amountOut": "376368429599220",
+        "source": "uniswap-v3",
+        "at": "2026-12-04T09:54:50.273Z"
+      },
+      "fill": {
+        "amountOut": "376368429599220",
+        "price": "0.000376368429599220",
+        "txHash": "0xce3c8eb5cdd3778329cf9db24608c0deae632aef379c05b4b5f48654589adc63",
+        "txUrl": "https://sepolia.basescan.org/tx/0xce3c8eb5cdd3778329cf9db24608c0deae632aef379c05b4b5f48654589adc63",
+        "at": "2026-12-04T09:54:52.260Z"
+      },
+      "error": null
+    },
+    {
+      "index": 1,
+      "plannedAt": "2026-12-04T09:55:16.920Z",
+      "amountIn": "1000000",
+      "minOut": "369585284198881",
+      "status": "filled",
+      "quote": {
+        "amountOut": "373311366618199",
+        "source": "uniswap-v3",
+        "at": "2026-12-04T09:55:17.994Z"
+      },
+      "fill": {
+        "amountOut": "373311366618199",
+        "price": "0.000373311366618199",
+        "txHash": "0xd735a42664e2869ac63a7f9c394e1146a839be0b586039b757cb90ac0f2875a8",
+        "txUrl": "https://sepolia.basescan.org/tx/0xd735a42664e2869ac63a7f9c394e1146a839be0b586039b757cb90ac0f2875a8",
+        "at": "2026-12-04T09:55:20.071Z"
+      },
+      "error": null
+    },
+    {
+      "index": 2,
+      "plannedAt": "2026-12-04T09:55:46.920Z",
+      "amountIn": "1000000",
+      "minOut": "369585284198881",
+      "status": "filled",
+      "quote": {
+        "amountOut": "370275610445857",
+        "source": "uniswap-v3",
+        "at": "2026-12-04T09:55:48.027Z"
+      },
+      "fill": {
+        "amountOut": "370275610445857",
+        "price": "0.000370275610445857",
+        "txHash": "0x56a590f2187b9f180d89898b6abcd0c0adbb8b53d1ce383b4cde28d008c7148a",
+        "txUrl": "https://sepolia.basescan.org/tx/0x56a590f2187b9f180d89898b6abcd0c0adbb8b53d1ce383b4cde28d008c7148a",
+        "at": "2026-12-04T09:55:49.925Z"
+      },
+      "error": null
+    }
+  ],
+  "filled": {
+    "amountIn": "3000000",
+    "amountOut": "1119955406663276",
+    "avgPrice": "0.000373318468887758",
+    "pct": "100.00"
+  },
+  "vsBenchmark": {
+    "benchmarkOutForFilled": "1119955406663276",
+    "differenceOut": "0",
+    "bps": "0.00"
+  },
+  "fee": {
+    "bps": 2,
+    "basis": "filled notional in tokenIn",
+    "amount": "600",
+    "charged": false
+  },
+  "otherTxs": [
+    {
+      "label": "approve SwapRouter02",
+      "hash": "0xbade404f0e778c1b1b687876541852bf825decfa0f6545f6302c08bea075e4a5",
+      "txUrl": "https://sepolia.basescan.org/tx/0xbade404f0e778c1b1b687876541852bf825decfa0f6545f6302c08bea075e4a5"
+    }
+  ],
+  "hash": {
+    "alg": "sha256",
+    "of": "canonical JSON of this receipt without \"hash\"",
+    "value": "171bcf586b5b848c9de9b401442105875960f375604950db78e425acdb279ea4"
+  }
+}
