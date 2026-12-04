@@ -10,7 +10,8 @@
     "start": "cross-env NODE_ENV=production node --env-file-if-exists=../.env dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "spike:uniswap": "tsx --env-file-if-exists=../.env scripts/uniswap-spike.ts"
+    "spike:uniswap": "tsx --env-file-if-exists=../.env scripts/uniswap-spike.ts",
+    "exec:uniswap": "tsx --env-file-if-exists=../.env scripts/uniswap-exec.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.3",
