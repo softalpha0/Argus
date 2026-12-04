@@ -1,6 +1,6 @@
 // Build the Uniswap venue from .env. Returns null (venue off) when it is not configured.
 
-import { createPublicClient, createWalletClient, erc20Abi, http, isAddress, type Address, type Hex } from 'viem';
+import { createPublicClient, createWalletClient, erc20Abi, formatUnits, http, isAddress, parseUnits, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
 import type { DocStore } from '../db/DocStore.js';
@@ -14,6 +14,11 @@ export interface UniswapSetup {
   jobs: UniswapJobs;
   allowed: (owner: string) => boolean;
   wallet: Address;
+  /** Live wallet balances and WETH price, for the Desk. */
+  market: {
+    balances(): Promise<{ USDC: number; WETH: number }>;
+    wethUsd(): Promise<number>;
+  };
 }
 
 export async function uniswapFromEnv(env: NodeJS.ProcessEnv, db: DocStore | undefined, log: (msg: string) => void): Promise<UniswapSetup | null> {
@@ -77,5 +82,21 @@ export async function uniswapFromEnv(env: NodeJS.ProcessEnv, db: DocStore | unde
     .filter(Boolean);
   const allowed = (owner: string) => owners.includes('*') || owners.includes(owner.toLowerCase());
   log(`Uniswap venue on (Base Sepolia, wallet ${account.address}, ${api ? 'API + v3 fallback' : 'v3 only'})`);
-  return { jobs, allowed, wallet: account.address };
+  const market: UniswapSetup['market'] = {
+    async balances() {
+      const [u, w] = await Promise.all(
+        [USDC, WETH].map((t) => publicClient.readContract({ address: t.address as Address, abi: erc20Abi, functionName: 'balanceOf', args: [account.address] })),
+      );
+      return { USDC: Number(formatUnits(u!, USDC.decimals)), WETH: Number(formatUnits(w!, WETH.decimals)) };
+    },
+    // Price from a small v3 quote (0.001 WETH -> USDC, best fee tier), scaled to 1 WETH.
+    // A small size keeps the thin testnet pool's price impact out of the price.
+    async wethUsd() {
+      const probe = parseUnits('0.001', WETH.decimals);
+      const q = await v3.bestQuote(WETH.address as Address, USDC.address as Address, probe);
+      if (!q) throw new Error('no Uniswap v3 pool quotes WETH -> USDC');
+      return Number(formatUnits(q.amountOut, USDC.decimals)) * 1000;
+    },
+  };
+  return { jobs, allowed, wallet: account.address, market };
 }

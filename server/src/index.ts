@@ -10,6 +10,7 @@ import { openDocStore, scoped } from './db/DocStore.js';
 import { Idempotency } from './api/idempotency.js';
 import { Webhooks } from './webhooks/Webhooks.js';
 import { uniswapFromEnv } from './uniswap/setup.js';
+import { deskFromEnv } from './desk/setup.js';
 
 async function main() {
   const config = loadConfig();
@@ -33,6 +34,13 @@ async function main() {
     uniLog.error({ err: (err as Error).message }, 'Uniswap venue off');
     return null;
   });
+  // Argus Desk (buyer agent). Off unless configured; the loop runs only with DESK_ENABLED=true.
+  const deskLog = logger.child({ mod: 'desk' });
+  const desk = await deskFromEnv(process.env, uniswap, db, (m) => deskLog.info(m)).catch((err) => {
+    deskLog.error({ err: (err as Error).message }, 'Desk off');
+    return null;
+  });
+  if (desk && process.env.DESK_ENABLED?.trim() === 'true') desk.start();
   const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, uniswap: uniswap ?? undefined });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
@@ -43,6 +51,7 @@ async function main() {
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
   shutdownHook = async () => {
+    desk?.stop();
     await manager.shutdown();
     if (uniswap?.jobs.busy) await Promise.race([uniswap.jobs.idle(), new Promise((r) => setTimeout(r, 3000))]);
     exchange.stop();

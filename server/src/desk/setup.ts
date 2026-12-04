@@ -1,0 +1,41 @@
+// Build the Argus Desk from .env. Returns null (Desk off) when the Uniswap venue or the LLM is not configured.
+
+import type { DocStore } from '../db/DocStore.js';
+import type { UniswapSetup } from '../uniswap/setup.js';
+import { Desk, type DeskDeps } from './Desk.js';
+import { deskLimitsFromEnv } from './guardrails.js';
+import { llmFromEnv } from './propose.js';
+
+export async function deskFromEnv(
+  env: NodeJS.ProcessEnv,
+  uniswap: UniswapSetup | null,
+  db: DocStore | undefined,
+  log: (msg: string) => void,
+  extra: Pick<DeskDeps, 'confirm'> = {},
+): Promise<Desk | null> {
+  if (!uniswap) {
+    log('Desk off (the Uniswap venue is off)');
+    return null;
+  }
+  const llm = llmFromEnv(env);
+  if (!llm) {
+    log('Desk off (set LLM_PROVIDER=anthropic and LLM_API_KEY)');
+    return null;
+  }
+  const limits = deskLimitsFromEnv(env);
+  const intervalSec = Number(env.DESK_INTERVAL_SEC?.trim() || 90);
+  const desk = new Desk({
+    jobs: uniswap.jobs,
+    market: uniswap.market,
+    llm,
+    limits,
+    owner: uniswap.wallet,
+    intervalSec,
+    db,
+    collection: 'desk-decisions',
+    log,
+    ...extra,
+  });
+  await desk.init();
+  return desk;
+}
