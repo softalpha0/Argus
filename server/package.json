@@ -12,9 +12,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "spike:uniswap": "tsx --env-file-if-exists=../.env scripts/uniswap-spike.ts",
     "exec:uniswap": "tsx --env-file-if-exists=../.env scripts/uniswap-exec.ts",
-    "verify:receipt": "tsx scripts/verify-receipt.ts"
+    "verify:receipt": "tsx scripts/verify-receipt.ts",
+    "desk:propose": "tsx --env-file-if-exists=../.env scripts/desk-propose.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@fastify/cookie": "^11.1.3",
     "@fastify/cors": "^11.3.1",
     "@fastify/static": "^10.1.6",
