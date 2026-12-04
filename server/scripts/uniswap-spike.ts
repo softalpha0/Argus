@@ -5,6 +5,10 @@
 //   npm run spike:uniswap -w server -- --quote-only          quote only, spends nothing
 //   npm run spike:uniswap -w server -- 1 usdc-weth           swap 1 USDC for WETH
 //   npm run spike:uniswap -w server -- 0.0005 weth-usdc      swap 0.0005 WETH for USDC
+//   add --yes to skip the "send this transaction?" prompts
+//
+// Follows the Uniswap AI swap-integration skill: /swap body = the quote response spread
+// (not wrapped), permitData omitted when null, chain IDs as strings, validate before send.
 //
 // Reads from .env: EVM_RPC_URL, USDC_ADDRESS, WETH_ADDRESS, UNISWAP_API_KEY,
 // DESK_PRIVATE_KEY, optional UNISWAP_API_URL, BASESCAN_URL.
@@ -15,14 +19,21 @@ import {
   erc20Abi,
   formatUnits,
   http,
+  isAddress,
+  isHex,
   parseUnits,
   type Address,
   type Hex,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
+import { createInterface } from 'node:readline/promises';
 
 const CHAIN_ID = 84532;
+// Base Sepolia's Universal Router is 2.1.2 (developers.uniswap.org supported chains).
+const ROUTER_VERSION = '2.1.2';
+// A person runs this script and approves each transaction, so the origin is human_mediated.
+const AGENT_INFO = JSON.stringify({ integration_name: 'argus', decision_origin: 'human_mediated', version: '0.1.0' });
 
 function need(name: string): string {
   const v = process.env[name]?.trim();
@@ -37,15 +48,28 @@ const API = (process.env.UNISWAP_API_URL?.trim() || 'https://trade-api.gateway.u
 const SCAN = (process.env.BASESCAN_URL?.trim() || 'https://sepolia.basescan.org').replace(/\/$/, '');
 const API_KEY = need('UNISWAP_API_KEY');
 const RPC = need('EVM_RPC_URL');
-const USDC = need('USDC_ADDRESS') as Address;
-const WETH = need('WETH_ADDRESS') as Address;
+function needAddress(name: string): Address {
+  const v = need(name);
+  if (!isAddress(v)) {
+    console.error(`${name} is not a valid address`);
+    process.exit(1);
+  }
+  return v;
+}
+const USDC = needAddress('USDC_ADDRESS');
+const WETH = needAddress('WETH_ADDRESS');
 const pk = need('DESK_PRIVATE_KEY');
 const account = privateKeyToAccount((pk.startsWith('0x') ? pk : `0x${pk}`) as Hex);
 
 const args = process.argv.slice(2);
 const quoteOnly = args.includes('--quote-only');
-const rest = args.filter((a) => a !== '--quote-only');
+const autoYes = args.includes('--yes');
+const rest = args.filter((a) => !a.startsWith('--'));
 const amountHuman = rest[0] ?? '1';
+if (!/^[0-9]+\.?[0-9]*$/.test(amountHuman) || Number(amountHuman) <= 0) {
+  console.error('Amount must be a positive number, e.g. 1 or 0.5');
+  process.exit(1);
+}
 const direction = rest[1] ?? 'usdc-weth';
 if (direction !== 'usdc-weth' && direction !== 'weth-usdc') {
   console.error('Direction must be usdc-weth or weth-usdc');
@@ -60,13 +84,18 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(`${API}${path}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': API_KEY },
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': API_KEY,
+        'x-universal-router-version': ROUTER_VERSION,
+        'x-agent-info': AGENT_INFO,
+      },
       body: JSON.stringify(body),
     });
     const text = await res.text();
     if ((res.status === 429 || res.status >= 500) && attempt < 4) {
-      const wait = 2 ** attempt * 1000;
-      console.log(`  ${path} -> ${res.status}, retrying in ${wait / 1000}s`);
+      const wait = Math.min(500 * 2 ** attempt + Math.random() * 200, 10_000);
+      console.log(`  ${path} -> ${res.status}, retrying in ${(wait / 1000).toFixed(1)}s`);
       await new Promise((r) => setTimeout(r, wait));
       continue;
     }
@@ -84,13 +113,34 @@ interface TxRequest {
   gasLimit?: string;
 }
 
+async function confirm(question: string): Promise<boolean> {
+  if (autoYes) return true;
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question(`  ${question} [y/N] `);
+  rl.close();
+  return answer.trim().toLowerCase() === 'y';
+}
+
+// Pre-broadcast checks from the swap-integration skill.
+function validateTx(label: string, tx: TxRequest): void {
+  if (!tx.data || tx.data === '0x' || !isHex(tx.data)) throw new Error(`${label}: empty or invalid calldata (quote may have expired)`);
+  if (!isAddress(tx.to)) throw new Error(`${label}: invalid "to" address`);
+  if (tx.from && tx.from.toLowerCase() !== account.address.toLowerCase()) throw new Error(`${label}: "from" is not this wallet`);
+  if (tx.chainId !== undefined && Number(tx.chainId) !== CHAIN_ID) throw new Error(`${label}: built for chain ${tx.chainId}`);
+}
+
 async function sendTx(label: string, tx: TxRequest): Promise<Hex> {
-  if (!tx.data || tx.data === '0x') throw new Error(`${label}: empty calldata, refusing to send`);
+  validateTx(label, tx);
+  const value = BigInt(tx.value ?? '0');
+  if (!(await confirm(`Send ${label} tx to ${tx.to} on Base Sepolia (value ${formatUnits(value, 18)} ETH)?`))) {
+    throw new Error(`${label} cancelled by you`);
+  }
   const hash = await wallet.sendTransaction({
     to: tx.to,
     data: tx.data,
-    value: BigInt(tx.value ?? '0'),
-    ...(tx.gasLimit ? { gas: BigInt(tx.gasLimit) } : {}),
+    value,
+    // 20% buffer on the API's gas estimate; otherwise viem estimates.
+    ...(tx.gasLimit ? { gas: (BigInt(tx.gasLimit) * 12n) / 10n } : {}),
   });
   console.log(`  ${label} sent: ${SCAN}/tx/${hash}`);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
@@ -135,13 +185,14 @@ async function main() {
   console.log('2. /quote');
   const q = await post<{
     routing: string;
+    permitTransaction?: unknown;
     quote: { input: { amount: string }; output: { amount: string }; priceImpact?: number; gasFeeUSD?: string };
     permitData: { domain: Record<string, unknown>; types: Record<string, { name: string; type: string }[]>; values: Record<string, unknown> } | null;
   }>('/quote', {
     type: 'EXACT_INPUT',
     amount: amount.toString(),
-    tokenInChainId: CHAIN_ID,
-    tokenOutChainId: CHAIN_ID,
+    tokenInChainId: String(CHAIN_ID),
+    tokenOutChainId: String(CHAIN_ID),
     tokenIn,
     tokenOut,
     swapper: account.address,
@@ -159,9 +210,12 @@ async function main() {
   if (q.routing !== 'CLASSIC') throw new Error(`Unexpected routing ${q.routing}; only CLASSIC goes through /swap here`);
 
   // 3. Sign Permit2 if the quote asks for it, then build the swap.
+  //    Body = the whole quote response spread in, minus permitData/permitTransaction.
+  //    CLASSIC: signature and permitData go together, or neither is sent.
   console.log('3. /swap');
-  const body: Record<string, unknown> = { quote: q.quote };
-  if (q.permitData) {
+  const { permitData: _pd, permitTransaction: _pt, ...cleanQuote } = q;
+  const body: Record<string, unknown> = { ...cleanQuote };
+  if (q.permitData && typeof q.permitData === 'object') {
     const { EIP712Domain: _drop, ...types } = q.permitData.types;
     const typed = {
       domain: q.permitData.domain,
@@ -175,7 +229,6 @@ async function main() {
     console.log('  Permit2 signed');
   }
   const sw = await post<{ swap: TxRequest }>('/swap', body);
-  if (sw.swap.chainId && sw.swap.chainId !== CHAIN_ID) throw new Error(`swap tx is for chain ${sw.swap.chainId}`);
 
   // 4. Send it.
   console.log('4. send');
