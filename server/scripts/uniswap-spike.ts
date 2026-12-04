@@ -6,6 +6,7 @@
 //   npm run spike:uniswap -w server -- 1 usdc-weth           swap 1 USDC for WETH
 //   npm run spike:uniswap -w server -- 0.0005 weth-usdc      swap 0.0005 WETH for USDC
 //   npm run spike:uniswap -w server -- --probe               try several quote variants, spends nothing
+//   npm run spike:uniswap -w server -- 1 usdc-weth --direct  skip the API, swap on Uniswap v3 contracts
 //   add --yes to skip the "send this transaction?" prompts
 //
 // Follows the Uniswap AI swap-integration skill: /swap body = the quote response spread
@@ -13,13 +14,17 @@
 //
 // Reads from .env: EVM_RPC_URL, USDC_ADDRESS, WETH_ADDRESS, UNISWAP_API_KEY,
 // DESK_PRIVATE_KEY, optional UNISWAP_API_URL, BASESCAN_URL.
+// Fallback (only used when the API cannot quote): UNISWAP_V3_QUOTER (QuoterV2) and
+// UNISWAP_V3_ROUTER (SwapRouter02), copied from Uniswap's v3 Base deployments page.
 
 import {
   createPublicClient,
   createWalletClient,
   erc20Abi,
+  encodeFunctionData,
   formatUnits,
   http,
+  parseAbi,
   isAddress,
   isHex,
   parseUnits,
@@ -64,6 +69,7 @@ const account = privateKeyToAccount((pk.startsWith('0x') ? pk : `0x${pk}`) as He
 
 const args = process.argv.slice(2);
 const probe = args.includes('--probe');
+const forceDirect = args.includes('--direct');
 const quoteOnly = args.includes('--quote-only') || probe;
 const autoYes = args.includes('--yes');
 const rest = args.filter((a) => !a.startsWith('--'));
@@ -188,9 +194,44 @@ async function main() {
 
   if (probe) return runProbe(amount, decOut, symOut);
 
-  // 1. Approval (token -> Permit2). null means already approved.
+  type ApiQuote = {
+    routing: string;
+    permitTransaction?: unknown;
+    quote: { input: { amount: string }; output: { amount: string }; priceImpact?: number; gasFeeUSD?: string };
+    permitData: { domain: Record<string, unknown>; types: Record<string, { name: string; type: string }[]>; values: Record<string, unknown> } | null;
+  };
+  const getQuote = () =>
+    post<ApiQuote>('/quote', {
+      type: 'EXACT_INPUT',
+      amount: amount.toString(),
+      tokenInChainId: String(CHAIN_ID),
+      tokenOutChainId: String(CHAIN_ID),
+      tokenIn,
+      tokenOut,
+      swapper: account.address,
+      slippageTolerance: 1,
+      routingPreference: 'BEST_PRICE',
+      protocols,
+    });
+
+  // 1. Quote through the Uniswap API. If it can't route, fall back to the v3 contracts.
+  if (forceDirect) return runDirect(amount, decIn, decOut, symIn, symOut, 'forced with --direct');
+  console.log('1. /quote');
+  let q: ApiQuote;
+  try {
+    q = await getQuote();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (msg.includes('UpstreamTimeoutError') || msg.includes('NoRouteFoundError')) {
+      console.log(`  API could not quote: ${msg.includes('UpstreamTimeoutError') ? 'UpstreamTimeoutError' : 'NoRouteFoundError'}`);
+      return runDirect(amount, decIn, decOut, symIn, symOut, 'Uniswap API could not quote');
+    }
+    throw e;
+  }
+
+  // 2. Approval (token -> Permit2), then a fresh quote. null means already approved.
   if (!quoteOnly) {
-    console.log('1. /check_approval');
+    console.log('2. /check_approval');
     const ap = await post<{ approval: TxRequest | null; cancel: TxRequest | null }>('/check_approval', {
       walletAddress: account.address,
       token: tokenIn,
@@ -198,29 +239,11 @@ async function main() {
       chainId: CHAIN_ID,
     });
     if (ap.cancel) await sendTx('reset approval', ap.cancel);
-    if (ap.approval) await sendTx('approval', ap.approval);
-    else console.log('  already approved');
+    if (ap.approval) {
+      await sendTx('approval', ap.approval);
+      q = await getQuote(); // the first quote may be stale after waiting for the approval
+    } else console.log('  already approved');
   }
-
-  // 2. Quote
-  console.log('2. /quote');
-  const q = await post<{
-    routing: string;
-    permitTransaction?: unknown;
-    quote: { input: { amount: string }; output: { amount: string }; priceImpact?: number; gasFeeUSD?: string };
-    permitData: { domain: Record<string, unknown>; types: Record<string, { name: string; type: string }[]>; values: Record<string, unknown> } | null;
-  }>('/quote', {
-    type: 'EXACT_INPUT',
-    amount: amount.toString(),
-    tokenInChainId: String(CHAIN_ID),
-    tokenOutChainId: String(CHAIN_ID),
-    tokenIn,
-    tokenOut,
-    swapper: account.address,
-    slippageTolerance: 1,
-    routingPreference: 'BEST_PRICE',
-    protocols,
-  });
   const out = BigInt(q.quote.output.amount);
   const price = Number(formatUnits(out, decOut)) / Number(amountHuman);
   console.log(`  routing ${q.routing}`);
@@ -255,6 +278,63 @@ async function main() {
   console.log('4. send');
   const hash = await sendTx('swap', sw.swap);
   console.log(`\nDONE. BaseScan: ${SCAN}/tx/${hash}`);
+}
+
+// Fallback: quote and swap directly on Uniswap v3 (QuoterV2 + SwapRouter02).
+const quoterAbi = parseAbi([
+  'function quoteExactInputSingle((address tokenIn,address tokenOut,uint256 amountIn,uint24 fee,uint160 sqrtPriceLimitX96)) returns (uint256 amountOut,uint160 sqrtPriceX96After,uint32 initializedTicksCrossed,uint256 gasEstimate)',
+]);
+const routerAbi = parseAbi([
+  'function exactInputSingle((address tokenIn,address tokenOut,uint24 fee,address recipient,uint256 amountIn,uint256 amountOutMinimum,uint160 sqrtPriceLimitX96)) payable returns (uint256 amountOut)',
+]);
+const SLIPPAGE_BPS = 100n; // 1%, same as the API path
+
+async function runDirect(amount: bigint, decIn: number, decOut: number, symIn: string, symOut: string, why: string): Promise<void> {
+  const quoter = needAddress('UNISWAP_V3_QUOTER');
+  const router = needAddress('UNISWAP_V3_ROUTER');
+  console.log(`Fallback: Uniswap v3 contracts (${why})`);
+
+  // Quote every fee tier on-chain, keep the best.
+  console.log('1. QuoterV2 (on-chain quote per fee tier)');
+  let best: { fee: number; out: bigint } | null = null;
+  for (const fee of [100, 500, 3000, 10000]) {
+    try {
+      const { result } = await publicClient.simulateContract({
+        address: quoter,
+        abi: quoterAbi,
+        functionName: 'quoteExactInputSingle',
+        args: [{ tokenIn, tokenOut, amountIn: amount, fee, sqrtPriceLimitX96: 0n }],
+      });
+      console.log(`  fee ${fee / 10000}%: ${formatUnits(result[0], decOut)} ${symOut}`);
+      if (!best || result[0] > best.out) best = { fee, out: result[0] };
+    } catch {
+      console.log(`  fee ${fee / 10000}%: no pool`);
+    }
+  }
+  if (!best || best.out === 0n) throw new Error('No v3 pool can fill this swap');
+  const minOut = (best.out * (10_000n - SLIPPAGE_BPS)) / 10_000n;
+  const price = Number(formatUnits(best.out, decOut)) / Number(formatUnits(amount, decIn));
+  console.log(`  best    fee ${best.fee / 10000}%: ${formatUnits(best.out, decOut)} ${symOut} (1 ${symIn} = ${price} ${symOut})`);
+  console.log(`  min out ${formatUnits(minOut, decOut)} ${symOut} (1% slippage)`);
+  if (quoteOnly) return console.log('Quote only: nothing sent.');
+
+  // Approve the router for exactly this amount if needed.
+  console.log('2. approve SwapRouter02');
+  const allowance = await publicClient.readContract({ address: tokenIn, abi: erc20Abi, functionName: 'allowance', args: [account.address, router] });
+  if (allowance < amount) {
+    const data = encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [router, amount] });
+    await sendTx('approval', { to: tokenIn, from: account.address, data, value: '0', chainId: CHAIN_ID });
+  } else console.log('  already approved');
+
+  // Swap. amountOutMinimum is the price guard: if the price moved past it, the router reverts (no bad fill).
+  console.log('3. exactInputSingle');
+  const data = encodeFunctionData({
+    abi: routerAbi,
+    functionName: 'exactInputSingle',
+    args: [{ tokenIn, tokenOut, fee: best.fee, recipient: account.address, amountIn: amount, amountOutMinimum: minOut, sqrtPriceLimitX96: 0n }],
+  });
+  const hash = await sendTx('swap', { to: router, from: account.address, data, value: '0', chainId: CHAIN_ID });
+  console.log(`\nDONE (direct v3). BaseScan: ${SCAN}/tx/${hash}`);
 }
 
 // Diagnostic: send several variants of /quote and report which ones the API answers.
