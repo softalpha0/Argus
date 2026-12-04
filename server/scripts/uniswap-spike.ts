@@ -82,16 +82,23 @@ const wallet = createWalletClient({ account, chain: baseSepolia, transport: http
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(`${API}${path}`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': API_KEY,
-        'x-universal-router-version': ROUTER_VERSION,
-        'x-agent-info': AGENT_INFO,
-      },
-      body: JSON.stringify(body),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${API}${path}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-api-key': API_KEY,
+          'x-universal-router-version': ROUTER_VERSION,
+          'x-agent-info': AGENT_INFO,
+        },
+        body: JSON.stringify(body),
+      });
+    } catch (e) {
+      // Network-level failure (DNS, TLS, firewall, proxy). Show the real cause.
+      const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+      throw new Error(`${path}: could not reach ${API} (${cause?.code ?? ''} ${cause?.message ?? String(e)})`.trim());
+    }
     const text = await res.text();
     if ((res.status === 429 || res.status >= 500) && attempt < 4) {
       const wait = Math.min(500 * 2 ** attempt + Math.random() * 200, 10_000);
