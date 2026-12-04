@@ -61,8 +61,11 @@ async function main() {
   if (d.action.type === 'execution_started') {
     const id = d.action.executionId;
     console.log('\nExecuting on Uniswap (Base Sepolia)...');
+    let shown = -1;
     uniswap.jobs.on('update', (v: JobView) => {
-      if (v.id === id && v.lastSlice) console.log(`  slice ${v.lastSlice.index + 1}/${v.slices}: ${v.lastSlice.status}${v.lastSlice.txUrl ? `  ${v.lastSlice.txUrl}` : ''}`);
+      if (v.id !== id || !v.lastSlice || v.lastSlice.index === shown) return;
+      shown = v.lastSlice.index;
+      console.log(`  slice ${v.lastSlice.index + 1}/${v.slices}: ${v.lastSlice.status}${v.lastSlice.txUrl ? `  ${v.lastSlice.txUrl}` : ''}`);
     });
     await uniswap.jobs.idle();
     const job = uniswap.jobs.get(id)!;
