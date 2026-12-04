@@ -9,6 +9,7 @@ import { ApiKeys } from './users/ApiKeys.js';
 import { openDocStore, scoped } from './db/DocStore.js';
 import { Idempotency } from './api/idempotency.js';
 import { Webhooks } from './webhooks/Webhooks.js';
+import { uniswapFromEnv } from './uniswap/setup.js';
 
 async function main() {
   const config = loadConfig();
@@ -26,7 +27,13 @@ async function main() {
   const exchange = new StrikeExchange(config, accounts, logger);
   const manager = new ExecutionManager(config, exchange, store, logger.child({ mod: 'exec' }));
   await exchange.start();
-  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks });
+  // Uniswap venue (Base Sepolia). A setup problem turns the venue off; it never stops Strike.
+  const uniLog = logger.child({ mod: 'uniswap' });
+  const uniswap = await uniswapFromEnv(process.env, db, (m) => uniLog.info(m)).catch((err) => {
+    uniLog.error({ err: (err as Error).message }, 'Uniswap venue off');
+    return null;
+  });
+  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, uniswap: uniswap ?? undefined });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
 
@@ -37,6 +44,7 @@ async function main() {
   await app.listen({ port: config.port, host: '0.0.0.0' });
   shutdownHook = async () => {
     await manager.shutdown();
+    if (uniswap?.jobs.busy) await Promise.race([uniswap.jobs.idle(), new Promise((r) => setTimeout(r, 3000))]);
     exchange.stop();
     accounts.stop();
     webhooks.stop();
