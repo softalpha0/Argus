@@ -64,6 +64,61 @@ receipt SHA-256 `2c432ed04801592afa200e913c51b1b6ac2b701f5448326d3d5d4f22e3a99be
 
 All six transactions above were checked on-chain: status success, sent from the Desk wallet.
 
+## Live loop on Render (Dec 4, 13:33–13:53 UTC)
+
+The Desk running by itself on the server (https://argus-desk.onrender.com/#/desk), one cycle every
+90 s, no person typing y. Same wallet, same model, target moved to **60% WETH ± 5 points** so there
+was something to do. Executor checks on (decision expiry, allowed contracts, simulation, 24h cap,
+kill switch). Files in `evidence/desk-live/`:
+
+```
+npm run verify:desk -w server -- ../evidence/desk-live
+```
+
+13 cycles: 1 trade, 12 waits, no errors, no halt. All 13 files match their hashes.
+
+**The trade:** [`dsk_34139d2d10343ef1`](desk-live/dsk_34139d2d10343ef1.json) at 13:33:40.
+Wallet 24.57 USDC + 0.005508 WETH = $47.09, WETH 47.83% vs 60%. Claude:
+
+> "WETH share is 47.83% against a 60% target, a drift of 12.17 points that exceeds the 5-point limit, and closing it fully would take about $5.73 of USDC (60% of $47.09 is $28.25, minus $22.52 held). Selling 5.73 USDC for WETH stays under the $8 approval threshold, the $10 per-trade cap and the $50 daily budget, and should bring the share back to about 60%."
+
+Guardrails: allow (11/11). The Trading API timed out on Base Sepolia again (`UpstreamTimeoutError`),
+so every slice went through the v3 contracts. Execution `uni_5f59b7d51441f058`, receipt hash `93a1ab8c…`:
+
+| Step | Tx | Block | WETH received |
+|---|---|---|---|
+| Approve SwapRouter02 (exactly 5.73 USDC) | [0x3d71362f…](https://sepolia.basescan.org/tx/0x3d71362f66ecee897b359dba32d44df0fffc29557465a68e8148606b67cfef50) | 67346786 | — |
+| Slice 1: 1.91 USDC | [0xc48cebbc…](https://sepolia.basescan.org/tx/0xc48cebbca2c6f3c38439a207e2f208b8f8aa6b551263ea1a4de8350815bb008f) | 67346797 | 0.000609559301928075 |
+| Slice 2: 1.91 USDC | [0x05580294…](https://sepolia.basescan.org/tx/0x05580294730f3414f093a10af0833206e3dd215bf2404f686dcda1672f561dc2) | 67346941 | 0.000595453199000332 |
+| Slice 3: 1.91 USDC | skipped: quote 0.000581831 WETH below the 0.000589659 minimum | — | — |
+
+- Arrival quote, one swap of 5.73 USDC: 0.001786844 WETH (0.000311840 WETH per USDC). Limit: 0.000308722 WETH per USDC.
+- Filled 66.66%: 3.82 USDC → 0.001205013 WETH, average 0.000315448 WETH per USDC (+115.70 bps on the measure below).
+- After the trade WETH was 56.95%, inside the band, so Claude waited every cycle after that.
+
+All three transactions were checked on-chain: status success, sent from the Desk wallet, swaps to the
+SwapRouter02 address set in `.env`.
+
+**The 12 waits:**
+
+| Time (UTC) | Decision | Claude's reason |
+|---|---|---|
+| 13:35:15 | [`dsk_0838b0ba7ca1b456`](desk-live/dsk_0838b0ba7ca1b456.json) | Wait: WETH share is 56.95% vs 60% target, a 3.05-point drift within the allowed 5 points, so no rebalance is needed. The cooldown also has 61 seconds left. |
+| 13:36:47 | [`dsk_bbcca4cb4a2e19c7`](desk-live/dsk_bbcca4cb4a2e19c7.json) | Wait: WETH share is 56.95% against a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No trade is needed on the $48.19 portfolio. |
+| 13:38:19 | [`dsk_d707178318c24b41`](desk-live/dsk_d707178318c24b41.json) | Wait: WETH share is 56.95% against a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No rebalance is needed. |
+| 13:39:52 | [`dsk_5442f4299f487ed5`](desk-live/dsk_5442f4299f487ed5.json) | Wait: WETH share is 56.95% against a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No rebalance is needed. |
+| 13:41:24 | [`dsk_c75a3f178d456b21`](desk-live/dsk_c75a3f178d456b21.json) | Wait: WETH share is 56.95% against a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No trade is needed. |
+| 13:42:56 | [`dsk_4b3d608fae4ece73`](desk-live/dsk_4b3d608fae4ece73.json) | Wait: WETH share is 56.95% against a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No rebalance is needed. |
+| 13:44:29 | [`dsk_d1cb416b6ddae25c`](desk-live/dsk_d1cb416b6ddae25c.json) | Wait: WETH share is 56.95% against a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No trade is needed. |
+| 13:46:01 | [`dsk_b8a28b6578f95cdb`](desk-live/dsk_b8a28b6578f95cdb.json) | Wait: WETH share is 56.95% against a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No trade is needed on the $48.19 portfolio. |
+| 13:47:34 | [`dsk_77c00f5995dc61f3`](desk-live/dsk_77c00f5995dc61f3.json) | Wait: WETH share is 56.95% against a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No rebalance is needed. |
+| 13:49:06 | [`dsk_144c6b94c9a96051`](desk-live/dsk_144c6b94c9a96051.json) | Wait: WETH share is 56.95% against a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No trade is needed on the $48.19 portfolio. |
+| 13:50:38 | [`dsk_1be4c9be9ad0bff7`](desk-live/dsk_1be4c9be9ad0bff7.json) | Wait: WETH share is 56.95% against a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No trade is needed. |
+| 13:52:11 | [`dsk_5541cb7e0a7243bc`](desk-live/dsk_5541cb7e0a7243bc.json) | Wait: WETH is 56.95% of the $48.19 portfolio versus a 60% target, a drift of 3.05 points, which is within the allowed 5 points. No trade is needed. |
+
+After this run the loop was slowed to one cycle every 10 minutes and moved to its own Postgres
+database, so decisions and the kill switch survive restarts.
+
 ## Reading the "vs one swap" number
 
 The receipt compares the filled amount with the arrival quote's average price:

@@ -7,7 +7,7 @@
 An AI agent can decide what to trade. Doing the trade safely is the hard part: one big swap overpays on thin liquidity, a model can get a size wrong, and afterwards nobody can check what happened. Argus sits between the agent and the market. **Argus Desk**, an AI treasury agent built on Claude, proposes trades; plain-code guardrails check every proposal; Argus runs the allowed ones as sliced, price-guarded swaps on **Uniswap (Base Sepolia)**; and every decision and every execution is hashed so anyone can recheck it.
 
 - **Demo video:** link added at submission
-- **Live Desk feed:** https://argus-desk.onrender.com/#/desk (built from `main`; free plan, so the first load can take a minute)
+- **Live Desk feed:** https://argus-desk.onrender.com/#/desk (built from `main`, one cycle every 10 minutes; free plan, so the first load can take a minute and the loop pauses while nobody visits)
 - **Strike app:** https://tradeargusio.xyz (public beta)
 - **Evidence:** [evidence/desk.md](evidence/desk.md) (4 real Desk runs) · [evidence/uniswap-executions.md](evidence/uniswap-executions.md)
 - **Built at ETHGlobal Agentic Markets (Dec 2026).** Everything after the `pre-ethglobal` tag is event work: [compare `pre-ethglobal...main`](https://github.com/softalpha0/Argus/compare/pre-ethglobal...main)
@@ -225,6 +225,13 @@ All transactions below were checked on-chain: status success, sent from the Desk
 | `dsk_2f42aec08d5ad77d` | Trade 8 USDC → WETH | allow (11/11) | 5.333332 USDC → 0.001830906 WETH ([slice 1](https://sepolia.basescan.org/tx/0x072f826e227fd260a177e230d3dc2eca273ebd2022d3269b428e3a1bc9f6e499) · [slice 2](https://sepolia.basescan.org/tx/0x835986fd655262ea8393b12edc784acf49edfd2bd8d245716fa1e6409c417f1a); slice 3 skipped by the price limit) |
 | `dsk_0434b984eb5ed768` | Trade 4.65 USDC → WETH | allow (11/11) | 3.1 USDC → 0.001020481 WETH ([slice 1](https://sepolia.basescan.org/tx/0xc6b3ac28e7ca0b731f2262acb69fb840633f9cf4836816bc10878eb9a4cf370b) · [slice 2](https://sepolia.basescan.org/tx/0xb8107df0ce6c6ab16a4795daf27a3436483bc560949b3dfea12436678567ca1b); slice 3 skipped by the price limit) |
 | `dsk_1d356bec5d03679f` | Wait (2.17 points off target) | not needed | nothing sent |
+
+**Argus Desk, live loop on Render, 13 cycles with no person in the loop** ([write-up](evidence/desk.md#live-loop-on-render-dec-4-1333-1353-utc), files in [evidence/desk-live/](evidence/desk-live)). Target 60% WETH:
+
+| Decision | Claude proposed | Guardrails | Result |
+|---|---|---|---|
+| `dsk_34139d2d10343ef1` | Trade 5.73 USDC → WETH (WETH 47.83% vs 60%) | allow (11/11) | 3.82 USDC → 0.001205013 WETH ([slice 1](https://sepolia.basescan.org/tx/0xc48cebbca2c6f3c38439a207e2f208b8f8aa6b551263ea1a4de8350815bb008f) · [slice 2](https://sepolia.basescan.org/tx/0x05580294730f3414f093a10af0833206e3dd215bf2404f686dcda1672f561dc2); slice 3 skipped by the price limit) |
+| 12 more cycles | Wait (WETH 56.95%, 3.05 points off) | not needed | nothing sent |
 
 **Uniswap venue** ([all runs](evidence/uniswap-executions.md)):
 
@@ -547,6 +554,7 @@ Non-2xx responses and timeouts (5 s) are retried after 10 s, 1 min and 5 min. Re
 | Types, server and web | `npm run typecheck` | clean |
 | CI on every push to `main` | GitHub Actions: install, typecheck, test, build | badge at the top |
 | Saved Desk runs | `npm run verify:desk -w server -- ../evidence/desk` | 4 of 4 match their hashes |
+| Live loop run | `npm run verify:desk -w server -- ../evidence/desk-live` | 13 of 13 match their hashes |
 | A saved receipt | `npm run verify:receipt -w server -- ../evidence/receipts/uni_62ca585712b45c66.json` | match |
 
 What the Desk tests cover, with a fake model, fake market and fake executor (no keys, no network):
@@ -577,7 +585,7 @@ Argus/
 │   ├── scripts/            desk-propose, desk-once, desk-reset, verify-desk, uniswap-spike, uniswap-exec, verify-receipt, soak
 │   └── test/               261 unit tests (Vitest)
 ├── web/                    React + Vite + Tailwind app (Desk feed at /#/desk)
-├── evidence/               Real runs: desk/ (decisions + receipts), receipts/, write-ups
+├── evidence/               Real runs: desk/ and desk-live/ (decisions + receipts), receipts/, write-ups
 ├── examples/               quickstart.mjs for the v1 API
 ├── docs/screenshots/
 ├── .github/workflows/      CI
@@ -593,6 +601,7 @@ Argus/
 - **No independent price check.** The Desk prices WETH from the same Uniswap pool it trades in. On testnet that pool's price is not a real market price, and there is not enough history for a TWAP, so a second source would not mean much. On mainnet the next step is to compare with a TWAP or an oracle before trading.
 - **The Permit2 path is tested with unit tests only.** The Trading API times out on Base Sepolia (below), so every real trade so far went through the v3 contracts. The Permit2 checks run on fake API responses in the tests.
 - **Approval is a rule, not a button yet.** A trade above the approval line is logged as **needs approval** and not sent. There is no approve button; a person would run it by hand.
+- **The live loop runs on Render's free plan.** It sleeps after about 15 minutes with no visitors, so the loop pauses until someone opens the page. Decisions and the kill switch are kept in Postgres, so nothing is lost when it sleeps.
 - **One wallet, server-held key.** For the demo the server signs with the Desk wallet. A production version would use a smart account or a signer the owner controls, never a raw key on a server.
 - **USDC/WETH only, Base Sepolia only.** UniswapX is mainnet-only, so it is out of scope on testnet.
 - **Strike venue limits** are listed under [Strike limits](#strike-limits).
@@ -622,6 +631,7 @@ ETHGlobal Agentic Markets, December 2026. Earlier history is the Strike Hackatho
 | Dec 4 | Desk feed: `/api/desk/feed` and the `/#/desk` page |
 | Dec 4 | `verify:desk`, evidence for 4 runs, all 6 transactions checked on-chain. CI |
 | Dec 4 | Live Desk feed on Render (`argus-desk`, loop off) |
+| Dec 4 | Live loop on Render for 20 minutes with the executor checks on: 13 cycles, 1 trade (partial, slice 3 skipped by the price limit), 12 waits. Then one cycle every 10 minutes, on its own Postgres database |
 | Dec 4 | Guardrail review with Julio M Cruz. Added executor-side checks: decision expiry (60 s), allowed contracts and approvals, Permit2 message checks, `eth_call` simulation before every send, a rolling 24h cap, and a kill switch with `desk:reset`. The Desk budget moved from a UTC day to a rolling 24 hours |
 
 **AI use.** Benjamin directed the work, made the product and safety calls, and ran every on-chain transaction from their own machine, approving each one. Claude Code (Anthropic) wrote the code, tests and docs for the event work step by step, checked transactions on-chain, and read the Uniswap docs and the Uniswap AI `swap-integration` skill for the API rules. Inside the product, the Desk uses Claude (`claude-opus-5-5`) to propose trades; plain code decides whether they run.
