@@ -24,3 +24,20 @@ Uniswap API request IDs reported in the Uniswap partner Discord:
 `7bda20974efd8c87310a4862c2b565fa`, `3ba25e79cd14c465271003abdf094bd8`, `dc42c2586c40133bd2bc774ca2b8304b`.
 
 **Result: GO on Base Sepolia.** Uniswap API first; v3 contracts as the fallback while the API's Base Sepolia routing times out.
+
+## Probe: testnet vs mainnet (Dec 5)
+
+`npm run spike:uniswap -w server -- --probe` (quote only, same request shape, 1 USDC -> WETH):
+
+| Variant | Base Sepolia (84532) | Base mainnet (8453) |
+|---|---|---|
+| V3, string or number chain IDs, with or without router header, autoSlippage | `UpstreamTimeoutError` | — |
+| No protocols, FASTEST | `UpstreamTimeoutError` | — |
+| Output native ETH instead of WETH | `UpstreamTimeoutError` | — |
+| 0.1 USDC instead of 1 | `UpstreamTimeoutError` | — |
+| V4 only | `NoRouteFoundError` | — |
+| V3 | — | OK, CLASSIC, 0.000645 WETH, 1068 ms |
+| Default protocols | — | OK, CLASSIC, 0.000646 WETH, 542 ms |
+
+Same key, same request shape: mainnet routes in about 1 s, Base Sepolia V3 routing times out.
+The problem is on the Trading API's Base Sepolia routing, not in our requests.
