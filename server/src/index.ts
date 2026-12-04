@@ -11,6 +11,7 @@ import { Idempotency } from './api/idempotency.js';
 import { Webhooks } from './webhooks/Webhooks.js';
 import { uniswapFromEnv } from './uniswap/setup.js';
 import { deskFromEnv } from './desk/setup.js';
+import { x402FromEnv } from './x402/setup.js';
 
 async function main() {
   const config = loadConfig();
@@ -34,14 +35,23 @@ async function main() {
     uniLog.error({ err: (err as Error).message }, 'Uniswap venue off');
     return null;
   });
+  // x402 "upto" fees for executions. Off unless X402_PAY_TO is set.
+  const x402Log = logger.child({ mod: 'x402' });
+  let x402: ReturnType<typeof x402FromEnv> = null;
+  try {
+    x402 = x402FromEnv(process.env, uniswap, db, (m) => x402Log.info(m));
+  } catch (err) {
+    x402Log.error({ err: (err as Error).message }, 'x402 off');
+  }
   // Argus Desk (buyer agent). Off unless configured; the loop runs only with DESK_ENABLED=true.
+  // With X402_DESK_PAYS=true it pays for each execution through /x402/execute.
   const deskLog = logger.child({ mod: 'desk' });
-  const desk = await deskFromEnv(process.env, uniswap, db, (m) => deskLog.info(m)).catch((err) => {
+  const deskPayer = x402?.deskPayer;
+  const desk = await deskFromEnv(process.env, uniswap, db, (m) => deskLog.info(m), deskPayer ? { startExecution: (r) => deskPayer.start(r) } : {}).catch((err) => {
     deskLog.error({ err: (err as Error).message }, 'Desk off');
     return null;
   });
-  if (desk && process.env.DESK_ENABLED?.trim() === 'true') desk.start();
-  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, uniswap: uniswap ?? undefined, desk: desk ?? undefined });
+  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, uniswap: uniswap ?? undefined, desk: desk ?? undefined, x402: x402?.executions });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
 
@@ -50,6 +60,8 @@ async function main() {
   process.on('uncaughtException', (err) => app.log.error({ err }, 'uncaught exception'));
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
+  // After listen: a paying Desk calls this server's own /x402/execute.
+  if (desk && process.env.DESK_ENABLED?.trim() === 'true') desk.start();
   shutdownHook = async () => {
     desk?.stop();
     await manager.shutdown();

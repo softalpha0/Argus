@@ -43,6 +43,8 @@ export interface DeskDeps {
   llmTimeoutMs?: number;
   /** Halt after this many failed executions in a row (default 3). */
   killAfter?: number;
+  /** How to start an execution. Default jobs.start; with x402 on, the Desk pays for it (X402Payer.start). */
+  startExecution?: (req: StartRequest) => Promise<JobView>;
 }
 
 /** Saved kill-switch state. */
@@ -69,6 +71,8 @@ export async function clearHalt(db: DocStore): Promise<void> {
 
 export class Desk extends EventEmitter {
   private readonly decisions = new Map<string, DeskDecision>();
+  /** Desk executions that ended before their decision was saved (a paid start can take a while to return). */
+  private readonly endedEarly = new Map<string, { view: JobView; receipt: AmmReceipt | null }>();
   private readonly now: () => number;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private cycling: Promise<DeskDecision> | null = null;
@@ -142,6 +146,7 @@ export class Desk extends EventEmitter {
       halted: this.halt.halted,
       haltReason: this.halt.reason,
       killAfter: this.killAfter,
+      paysWithX402: !!this.d.startExecution,
     };
   }
 
@@ -246,7 +251,8 @@ export class Desk extends EventEmitter {
       if (!ok) action = { type: 'declined_by_operator' };
       else {
         try {
-          const job = await this.d.jobs.start({
+          const start = this.d.startExecution ?? ((r: StartRequest) => this.d.jobs.start(r));
+          const job = await start({
             owner: this.d.owner,
             tokenIn: prop.tokenIn,
             amountIn: prop.amountIn,
@@ -281,13 +287,21 @@ export class Desk extends EventEmitter {
       `desk ${dec.id}: ${dec.proposal?.action ?? a.type}${dec.guardrails ? ` -> ${dec.guardrails.verdict}` : ''}${a.type === 'execution_started' ? ` -> ${a.executionId}` : 'message' in a ? ` (${a.message})` : ''}`,
     );
     this.emit('decision', dec);
+    const early = a.type === 'execution_started' ? this.endedEarly.get(a.executionId) : undefined;
+    if (early && a.type === 'execution_started') {
+      this.endedEarly.delete(a.executionId);
+      await this.onJobDone(early.view, early.receipt);
+    }
     return dec;
   }
 
   private async onJobDone(view: JobView, receipt: AmmReceipt | null): Promise<void> {
     if (view.source !== 'desk') return;
     const dec = [...this.decisions.values()].find((x) => x.action.type === 'execution_started' && x.action.executionId === view.id);
-    if (!dec) return;
+    if (!dec) {
+      this.endedEarly.set(view.id, { view, receipt });
+      return;
+    }
     dec.outcome = {
       state: view.state,
       outcome: view.outcome,
@@ -296,6 +310,7 @@ export class Desk extends EventEmitter {
       receiptHash: receipt?.hash.value ?? null,
       error: view.error,
       endedAt: view.endedAt ? new Date(view.endedAt).toISOString() : null,
+      ...(view.payment !== undefined ? { fee: view.payment } : {}),
     };
     if (view.endedAt) this.lastTradeAt = view.endedAt;
     await this.d.db?.put(this.collection, dec.id, dec);

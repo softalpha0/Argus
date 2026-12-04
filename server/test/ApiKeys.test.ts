@@ -21,7 +21,8 @@ describe('ApiKeys', () => {
     expect(key).toMatch(/^argus_[0-9a-f]{12}_[A-Za-z0-9_-]{43}$/);
     expect(apiKey).toMatchObject({ name: 'my bot', limits: DEFAULT_LIMITS, prefix: `argus_${apiKey.id}_…` });
     expect(apiKey).not.toHaveProperty('hash');
-    expect(fs.readFileSync(path.join(dir, 'api-keys.json'), 'utf8')).not.toContain(key.split('_')[2]);
+    // The secret is everything after "argus_<id>_" (it can itself contain "_").
+    expect(fs.readFileSync(path.join(dir, 'api-keys.json'), 'utf8')).not.toContain(key.slice(`argus_${apiKey.id}_`.length));
     // Survives a restart.
     const { k: again } = await keys(dir);
     expect(again.verify(key)?.owner).toBe('W1');

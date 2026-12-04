@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import { formatUnits, parseUnits } from 'viem';
 import type { DocStore } from '../db/DocStore.js';
 import { executeSliced, validatePlan, type ExecutionPlan, type ExecutionResult, type SliceRecord, type SliceVenue } from './executor.js';
-import { buildReceipt, type AmmReceipt, type TokenInfo } from './receipt.js';
+import { buildReceipt, type AmmReceipt, type ReceiptPayment, type TokenInfo } from './receipt.js';
 
 export type TokenSymbol = 'USDC' | 'WETH';
 
@@ -51,6 +51,13 @@ export interface StartRequest {
   source: 'api' | 'desk';
   /** When the decision behind this order was made (ms). Stale decisions are refused. */
   decidedAt?: number;
+  /** A signed fee (x402 upto). Settled once the run ends, before the receipt is built. */
+  payment?: JobPayment;
+}
+
+export interface JobPayment {
+  /** Settle the fee for what filled. Must not throw: errors go in the record. */
+  settle(filledIn: bigint, amountIn: bigint): Promise<ReceiptPayment>;
 }
 
 export type JobState = 'running' | 'done' | 'canceled' | 'failed';
@@ -79,6 +86,8 @@ export interface JobView {
   usd?: number;
   error: string | null;
   receiptHash: string | null;
+  /** The x402 fee, once settled. */
+  payment?: ReceiptPayment | null;
   lastSlice: { index: number; status: string; txUrl: string | null } | null;
 }
 
@@ -146,8 +155,7 @@ export class UniswapJobs extends EventEmitter {
     this.checkDecisionAge(req);
 
     const venue = this.d.makeVenue(tokenIn, tokenOut, plan.amountIn);
-    // USD cap: USDC counts 1:1; WETH is valued by a quote into USDC.
-    const usd = sym === 'USDC' ? Number(req.amountIn) : Number(formatUnits((await venue.quote(plan.amountIn)).amountOut, tokenOut.decimals));
+    const usd = await this.usdOf(sym, plan.amountIn, venue);
     if (usd > this.d.maxOrderUsd) throw new UniswapJobsError(403, `Order is about $${usd.toFixed(2)}, over the $${this.d.maxOrderUsd} limit per order`);
     if (this.d.dailyUsd !== undefined) {
       const used = this.usdLast24h();
@@ -192,8 +200,24 @@ export class UniswapJobs extends EventEmitter {
     this.jobs.set(id, job);
     this.running = job;
     this.emit('update', job.view);
-    void this.run(job, plan, venue, tokenIn, tokenOut);
+    void this.run(job, plan, venue, tokenIn, tokenOut, req.payment);
     return { ...job.view };
+  }
+
+  /** USD value of an order: USDC counts 1:1; WETH is valued by a quote into USDC. */
+  async quoteUsd(tokenIn: string, amountIn: string): Promise<number> {
+    const sym = tokenIn?.toUpperCase();
+    if (sym !== 'USDC' && sym !== 'WETH') throw new UniswapJobsError(400, 'tokenIn must be "USDC" or "WETH"');
+    if (typeof amountIn !== 'string' || !/^\d+(\.\d+)?$/.test(amountIn)) throw new UniswapJobsError(400, 'amountIn must be a decimal string, e.g. "3"');
+    const t = this.d.tokens[sym];
+    const amount = parseUnits(amountIn, t.decimals);
+    if (sym === 'USDC') return this.usdOf(sym, amount);
+    return this.usdOf(sym, amount, this.d.makeVenue(t, this.d.tokens.USDC, amount));
+  }
+
+  private async usdOf(sym: TokenSymbol, amount: bigint, venue?: JobVenue): Promise<number> {
+    if (sym === 'USDC') return Number(formatUnits(amount, this.d.tokens.USDC.decimals));
+    return Number(formatUnits((await venue!.quote(amount)).amountOut, this.d.tokens.USDC.decimals));
   }
 
   private checkDecisionAge(req: StartRequest): void {
@@ -213,7 +237,7 @@ export class UniswapJobs extends EventEmitter {
     return sum;
   }
 
-  private async run(job: Job, plan: ExecutionPlan, venue: JobVenue, tokenIn: TokenInfo, tokenOut: TokenInfo): Promise<void> {
+  private async run(job: Job, plan: ExecutionPlan, venue: JobVenue, tokenIn: TokenInfo, tokenOut: TokenInfo, payment?: JobPayment): Promise<void> {
     const fmt = (x: bigint, t: TokenInfo) => formatUnits(x, t.decimals);
     try {
       await venue.approveV3For(plan.amountIn);
@@ -227,6 +251,8 @@ export class UniswapJobs extends EventEmitter {
           this.onSlice(job, e.slice, tokenIn, tokenOut);
         },
       });
+      // The fee for what filled (nothing filled: nothing is settled), recorded in the receipt.
+      const paid = payment ? await this.settle(job, payment, result.filledIn, plan.amountIn) : undefined;
       job.receipt = buildReceipt(result, {
         id: job.id,
         chainId: this.d.chainId,
@@ -236,8 +262,9 @@ export class UniswapJobs extends EventEmitter {
         tokenIn,
         tokenOut,
         feeBps: this.d.feeBps,
-        feeCharged: false,
+        feeCharged: !!paid && paid.error === null && BigInt(paid.amount) > 0n,
         otherTxs: venue.txs.filter((t) => !t.label.startsWith('swap')),
+        payment: paid,
       });
       Object.assign(job.view, {
         state: result.stoppedBy === 'cancelled' ? 'canceled' : 'done',
@@ -257,6 +284,18 @@ export class UniswapJobs extends EventEmitter {
       await this.d.db?.put(this.collection, job.id, { owner: job.owner, view: job.view, receipt: job.receipt });
       this.emit('update', job.view);
       this.emit('done', job.view, job.receipt);
+    }
+  }
+
+  private async settle(job: Job, payment: JobPayment, filledIn: bigint, amountIn: bigint): Promise<ReceiptPayment | undefined> {
+    try {
+      const p = await payment.settle(filledIn, amountIn);
+      job.view.payment = p;
+      if (p.error) this.d.log?.(`uniswap job ${job.id}: fee not settled: ${p.error}`);
+      return p;
+    } catch (e) {
+      this.d.log?.(`uniswap job ${job.id}: fee settlement threw: ${(e as Error).message}`);
+      return undefined;
     }
   }
 

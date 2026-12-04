@@ -25,6 +25,24 @@ export interface ReceiptContext {
   /** Other txs of the run (approvals), shown for completeness. */
   otherTxs?: { label: string; hash: string }[];
   id?: string;
+  /** The x402 fee payment, when the order was paid for. */
+  payment?: ReceiptPayment;
+}
+
+/** An x402 "upto" fee: the buyer signed `ceiling`; Argus settled `amount` (USDC atomic units). */
+export interface ReceiptPayment {
+  scheme: 'x402-upto';
+  network: string;
+  asset: string;
+  payer: string;
+  payTo: string;
+  ceiling: string;
+  amount: string;
+  /** How `amount` was worked out. */
+  basis: string;
+  transaction: string | null;
+  txUrl: string | null;
+  error: string | null;
 }
 
 export interface AmmReceipt {
@@ -55,6 +73,7 @@ export interface AmmReceipt {
   filled: { amountIn: string; amountOut: string; avgPrice: string | null; pct: string };
   vsBenchmark: { benchmarkOutForFilled: string; differenceOut: string; bps: string } | null;
   fee: { bps: number; basis: 'filled notional in tokenIn'; amount: string; charged: boolean };
+  payment?: ReceiptPayment;
   otherTxs: { label: string; hash: string; txUrl: string }[];
   hash: { alg: 'sha256'; of: 'canonical JSON of this receipt without "hash"'; value: string };
 }
@@ -172,6 +191,7 @@ export function buildReceipt(res: ExecutionResult, ctx: ReceiptContext): AmmRece
         ? { benchmarkOutForFilled: benchFor.toString(), differenceOut: (res.filledOut - benchFor).toString(), bps: bpsString(res.filledOut, benchFor) }
         : null,
     fee: { bps: ctx.feeBps, basis: 'filled notional in tokenIn', amount: feeAmount(res.filledIn, ctx.feeBps).toString(), charged: ctx.feeCharged },
+    payment: ctx.payment,
     otherTxs: (ctx.otherTxs ?? []).map((t) => ({ ...t, txUrl: txUrl(t.hash) })),
   };
   return { ...body, hash: { alg: 'sha256', of: 'canonical JSON of this receipt without "hash"', value: receiptHash(body) } };

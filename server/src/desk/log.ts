@@ -6,7 +6,7 @@
 // so it sits in `outcome`, outside the hash; it carries the execution receipt's own hash.
 
 import crypto from 'node:crypto';
-import { canonicalJson } from '../uniswap/receipt.js';
+import { canonicalJson, type ReceiptPayment } from '../uniswap/receipt.js';
 import type { Check, Proposal, Verdict } from './guardrails.js';
 
 export const DECISION_SCHEMA = 'argus.desk.decision.v1';
@@ -50,6 +50,8 @@ export interface DeskDecision {
     receiptHash: string | null;
     error: string | null;
     endedAt: string | null;
+    /** The x402 fee the Desk paid Argus for this execution, when it paid. */
+    fee?: ReceiptPayment | null;
   };
 }
 

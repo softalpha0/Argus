@@ -16,6 +16,7 @@
     "desk:propose": "tsx --env-file-if-exists=../.env scripts/desk-propose.ts",
     "desk:once": "tsx --env-file-if-exists=../.env scripts/desk-once.ts",
     "desk:reset": "tsx --env-file-if-exists=../.env scripts/desk-reset.ts",
+    "x402:approve": "tsx --env-file-if-exists=../.env scripts/x402-approve.ts",
     "verify:desk": "tsx scripts/verify-desk.ts"
   },
   "dependencies": {
@@ -27,6 +28,8 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/ed25519": "^3.2.0",
     "@noble/hashes": "^2.4.0",
+    "@x402/core": "^2.33.0",
+    "@x402/evm": "^2.33.0",
     "decimal.js": "^10.6.0",
     "fastify": "^5.12.7",
     "pg": "^8.23.1",
