@@ -5,6 +5,7 @@
 //   npm run spike:uniswap -w server -- --quote-only          quote only, spends nothing
 //   npm run spike:uniswap -w server -- 1 usdc-weth           swap 1 USDC for WETH
 //   npm run spike:uniswap -w server -- 0.0005 weth-usdc      swap 0.0005 WETH for USDC
+//   npm run spike:uniswap -w server -- --probe               try several quote variants, spends nothing
 //   add --yes to skip the "send this transaction?" prompts
 //
 // Follows the Uniswap AI swap-integration skill: /swap body = the quote response spread
@@ -62,7 +63,8 @@ const pk = need('DESK_PRIVATE_KEY');
 const account = privateKeyToAccount((pk.startsWith('0x') ? pk : `0x${pk}`) as Hex);
 
 const args = process.argv.slice(2);
-const quoteOnly = args.includes('--quote-only');
+const probe = args.includes('--probe');
+const quoteOnly = args.includes('--quote-only') || probe;
 const autoYes = args.includes('--yes');
 const rest = args.filter((a) => !a.startsWith('--'));
 // --protocols=V3 or --protocols=V2,V3 narrows routing (default V2,V3,V4).
@@ -184,6 +186,8 @@ async function main() {
   console.log(`Swap     ${amountHuman} ${symIn} -> ${symOut} on Base Sepolia${quoteOnly ? ' (quote only)' : ''}`);
   if (!quoteOnly && balIn < amount) throw new Error(`Not enough ${symIn}: have ${formatUnits(balIn, decIn)}`);
 
+  if (probe) return runProbe(amount, decOut, symOut);
+
   // 1. Approval (token -> Permit2). null means already approved.
   if (!quoteOnly) {
     console.log('1. /check_approval');
@@ -251,6 +255,57 @@ async function main() {
   console.log('4. send');
   const hash = await sendTx('swap', sw.swap);
   console.log(`\nDONE. BaseScan: ${SCAN}/tx/${hash}`);
+}
+
+// Diagnostic: send several variants of /quote and report which ones the API answers.
+async function runProbe(amount: bigint, decOut: number, symOut: string): Promise<void> {
+  const base = {
+    type: 'EXACT_INPUT',
+    amount: amount.toString(),
+    tokenInChainId: String(CHAIN_ID),
+    tokenOutChainId: String(CHAIN_ID),
+    tokenIn,
+    tokenOut,
+    swapper: account.address,
+    slippageTolerance: 1,
+  };
+  const variants: { name: string; body: Record<string, unknown>; headers?: Record<string, string | undefined> }[] = [
+    { name: 'A V3, string chain ids', body: { ...base, routingPreference: 'BEST_PRICE', protocols: ['V3'] } },
+    { name: 'B V3, number chain ids', body: { ...base, tokenInChainId: CHAIN_ID, tokenOutChainId: CHAIN_ID, routingPreference: 'BEST_PRICE', protocols: ['V3'] } },
+    { name: 'C V3, no router header', body: { ...base, routingPreference: 'BEST_PRICE', protocols: ['V3'] }, headers: { 'x-universal-router-version': undefined } },
+    { name: 'D no protocols, FASTEST', body: { ...base, routingPreference: 'FASTEST' } },
+    { name: 'E V3, autoSlippage', body: { ...base, slippageTolerance: undefined, autoSlippage: 'DEFAULT', protocols: ['V3'] } },
+    { name: 'F V4 only', body: { ...base, routingPreference: 'BEST_PRICE', protocols: ['V4'] } },
+  ];
+  for (const v of variants) {
+    const headers = Object.fromEntries(Object.entries(v.headers ?? {}).filter(([, val]) => val !== undefined)) as Record<string, string>;
+    // Removing a default header: rebuild without it.
+    const drop = Object.entries(v.headers ?? {}).filter(([, val]) => val === undefined).map(([k]) => k);
+    try {
+      const started = Date.now();
+      const q = await postProbe(v.body, headers, drop);
+      const out = (q as { quote?: { output?: { amount?: string } }; routing?: string });
+      const amt = out.quote?.output?.amount ? formatUnits(BigInt(out.quote.output.amount), decOut) : '?';
+      console.log(`  ${v.name}: OK routing ${out.routing} out ${amt} ${symOut} (${Date.now() - started} ms)`);
+    } catch (e) {
+      console.log(`  ${v.name}: ${e instanceof Error ? e.message.slice(0, 160) : String(e)}`);
+    }
+  }
+}
+
+async function postProbe(body: unknown, headers: Record<string, string>, drop: string[]): Promise<unknown> {
+  const h: Record<string, string> = {
+    'content-type': 'application/json',
+    'x-api-key': API_KEY,
+    'x-universal-router-version': ROUTER_VERSION,
+    'x-agent-info': AGENT_INFO,
+    ...headers,
+  };
+  for (const k of drop) delete h[k];
+  const res = await fetch(`${API}/quote`, { method: 'POST', headers: h, body: JSON.stringify(body) });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${text}`);
+  return JSON.parse(text);
 }
 
 main().catch((e) => {
