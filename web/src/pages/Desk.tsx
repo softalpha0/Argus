@@ -55,11 +55,11 @@ interface Feed {
 
 const SCAN = 'https://sepolia.basescan.org';
 const units = (raw: string, decimals: number, digits = 6) => (Number(raw) / 10 ** decimals).toLocaleString('en-US', { maximumFractionDigits: digits });
-// Receipt bps = (filled out − one-swap-at-arrival out) / one-swap out. Positive = more tokens received.
+// Receipt bps = (filled out − filled in × one-swap-at-arrival average price) / that. Positive = more tokens received.
 const vsText = (bps: string) => {
   const n = Number(bps);
-  if (n === 0) return 'same as one swap at arrival';
-  return `${Math.abs(n).toFixed(2)} bps ${n > 0 ? 'better' : 'worse'} than one swap at arrival`;
+  if (n === 0) return 'same as the arrival quote';
+  return `${Math.abs(n).toFixed(2)} bps ${n > 0 ? 'better' : 'worse'} than the arrival quote's average price`;
 };
 const short = (h: string) => `${h.slice(0, 10)}…${h.slice(-6)}`;
 
