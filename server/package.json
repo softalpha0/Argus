@@ -14,7 +14,8 @@
     "exec:uniswap": "tsx --env-file-if-exists=../.env scripts/uniswap-exec.ts",
     "verify:receipt": "tsx scripts/verify-receipt.ts",
     "desk:propose": "tsx --env-file-if-exists=../.env scripts/desk-propose.ts",
-    "desk:once": "tsx --env-file-if-exists=../.env scripts/desk-once.ts"
+    "desk:once": "tsx --env-file-if-exists=../.env scripts/desk-once.ts",
+    "verify:desk": "tsx scripts/verify-desk.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
