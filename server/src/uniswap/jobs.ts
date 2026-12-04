@@ -1,6 +1,7 @@
 // Server-side Uniswap executions: start, follow, cancel, receipt.
 // One job at a time (all jobs share one wallet, so parallel txs would race on the nonce).
-// Per-order USD cap. Finished jobs are stored with their receipt.
+// Executor-side limits: per-order USD cap, rolling 24-hour USD cap, and a maximum age for the
+// decision behind an order. Finished jobs are stored with their receipt.
 
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -18,13 +19,18 @@ export interface JobVenue extends SliceVenue {
 
 export interface UniswapJobsDeps {
   tokens: Record<TokenSymbol, TokenInfo>;
-  makeVenue(tokenIn: TokenInfo, tokenOut: TokenInfo): JobVenue;
+  /** maxAmount: the order's total input; the venue refuses larger approvals or permits. */
+  makeVenue(tokenIn: TokenInfo, tokenOut: TokenInfo, maxAmount: bigint): JobVenue;
   wallet: string;
   chainId: number;
   network: string;
   explorer: string;
   feeBps: number;
   maxOrderUsd: number;
+  /** USD started over any rolling 24 hours (default: no limit). */
+  dailyUsd?: number;
+  /** Refuse orders whose decision is older than this (default 60 s). */
+  maxDecisionAgeSec?: number;
   db?: DocStore;
   collection?: string;
   now?: () => number;
@@ -43,6 +49,8 @@ export interface StartRequest {
   clientRef?: string;
   /** Who started it: an API caller or the Desk. */
   source: 'api' | 'desk';
+  /** When the decision behind this order was made (ms). Stale decisions are refused. */
+  decidedAt?: number;
 }
 
 export type JobState = 'running' | 'done' | 'canceled' | 'failed';
@@ -67,6 +75,8 @@ export interface JobView {
   endedAt: number | null;
   clientRef: string | null;
   source: 'api' | 'desk';
+  /** USD value when it started (counts toward the 24-hour limit). */
+  usd?: number;
   error: string | null;
   receiptHash: string | null;
   lastSlice: { index: number; status: string; txUrl: string | null } | null;
@@ -81,7 +91,11 @@ interface Job {
 }
 
 export class UniswapJobsError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: 'decision_expired' | 'daily_limit',
+  ) {
     super(message);
   }
 }
@@ -129,12 +143,19 @@ export class UniswapJobs extends EventEmitter {
       throw new UniswapJobsError(400, (e as Error).message);
     }
     if (this.running) throw new UniswapJobsError(409, 'Another Uniswap execution is running; one at a time');
+    this.checkDecisionAge(req);
 
-    const venue = this.d.makeVenue(tokenIn, tokenOut);
+    const venue = this.d.makeVenue(tokenIn, tokenOut, plan.amountIn);
     // USD cap: USDC counts 1:1; WETH is valued by a quote into USDC.
     const usd = sym === 'USDC' ? Number(req.amountIn) : Number(formatUnits((await venue.quote(plan.amountIn)).amountOut, tokenOut.decimals));
     if (usd > this.d.maxOrderUsd) throw new UniswapJobsError(403, `Order is about $${usd.toFixed(2)}, over the $${this.d.maxOrderUsd} limit per order`);
+    if (this.d.dailyUsd !== undefined) {
+      const used = this.usdLast24h();
+      if (used + usd > this.d.dailyUsd)
+        throw new UniswapJobsError(403, `Order is about $${usd.toFixed(2)}; $${used.toFixed(2)} already started in the last 24 hours, limit $${this.d.dailyUsd}`, 'daily_limit');
+    }
     if (this.running) throw new UniswapJobsError(409, 'Another Uniswap execution is running; one at a time');
+    this.checkDecisionAge(req); // again: the quote above took time
 
     const id = `uni_${crypto.randomBytes(8).toString('hex')}`;
     const job: Job = {
@@ -162,6 +183,7 @@ export class UniswapJobs extends EventEmitter {
         endedAt: null,
         clientRef: req.clientRef ?? null,
         source: req.source,
+        usd: Math.round(usd * 100) / 100,
         error: null,
         receiptHash: null,
         lastSlice: null,
@@ -172,6 +194,23 @@ export class UniswapJobs extends EventEmitter {
     this.emit('update', job.view);
     void this.run(job, plan, venue, tokenIn, tokenOut);
     return { ...job.view };
+  }
+
+  private checkDecisionAge(req: StartRequest): void {
+    if (req.decidedAt === undefined) return;
+    const maxSec = this.d.maxDecisionAgeSec ?? 60;
+    const ageSec = (this.now() - req.decidedAt) / 1000;
+    if (ageSec > maxSec) throw new UniswapJobsError(409, `Decision is ${Math.round(ageSec)}s old, over the ${maxSec}s limit; not executed`, 'decision_expired');
+  }
+
+  /** USD of orders started in the last 24 hours (all states: a started order counts). */
+  usdLast24h(now = this.now()): number {
+    let sum = 0;
+    for (const j of this.jobs.values()) {
+      if (now - j.view.createdAt >= 24 * 60 * 60 * 1000) continue;
+      sum += j.view.usd ?? (j.view.tokenIn === 'USDC' ? Number(j.view.amountIn) : 0);
+    }
+    return sum;
   }
 
   private async run(job: Job, plan: ExecutionPlan, venue: JobVenue, tokenIn: TokenInfo, tokenOut: TokenInfo): Promise<void> {

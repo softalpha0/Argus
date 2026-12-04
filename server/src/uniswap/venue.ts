@@ -2,10 +2,13 @@
 // Quotes through the Trading API first; when the API cannot route (UpstreamTimeoutError /
 // NoRouteFoundError) it uses the v3 contracts and skips the API for a cooldown, so a sliced run
 // does not wait on API retries before every slice. Fills are measured from the receipt's logs.
+// Before anything is signed: the policy checks (allowed contracts, approve amounts, Permit2 message)
+// and an eth_call simulation. An API transaction the policy refuses is not sent: that slice runs on v3.
 
 import { decodeEventLog, erc20Abi } from 'viem';
 import { UniswapApiError, validateTx, type Address, type Hex, type QuoteResponse, type TxRequest, type UniswapApi } from './api.js';
 import type { SliceFill, SliceQuote, SliceVenue } from './executor.js';
+import { checkPermit, checkTx, PolicyError, type TxPolicy } from './policy.js';
 import { minOutFor, type UniswapV3 } from './v3.js';
 
 export interface VenueWallet {
@@ -15,6 +18,8 @@ export interface VenueWallet {
 }
 
 export interface VenueReceipts {
+  /** eth_call: throws if the call would revert. */
+  call(args: { account: Address; to: Address; data: Hex; value: bigint }): Promise<unknown>;
   waitForTransactionReceipt(args: { hash: Hex }): Promise<{ status: 'success' | 'reverted'; logs: readonly { address: Address; data: Hex; topics: readonly Hex[] }[] }>;
 }
 
@@ -26,6 +31,11 @@ export interface UniswapVenueOptions {
   tokenIn: Address;
   tokenOut: Address;
   chainId: number;
+  /** The order's total input: no approval or permit may be larger. */
+  maxAmount: bigint;
+  /** Needed for the Trading API path (from .env). Without both, the venue uses v3 only. */
+  permit2?: Address;
+  universalRouter?: Address;
   /** Slippage given to the API quote, in bps (default 50). */
   apiSlippageBps?: number;
   /** After the API fails to route, use v3 only for this long (default 5 min). */
@@ -42,10 +52,23 @@ export class UniswapVenue implements SliceVenue {
   private readonly now: () => number;
   private readonly log: (msg: string) => void;
   readonly txs: { label: string; hash: Hex }[] = [];
+  private readonly api: UniswapApi | undefined;
+  readonly policy: TxPolicy;
 
   constructor(private readonly o: UniswapVenueOptions) {
     this.now = o.now ?? Date.now;
     this.log = o.log ?? (() => {});
+    this.api = o.api && o.permit2 && o.universalRouter ? o.api : undefined;
+    if (o.api && !this.api) this.log('Uniswap API path off: set UNISWAP_PERMIT2 and UNISWAP_UNIVERSAL_ROUTER; using v3 only');
+    this.policy = {
+      chainId: o.chainId,
+      wallet: o.wallet.account.address,
+      tokenIn: o.tokenIn,
+      v3Router: o.v3.cfg.router,
+      permit2: o.permit2,
+      universalRouter: o.universalRouter,
+      maxAmount: o.maxAmount,
+    };
   }
 
   get me(): Address {
@@ -53,9 +76,9 @@ export class UniswapVenue implements SliceVenue {
   }
 
   async quote(amountIn: bigint): Promise<SliceQuote> {
-    if (this.o.api && this.now() >= this.apiBlockedUntil) {
+    if (this.api && this.now() >= this.apiBlockedUntil) {
       try {
-        const q = await this.o.api.quote({
+        const q = await this.api.quote({
           tokenIn: this.o.tokenIn,
           tokenOut: this.o.tokenOut,
           amountIn,
@@ -86,7 +109,15 @@ export class UniswapVenue implements SliceVenue {
     if (ref?.kind === 'api') {
       // The API enforces its own slippage. If our guard is stricter, swap on v3 where we set it exactly.
       const apiMin = minOutFor(quote.amountOut, this.o.apiSlippageBps ?? 50);
-      if (apiMin >= minOut) return this.executeApi(quote, ref.quote);
+      if (apiMin >= minOut) {
+        try {
+          return await this.executeApi(quote, ref.quote);
+        } catch (e) {
+          if (!(e instanceof PolicyError)) throw e;
+          this.log(`refused the API transaction (${e.message}); executing this slice on v3`);
+          return this.executeV3(await this.quoteV3(quote.amountIn), minOut);
+        }
+      }
       this.log('limit is tighter than the API slippage; executing this slice on v3');
       return this.executeV3(await this.quoteV3(quote.amountIn), minOut);
     }
@@ -94,8 +125,12 @@ export class UniswapVenue implements SliceVenue {
   }
 
   private async executeApi(slice: SliceQuote, q: QuoteResponse): Promise<SliceFill> {
-    const api = this.o.api!;
+    const api = this.api!;
     const ap = await api.checkApproval(this.me, this.o.tokenIn, slice.amountIn);
+    // Check everything the API asks for before sending or signing any of it.
+    if (ap.cancel) checkTx('reset approval', ap.cancel, this.policy);
+    if (ap.approval) checkTx('approve Permit2', ap.approval, this.policy);
+    if (q.permitData) checkPermit(q.permitData as never, this.policy, this.now());
     if (ap.cancel) await this.send('reset approval', ap.cancel);
     if (ap.approval) await this.send('approve Permit2', ap.approval);
     let signature: Hex | undefined;
@@ -104,6 +139,7 @@ export class UniswapVenue implements SliceVenue {
       signature = await this.o.wallet.signTypedData({ domain: q.permitData.domain, types, primaryType: 'PermitSingle', message: q.permitData.values } as never);
     }
     const tx = await api.swap(q, signature);
+    checkTx('swap (Uniswap API)', tx, this.policy);
     const { hash, received } = await this.sendAndMeasure('swap (Uniswap API)', tx);
     return { txHash: hash, amountIn: slice.amountIn, amountOut: received };
   }
@@ -130,10 +166,17 @@ export class UniswapVenue implements SliceVenue {
 
   private async sendAndMeasure(label: string, tx: TxRequest): Promise<{ hash: Hex; received: bigint }> {
     validateTx(tx, this.o.chainId, this.me);
+    checkTx(label, tx, this.policy);
+    const value = BigInt(tx.value ?? '0');
+    try {
+      await this.o.receipts.call({ account: this.me, to: tx.to, data: tx.data, value });
+    } catch (e) {
+      throw new Error(`${label} would revert (simulation): ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
+    }
     const hash = await this.o.wallet.sendTransaction({
       to: tx.to,
       data: tx.data,
-      value: BigInt(tx.value ?? '0'),
+      value,
       ...(tx.gasLimit ? { gas: (BigInt(tx.gasLimit) * 12n) / 10n } : {}),
     });
     this.txs.push({ label, hash });

@@ -15,6 +15,7 @@
     "verify:receipt": "tsx scripts/verify-receipt.ts",
     "desk:propose": "tsx --env-file-if-exists=../.env scripts/desk-propose.ts",
     "desk:once": "tsx --env-file-if-exists=../.env scripts/desk-once.ts",
+    "desk:reset": "tsx --env-file-if-exists=../.env scripts/desk-reset.ts",
     "verify:desk": "tsx scripts/verify-desk.ts"
   },
   "dependencies": {

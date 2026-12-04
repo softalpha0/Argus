@@ -28,7 +28,7 @@ export function fakeVenueFactory(opts: { gate?: Promise<void> } = {}) {
   });
 }
 
-export function makeJobs(opts: { gate?: Promise<void>; dir?: string } = {}) {
+export function makeJobs(opts: { gate?: Promise<void>; dir?: string; now?: () => number; dailyUsd?: number } = {}) {
   return new UniswapJobs({
     tokens: TOKENS,
     makeVenue: fakeVenueFactory(opts),
@@ -39,6 +39,8 @@ export function makeJobs(opts: { gate?: Promise<void>; dir?: string } = {}) {
     feeBps: 2,
     maxOrderUsd: 10,
     sleep: async () => {},
+    now: opts.now,
+    dailyUsd: opts.dailyUsd,
     db: opts.dir ? new FileDocStore(opts.dir) : undefined,
   });
 }

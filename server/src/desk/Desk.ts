@@ -2,10 +2,12 @@
 // Each cycle: read the wallet and the WETH price -> ask the LLM -> run the guardrails ->
 // if allowed, start a sliced Uniswap execution (source "desk") -> log the decision (hashed).
 // One cycle at a time; the loop is off unless started.
+// Kill switch: after `killAfter` failed executions in a row the Desk halts. The halt is saved,
+// survives restarts, and only a person clears it (npm run desk:reset).
 
 import { EventEmitter } from 'node:events';
 import type { DocStore } from '../db/DocStore.js';
-import type { JobView, StartRequest } from '../uniswap/jobs.js';
+import { UniswapJobsError, type JobView, type StartRequest } from '../uniswap/jobs.js';
 import type { AmmReceipt } from '../uniswap/receipt.js';
 import { checkProposal, spentToday, wethShare, type DeskLimits, type GuardContext } from './guardrails.js';
 import { buildDecision, type DecisionBody, type DeskAction, type DeskDecision } from './log.js';
@@ -39,6 +41,30 @@ export interface DeskDeps {
   /** Asked before a trade starts; return false to skip it. Default: yes. The CLI asks y/N. */
   confirm?: (d: { proposal: Extract<ProposeResult['proposal'], { action: 'trade' }>; tradeUsd: number }) => Promise<boolean>;
   llmTimeoutMs?: number;
+  /** Halt after this many failed executions in a row (default 3). */
+  killAfter?: number;
+}
+
+/** Saved kill-switch state. */
+export interface DeskHalt {
+  consecutiveFailures: number;
+  halted: boolean;
+  reason: string | null;
+  at: string | null;
+}
+
+const STATE_COLLECTION = 'desk-state';
+const HALT_ID = 'kill-switch';
+const CLEAR: DeskHalt = { consecutiveFailures: 0, halted: false, reason: null, at: null };
+
+/** Read the saved kill-switch state straight from the store (for the reset script). */
+export async function readHalt(db: DocStore): Promise<DeskHalt> {
+  return { ...CLEAR, ...(await db.loadAll<DeskHalt>(STATE_COLLECTION)).get(HALT_ID) };
+}
+
+/** Clear the saved kill switch (for the reset script; a running server keeps its own copy until restarted). */
+export async function clearHalt(db: DocStore): Promise<void> {
+  await db.put(STATE_COLLECTION, HALT_ID, CLEAR);
 }
 
 export class Desk extends EventEmitter {
@@ -48,6 +74,7 @@ export class Desk extends EventEmitter {
   private cycling: Promise<DeskDecision> | null = null;
   private running = false;
   private lastTradeAt: number | undefined;
+  private halt: DeskHalt = { ...CLEAR };
 
   constructor(private readonly d: DeskDeps) {
     super();
@@ -66,11 +93,56 @@ export class Desk extends EventEmitter {
       .filter((x) => x.action.type === 'execution_started')
       .map((x) => (x.outcome?.endedAt ? Date.parse(x.outcome.endedAt) : Date.parse(x.at)));
     if (ends.length) this.lastTradeAt = Math.max(...ends);
+    const saved = (await this.d.db.loadAll<DeskHalt>(STATE_COLLECTION)).get(HALT_ID);
+    if (saved) this.halt = { ...CLEAR, ...saved };
+  }
+
+  get killAfter(): number {
+    return this.d.killAfter ?? 3;
+  }
+
+  /** Kill-switch state. */
+  haltState(): DeskHalt {
+    return { ...this.halt };
+  }
+
+  /** Clear the kill switch. Run by a person (npm run desk:reset); the loop stays off until restarted. */
+  async resetHalt(): Promise<void> {
+    this.halt = { ...CLEAR };
+    await this.d.db?.put(STATE_COLLECTION, HALT_ID, this.halt);
+    this.d.log?.('Desk kill switch cleared');
+  }
+
+  private async countExecution(failed: boolean, why: string): Promise<void> {
+    if (!failed) {
+      if (this.halt.consecutiveFailures === 0) return;
+      this.halt.consecutiveFailures = 0;
+    } else {
+      this.halt.consecutiveFailures++;
+      if (!this.halt.halted && this.halt.consecutiveFailures >= this.killAfter) {
+        this.halt.halted = true;
+        this.halt.reason = `${this.halt.consecutiveFailures} failed executions in a row (last: ${why})`;
+        this.halt.at = new Date(this.now()).toISOString();
+        this.d.log?.(`Desk HALTED: ${this.halt.reason}. Run npm run desk:reset to clear.`);
+        if (this.running) this.stop();
+        this.emit('halted', this.haltState());
+      }
+    }
+    await this.d.db?.put(STATE_COLLECTION, HALT_ID, this.halt);
   }
 
   /** Public settings for the feed. */
   info() {
-    return { model: this.d.llm.model, wallet: this.d.owner, intervalSec: this.d.intervalSec, limits: this.d.limits, running: this.running };
+    return {
+      model: this.d.llm.model,
+      wallet: this.d.owner,
+      intervalSec: this.d.intervalSec,
+      limits: this.d.limits,
+      running: this.running,
+      halted: this.halt.halted,
+      haltReason: this.halt.reason,
+      killAfter: this.killAfter,
+    };
   }
 
   get isRunning(): boolean {
@@ -80,6 +152,10 @@ export class Desk extends EventEmitter {
   /** Start the loop: one cycle now, then one every intervalSec after the previous ends. */
   start(): void {
     if (this.running) return;
+    if (this.halt.halted) {
+      this.d.log?.(`Desk is halted (${this.halt.reason}); not starting. Run npm run desk:reset to clear.`);
+      return;
+    }
     this.running = true;
     this.d.log?.(`Desk loop on (every ${this.d.intervalSec}s, model ${this.d.llm.model})`);
     const tick = async () => {
@@ -102,7 +178,7 @@ export class Desk extends EventEmitter {
     return this.cycling;
   }
 
-  /** USD the Desk has committed today (trades it started). */
+  /** USD the Desk has committed in the last 24 hours (trades it started). */
   spentTodayUsd(now = this.now()): number {
     const trades = this.list(1000)
       .filter((x) => x.action.type === 'execution_started' && x.tradeUsd !== null)
@@ -114,6 +190,12 @@ export class Desk extends EventEmitter {
     const now = this.now();
     const lim = this.d.limits;
     let body: DecisionBody;
+
+    // 0. Kill switch: once halted, nothing is asked or started until a person clears it.
+    if (this.halt.halted) {
+      body = { snapshot: null, llm: null, proposal: null, tradeUsd: null, guardrails: null, action: { type: 'halted', message: `halted: ${this.halt.reason}` } };
+      return this.record(body, now);
+    }
 
     // 1. Facts.
     let snap: DeskSnapshot;
@@ -172,11 +254,17 @@ export class Desk extends EventEmitter {
             deadlineSec: prop.deadlineSec,
             maxSlippageBps: prop.maxSlippageBps,
             source: 'desk',
+            decidedAt: now, // the executor refuses it if this cycle took too long
           });
           action = { type: 'execution_started', executionId: job.id };
           this.lastTradeAt = now;
         } catch (e) {
-          action = { type: 'error', message: `execution did not start: ${errMsg(e)}` };
+          if (e instanceof UniswapJobsError && e.code === 'decision_expired') action = { type: 'expired', message: e.message };
+          else {
+            action = { type: 'error', message: `execution did not start: ${errMsg(e)}` };
+            // A refusal by the executor's limits (4xx) is not a failed execution; anything else is.
+            if (!(e instanceof UniswapJobsError)) await this.countExecution(true, errMsg(e));
+          }
         }
       }
     }
@@ -190,7 +278,7 @@ export class Desk extends EventEmitter {
     await this.d.db?.put(this.collection, dec.id, dec);
     const a = dec.action;
     this.d.log?.(
-      `desk ${dec.id}: ${dec.proposal?.action ?? 'error'}${dec.guardrails ? ` -> ${dec.guardrails.verdict}` : ''}${a.type === 'execution_started' ? ` -> ${a.executionId}` : a.type === 'error' ? ` (${a.message})` : ''}`,
+      `desk ${dec.id}: ${dec.proposal?.action ?? a.type}${dec.guardrails ? ` -> ${dec.guardrails.verdict}` : ''}${a.type === 'execution_started' ? ` -> ${a.executionId}` : 'message' in a ? ` (${a.message})` : ''}`,
     );
     this.emit('decision', dec);
     return dec;
@@ -212,6 +300,8 @@ export class Desk extends EventEmitter {
     if (view.endedAt) this.lastTradeAt = view.endedAt;
     await this.d.db?.put(this.collection, dec.id, dec);
     this.emit('decision', dec);
+    // Kill switch: a failed or unfilled execution counts; a filled or partial one resets the count; a canceled one is neither.
+    if (view.state !== 'canceled') await this.countExecution(view.state === 'failed' || view.outcome === 'unfilled', view.error ?? view.outcome ?? view.state);
   }
 
   get(id: string): DeskDecision | undefined {

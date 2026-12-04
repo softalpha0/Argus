@@ -43,7 +43,7 @@ async function main() {
   if (d.snapshot) {
     const s = d.snapshot;
     console.log(`\nWallet   ${s.balances.USDC} USDC + ${s.balances.WETH} WETH (WETH $${s.wethUsd}) = $${s.usd.total}`);
-    console.log(`Split    WETH ${s.wethSharePct}% (target ${s.targetSharePct}%), spent today $${s.spentTodayUsd}`);
+    console.log(`Split    WETH ${s.wethSharePct}% (target ${s.targetSharePct}%), spent in the last 24h $${s.spentTodayUsd}`);
   }
   if (d.llm) console.log(`LLM      ${d.llm.model}, ${d.llm.source}, ${d.llm.ms} ms${d.llm.error ? `, error: ${d.llm.error}` : ''}`);
   if (d.proposal) {
@@ -55,7 +55,7 @@ async function main() {
     console.log(`Guards   ${d.guardrails.verdict.toUpperCase()} (${d.guardrails.summary})`);
     for (const c of d.guardrails.checks.filter((c) => !c.pass)) console.log(`         FAIL ${c.name}: ${c.detail}`);
   }
-  console.log(`Action   ${d.action.type}${d.action.type === 'execution_started' ? ` ${d.action.executionId}` : d.action.type === 'error' ? `: ${d.action.message}` : ''}`);
+  console.log(`Action   ${d.action.type}${d.action.type === 'execution_started' ? ` ${d.action.executionId}` : 'message' in d.action ? `: ${d.action.message}` : ''}`);
 
   let receipt = null;
   if (d.action.type === 'execution_started') {

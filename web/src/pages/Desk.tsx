@@ -24,7 +24,13 @@ interface Decision {
   proposal: Proposal | null;
   tradeUsd: number | null;
   guardrails: { verdict: 'allow' | 'blocked' | 'needs_approval' | 'wait'; summary: string; checks: Check[] } | null;
-  action: { type: 'none' } | { type: 'execution_started'; executionId: string } | { type: 'declined_by_operator' } | { type: 'error'; message: string };
+  action:
+    | { type: 'none' }
+    | { type: 'execution_started'; executionId: string }
+    | { type: 'declined_by_operator' }
+    | { type: 'expired'; message: string }
+    | { type: 'halted'; message: string }
+    | { type: 'error'; message: string };
   hash: { value: string };
   outcome?: { state: string; outcome: string | null; filledIn: string; filledOut: string; receiptHash: string | null; error: string | null };
   execution: {
@@ -49,6 +55,9 @@ interface Feed {
   wallet?: string;
   intervalSec?: number;
   running?: boolean;
+  halted?: boolean;
+  haltReason?: string | null;
+  killAfter?: number;
   limits?: { maxTradeUsd: number; dailyUsd: number; maxSlippageBps: number; approvalAboveUsd: number; cooldownSec: number; targetSplit: number; driftPct: number };
   decisions: Decision[];
 }
@@ -70,6 +79,8 @@ function Badge({ kind, children }: { kind: 'good' | 'bad' | 'warn' | 'muted'; ch
 
 function headline(d: Decision): { label: string; kind: 'good' | 'bad' | 'warn' | 'muted' } {
   if (d.action.type === 'error') return { label: 'error', kind: 'bad' };
+  if (d.action.type === 'halted') return { label: 'halted', kind: 'bad' };
+  if (d.action.type === 'expired') return { label: 'expired', kind: 'warn' };
   if (d.action.type === 'execution_started') return { label: 'traded', kind: 'good' };
   if (d.action.type === 'declined_by_operator') return { label: 'declined by operator', kind: 'muted' };
   if (d.guardrails?.verdict === 'blocked') return { label: 'blocked', kind: 'bad' };
@@ -123,7 +134,8 @@ function Card({ d }: { d: Decision }) {
         </details>
       )}
 
-      {d.action.type === 'error' && <p className="text-sm text-taker">{d.action.message}</p>}
+      {(d.action.type === 'error' || d.action.type === 'halted') && <p className="text-sm text-taker">{d.action.message}</p>}
+      {d.action.type === 'expired' && <p className="text-sm text-queue">{d.action.message}</p>}
 
       {d.execution && (
         <div className="grid gap-2 rounded border border-ink-700 p-3 text-sm">
@@ -206,7 +218,11 @@ export default function Desk() {
         <>
           <section className="grid gap-1 rounded-lg border border-ink-700 p-4 text-sm text-neutral-300">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge kind={feed.running ? 'good' : 'muted'}>{feed.running ? `running every ${feed.intervalSec}s` : 'loop paused'}</Badge>
+              {feed.halted ? (
+                <Badge kind="bad">halted</Badge>
+              ) : (
+                <Badge kind={feed.running ? 'good' : 'muted'}>{feed.running ? `running every ${feed.intervalSec}s` : 'loop paused'}</Badge>
+              )}
               <span>model {feed.model}</span>
               <span>
                 wallet{' '}
@@ -217,9 +233,10 @@ export default function Desk() {
             </div>
             {feed.limits && (
               <p className="text-neutral-400">
-                Target {feed.limits.targetSplit * 100}% WETH ± {feed.limits.driftPct} pts · max ${feed.limits.maxTradeUsd}/trade · ${feed.limits.dailyUsd}/day · max {feed.limits.maxSlippageBps} bps · human approval above ${feed.limits.approvalAboveUsd} · {feed.limits.cooldownSec}s cooldown
+                Target {feed.limits.targetSplit * 100}% WETH ± {feed.limits.driftPct} pts · max ${feed.limits.maxTradeUsd}/trade · ${feed.limits.dailyUsd}/24h · max {feed.limits.maxSlippageBps} bps · human approval above ${feed.limits.approvalAboveUsd} · {feed.limits.cooldownSec}s cooldown{feed.killAfter ? ` · halts after ${feed.killAfter} failed executions in a row` : ''}
               </p>
             )}
+            {feed.halted && <p className="text-taker">Kill switch on: {feed.haltReason}. A person must clear it before the Desk trades again.</p>}
             {feed.decisions.length > 0 && (
               <p className="text-neutral-400">
                 {feed.decisions.length} recent decisions: {Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(' · ')}

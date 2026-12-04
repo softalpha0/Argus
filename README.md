@@ -7,7 +7,8 @@
 An AI agent can decide what to trade. Doing the trade safely is the hard part: one big swap overpays on thin liquidity, a model can get a size wrong, and afterwards nobody can check what happened. Argus sits between the agent and the market. **Argus Desk**, an AI treasury agent built on Claude, proposes trades; plain-code guardrails check every proposal; Argus runs the allowed ones as sliced, price-guarded swaps on **Uniswap (Base Sepolia)**; and every decision and every execution is hashed so anyone can recheck it.
 
 - **Demo video:** link added at submission
-- **Live app:** https://tradeargusio.xyz (public beta). Desk feed: `/#/desk`
+- **Live Desk feed:** https://argus-desk.onrender.com/#/desk (built from `main`; free plan, so the first load can take a minute)
+- **Strike app:** https://tradeargusio.xyz (public beta)
 - **Evidence:** [evidence/desk.md](evidence/desk.md) (4 real Desk runs) · [evidence/uniswap-executions.md](evidence/uniswap-executions.md)
 - **Built at ETHGlobal Agentic Markets (Dec 2026).** Everything after the `pre-ethglobal` tag is event work: [compare `pre-ethglobal...main`](https://github.com/softalpha0/Argus/compare/pre-ethglobal...main)
 
@@ -142,7 +143,7 @@ Checked in this order on every trade proposal. A failure in checks 1–10 blocks
 | 1 | pair | USDC → WETH or WETH → USDC |
 | 2 | balance | the wallet holds the amount |
 | 3 | max trade size | trade USD ≤ `DESK_MAX_TRADE_USD` ($10) |
-| 4 | daily budget | spent today (UTC) + trade ≤ `DESK_DAILY_USD` ($50) |
+| 4 | daily budget | spent in the last 24 hours + trade ≤ `DESK_DAILY_USD` ($50) |
 | 5 | slippage limit | proposed slippage ≤ `DESK_MAX_SLIPPAGE_BPS` (100) |
 | 6 | plan | 1–20 slices, 10–3600 s |
 | 7 | drift | WETH share is more than `DESK_DRIFT_PCT` (5) points from `DESK_TARGET_SPLIT` (50%), and the trade goes the right way |
@@ -150,6 +151,22 @@ Checked in this order on every trade proposal. A failure in checks 1–10 blocks
 | 9 | one job at a time | no execution is running |
 | 10 | cooldown | at least `DESK_COOLDOWN_SEC` since the last trade |
 | 11 | approval | trade USD ≤ `DESK_APPROVAL_ABOVE_USD` ($8); above that the result is **needs approval** and nothing is sent |
+
+### Checks in the executor
+
+The Desk's guardrails decide whether to trade. The executor does not trust that: it runs its own checks before anything is signed, so a bug in the Desk (or a bad API response) still cannot get past them. Everything is deny by default.
+
+| Check | What happens |
+|---|---|
+| Decision age | An order carries the time its decision was made. Older than `MAX_DECISION_AGE_SEC` (60 s) and the executor refuses it; the Desk logs it as **expired**. Checked again after the arrival quote |
+| Rolling 24h cap | The executor adds up every order started in the last 24 hours and refuses one that would pass `UNISWAP_DAILY_USD` ($50). This is separate from the Desk's own budget |
+| Allowed contracts | A transaction may only go to the order's token (and only `approve`), the v3 router or the Universal Router. Anything else is refused. No ETH value, our wallet only, this chain only |
+| Approvals | Only to a known spender (v3 router, Permit2, Universal Router), and never more than the order amount |
+| Permit2 messages | Signed only if the verifying contract is Permit2 on this chain, the token is the order's token, the spender is the Universal Router, the amount is at most the order, the signature expires within 1 hour and the allowance within 30 days |
+| Simulation | Every transaction is run first with `eth_call`. If it would revert, it is not sent |
+| Kill switch | After `DESK_KILL_AFTER` (3) failed executions in a row the Desk halts. The halt is saved, survives restarts, shows on the feed, and only a person clears it with `npm run desk:reset -w server` |
+
+If a Trading API transaction fails these checks, that slice runs on the v3 contracts instead. The Permit2 and Universal Router addresses come from `.env` (copied from Uniswap's docs), never from the API response. The API path stays off until both are set.
 
 ### Sliced Uniswap execution
 
@@ -181,7 +198,11 @@ stateDiagram-v2
 
 | Guarantee | How |
 |---|---|
-| The model cannot move money on its own | Claude only returns JSON. Keys, sizes and sending live in code; 11 checks run after the model |
+| The model cannot move money on its own | Claude only returns JSON. Keys, sizes and sending live in code; 11 checks run after the model, and the executor checks again |
+| Only expected contracts | Deny by default: the token (approve only), the v3 router or the Universal Router. Permit2 messages are checked field by field before signing |
+| No transaction that would revert | Each one is simulated with `eth_call` first |
+| No stale decisions | The executor refuses a decision older than 60 s |
+| Stops after repeated failures | 3 failed executions in a row halt the Desk until a person resets it |
 | Big trades wait for a person | Above `DESK_APPROVAL_ABOVE_USD` the verdict is **needs approval** and nothing is sent |
 | A broken model answer means no trade | Invalid JSON, wrong shape, refusal, API error or timeout → wait |
 | Never worse than your limit | Slices below the limit are skipped; every swap has an on-chain `amountOutMinimum` |
@@ -190,7 +211,7 @@ stateDiagram-v2
 | Fills measured, not assumed | Amounts come from the ERC-20 `Transfer` logs of each swap |
 | Tamper-evident records | Decisions and receipts are SHA-256 over canonical JSON; `verify:desk` and `verify:receipt` recompute them |
 | One job at a time | All jobs share one wallet, so they never race on the nonce |
-| Capped | Per-trade and daily USD limits for the Desk; `UNISWAP_MAX_ORDER_USD` per API order (default $10) |
+| Capped | Per-trade and rolling 24h USD limits in the Desk, and again in the executor (`UNISWAP_MAX_ORDER_USD` $10 per order, `UNISWAP_DAILY_USD` $50 per 24h) |
 
 ## Verified on-chain evidence
 
@@ -370,7 +391,7 @@ Paper mode works with no extra setup. Live mode needs `BUILDER_CODE` and `ARGUS_
 | Script | What it does |
 |---|---|
 | `npm run dev` | Server and web app with hot reload |
-| `npm test` | Unit tests (241, including the Uniswap venue and the Desk) |
+| `npm test` | Unit tests (261, including the Uniswap venue and the Desk) |
 | `npm run build` | Builds server and web |
 | `npm start` | Production build on one port (`http://localhost:8080`) |
 
@@ -399,13 +420,17 @@ Copy token and contract addresses from official docs only (USDC from Circle's do
 | `USDC_ADDRESS` / `WETH_ADDRESS` | none | Token contracts |
 | `UNISWAP_API_KEY` | none | Uniswap Trading API key (developers.uniswap.org) |
 | `UNISWAP_V3_QUOTER` / `UNISWAP_V3_ROUTER` | none | QuoterV2 and SwapRouter02, used when the API cannot route |
+| `UNISWAP_PERMIT2` / `UNISWAP_UNIVERSAL_ROUTER` | none | Needed for the Trading API path (copy from Uniswap's Base Sepolia deployments). Without them, v3 only |
 | `UNISWAP_MAX_ORDER_USD` | `10` | Cap per Uniswap order |
+| `UNISWAP_DAILY_USD` | `50` | Executor cap over any rolling 24 hours |
+| `MAX_DECISION_AGE_SEC` | `60` | The executor refuses decisions older than this |
 | `UNISWAP_API_OWNERS` | empty | Wallets allowed to start Uniswap runs over `/v1` (empty = Desk only) |
 | `DESK_PRIVATE_KEY` | none | The Desk wallet's key |
 | `DESK_ENABLED` | `false` | `true` starts the Desk loop with the server |
 | `DESK_INTERVAL_SEC` | `90` | Seconds between cycles |
 | `DESK_TARGET_SPLIT` / `DESK_DRIFT_PCT` | `0.5` / `5` | Target WETH share and the band around it, in points |
-| `DESK_MAX_TRADE_USD` / `DESK_DAILY_USD` | `10` / `50` | Per-trade and daily limits |
+| `DESK_MAX_TRADE_USD` / `DESK_DAILY_USD` | `10` / `50` | Per-trade and rolling 24h limits |
+| `DESK_KILL_AFTER` | `3` | Halt after this many failed executions in a row |
 | `DESK_APPROVAL_ABOVE_USD` | `8` | Above this a trade needs a person |
 | `DESK_MAX_SLIPPAGE_BPS` | `100` | Highest slippage the Desk may ask for |
 | `DESK_COOLDOWN_SEC` | `DESK_INTERVAL_SEC` | Minimum time between two trades |
@@ -518,7 +543,7 @@ Non-2xx responses and timeouts (5 s) are retried after 10 s, 1 min and 5 min. Re
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (36 files) | `npm test` | 241 passing |
+| Unit tests (35 files) | `npm test` | 261 passing |
 | Types, server and web | `npm run typecheck` | clean |
 | CI on every push to `main` | GitHub Actions: install, typecheck, test, build | badge at the top |
 | Saved Desk runs | `npm run verify:desk -w server -- ../evidence/desk` | 4 of 4 match their hashes |
@@ -528,8 +553,14 @@ What the Desk tests cover, with a fake model, fake market and fake executor (no 
 
 1. **Guardrails** (18 tests): each check passing and failing, the order they run in, needs approval only after all else passes.
 2. **Proposals** (16 tests): the fact sheet, the JSON schema (no nulls, which the API rejects with enums), and every failure turning into a wait: bad JSON, wrong shape, refusal, cut-off answer, API error, timeout.
-3. **The loop** (12 tests): trade, wait, blocked, needs approval, operator says no, model failure, wallet read failure, cooldown, two cycles at once, a changed decision failing its hash, restart from saved decisions, the timer.
+3. **The loop** (16 tests): trade, wait, blocked, needs approval, operator says no, model failure, wallet read failure, cooldown, two cycles at once, a changed decision failing its hash, restart from saved decisions, the timer, an expired decision, and the kill switch (halts after 3 failures, survives a restart, a success resets the count, only a reset clears it).
 4. **Feed** (2 tests): the endpoint with no Desk, and with a trade and a wait, links and hashes.
+
+And the executor checks:
+
+1. **Transaction and Permit2 rules** (6 tests): allowed contracts and approvals pass; unknown contracts, other calls on the token, unknown spenders, too-large approvals, ETH value, another chain or sender fail; every wrong Permit2 field fails.
+2. **Venue** (8 new tests): every transaction is simulated, a reverting one is not sent, a bad API swap, approval or unlimited approval falls back to v3, a matching permit is signed, a permit for another spender is never signed, no API path without the addresses.
+3. **Jobs** (2 new tests): the rolling 24h cap, and a decision older than 60 s is refused.
 
 ## Project layout
 
@@ -538,13 +569,13 @@ Argus/
 ├── server/                 Fastify API, engines, venues (TypeScript)
 │   ├── src/
 │   │   ├── desk/           Argus Desk: guardrails, Claude proposals, loop, hashed decision log
-│   │   ├── uniswap/        Uniswap venue: Trading API client, v3 fallback, sliced executor, receipts, jobs
+│   │   ├── uniswap/        Uniswap venue: Trading API client, v3 fallback, transaction policy, sliced executor, receipts, jobs
 │   │   ├── api/            HTTP routes (incl. /v1/executions and /api/desk/feed)
 │   │   ├── mcp/            MCP server for AI agents
 │   │   ├── strike/ book/ engine/ exchange/ fairness/ report/   Strike venue
 │   │   └── db/ store/ users/ webhooks/
-│   ├── scripts/            desk-propose, desk-once, verify-desk, uniswap-spike, uniswap-exec, verify-receipt, soak
-│   └── test/               241 unit tests (Vitest)
+│   ├── scripts/            desk-propose, desk-once, desk-reset, verify-desk, uniswap-spike, uniswap-exec, verify-receipt, soak
+│   └── test/               261 unit tests (Vitest)
 ├── web/                    React + Vite + Tailwind app (Desk feed at /#/desk)
 ├── evidence/               Real runs: desk/ (decisions + receipts), receipts/, write-ups
 ├── examples/               quickstart.mjs for the v1 API
@@ -559,6 +590,8 @@ Argus/
 - **Thin testnet pools.** The best USDC/WETH pool holds about 155 USDC. Each slice moves its price and nobody trades in between, so in both Desk trades the third slice hit the price limit and was skipped. The guard worked; the orders ended as partial fills. Slicing shows its value on deeper or busier pools.
 - **"vs one swap" flatters partial fills.** See [Fee and cost maths](#fee-and-cost-maths).
 - **Trading API routing on Base Sepolia times out** for V3 (reported in the Uniswap partner Discord with request IDs). Argus falls back to the v3 contracts until it recovers.
+- **No independent price check.** The Desk prices WETH from the same Uniswap pool it trades in. On testnet that pool's price is not a real market price, and there is not enough history for a TWAP, so a second source would not mean much. On mainnet the next step is to compare with a TWAP or an oracle before trading.
+- **The Permit2 path is tested with unit tests only.** The Trading API times out on Base Sepolia (below), so every real trade so far went through the v3 contracts. The Permit2 checks run on fake API responses in the tests.
 - **Approval is a rule, not a button yet.** A trade above the approval line is logged as **needs approval** and not sent. There is no approve button; a person would run it by hand.
 - **One wallet, server-held key.** For the demo the server signs with the Desk wallet. A production version would use a smart account or a signer the owner controls, never a raw key on a server.
 - **USDC/WETH only, Base Sepolia only.** UniswapX is mainnet-only, so it is out of scope on testnet.
@@ -588,10 +621,14 @@ ETHGlobal Agentic Markets, December 2026. Earlier history is the Strike Hackatho
 | Dec 4 | Two real Desk trades (partial fills, slice 3 skipped by the price limit) and a real wait |
 | Dec 4 | Desk feed: `/api/desk/feed` and the `/#/desk` page |
 | Dec 4 | `verify:desk`, evidence for 4 runs, all 6 transactions checked on-chain. CI |
+| Dec 4 | Live Desk feed on Render (`argus-desk`, loop off) |
+| Dec 4 | Guardrail review with Julio M Cruz. Added executor-side checks: decision expiry (60 s), allowed contracts and approvals, Permit2 message checks, `eth_call` simulation before every send, a rolling 24h cap, and a kill switch with `desk:reset`. The Desk budget moved from a UTC day to a rolling 24 hours |
 
 **AI use.** Benjamin directed the work, made the product and safety calls, and ran every on-chain transaction from their own machine, approving each one. Claude Code (Anthropic) wrote the code, tests and docs for the event work step by step, checked transactions on-chain, and read the Uniswap docs and the Uniswap AI `swap-integration` skill for the API rules. Inside the product, the Desk uses Claude (`claude-opus-5-5`) to propose trades; plain code decides whether they run.
 
 ## Tech stack and credits
+
+Thanks to **Julio M Cruz** (JulioMCruz on the ETHGlobal Discord) for reviewing the Desk's guardrails during the event. His points became the executor checks above: decision expiry, simulate before signing, checked Permit2 messages, a kill switch, and limits that live in the executor, deny by default.
 
 | Area | Used |
 |---|---|

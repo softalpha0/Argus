@@ -61,7 +61,13 @@ const api = apiKey
   ? new UniswapApi({ apiKey, chainId: CHAIN_ID, baseUrl: process.env.UNISWAP_API_URL?.trim() || undefined, decisionOrigin: 'human_mediated', maxRetries: 1 })
   : undefined;
 const v3 = new UniswapV3(publicClient, { quoter: needAddress('UNISWAP_V3_QUOTER'), router: needAddress('UNISWAP_V3_ROUTER'), chainId: CHAIN_ID });
-const venue = new UniswapVenue({ api, v3, wallet, receipts: publicClient, tokenIn, tokenOut, chainId: CHAIN_ID, log: (m) => console.log(`    ${m}`) });
+const opt = (k: string) => (process.env[k]?.trim() || undefined) as Hex | undefined;
+const makeVenue = (maxAmount: bigint) =>
+  new UniswapVenue({
+    api, v3, wallet, receipts: publicClient, tokenIn, tokenOut, chainId: CHAIN_ID, maxAmount,
+    permit2: opt('UNISWAP_PERMIT2'), universalRouter: opt('UNISWAP_UNIVERSAL_ROUTER'),
+    log: (m) => console.log(`    ${m}`),
+  });
 
 async function main() {
   const [decIn, decOut, symIn, symOut, balIn] = await Promise.all([
@@ -78,6 +84,7 @@ async function main() {
     maxSlippageBps: Number(slipStr),
   };
   validatePlan(plan);
+  const venue = makeVenue(plan.amountIn);
   if (balIn < plan.amountIn) throw new Error(`Not enough ${symIn}: have ${formatUnits(balIn, decIn)}`);
 
   console.log(`Wallet   ${account.address}`);

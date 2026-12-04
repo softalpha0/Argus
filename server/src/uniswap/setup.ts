@@ -40,6 +40,12 @@ export async function uniswapFromEnv(env: NodeJS.ProcessEnv, db: DocStore | unde
   for (const [k, v] of Object.entries({ USDC_ADDRESS: usdc, WETH_ADDRESS: weth, UNISWAP_V3_QUOTER: quoter, UNISWAP_V3_ROUTER: router })) {
     if (!isAddress(v)) throw new Error(`${k} is not a valid address`);
   }
+  // Trading API path: only with the Permit2 and Universal Router addresses (copied from Uniswap's docs).
+  const permit2 = get('UNISWAP_PERMIT2');
+  const universalRouter = get('UNISWAP_UNIVERSAL_ROUTER');
+  for (const [k, v] of Object.entries({ UNISWAP_PERMIT2: permit2, UNISWAP_UNIVERSAL_ROUTER: universalRouter })) {
+    if (v && !isAddress(v)) throw new Error(`${k} is not a valid address`);
+  }
   const chainId = Number(get('EVM_CHAIN_ID') || 84532);
   if (chainId !== baseSepolia.id) throw new Error('The Uniswap venue supports Base Sepolia (84532) only');
 
@@ -61,14 +67,28 @@ export async function uniswapFromEnv(env: NodeJS.ProcessEnv, db: DocStore | unde
 
   const jobs = new UniswapJobs({
     tokens: { USDC, WETH },
-    makeVenue: (tIn, tOut) =>
-      new UniswapVenue({ api, v3, wallet, receipts: publicClient, tokenIn: tIn.address as Address, tokenOut: tOut.address as Address, chainId, log }),
+    makeVenue: (tIn, tOut, maxAmount) =>
+      new UniswapVenue({
+        api,
+        v3,
+        wallet,
+        receipts: publicClient,
+        tokenIn: tIn.address as Address,
+        tokenOut: tOut.address as Address,
+        chainId,
+        maxAmount,
+        permit2: (permit2 || undefined) as Address | undefined,
+        universalRouter: (universalRouter || undefined) as Address | undefined,
+        log,
+      }),
     wallet: account.address,
     chainId,
     network: 'base-sepolia',
     explorer: get('BASESCAN_URL') || 'https://sepolia.basescan.org',
     feeBps: Number(get('ARGUS_FEE_BPS') || 2),
     maxOrderUsd: Number(get('UNISWAP_MAX_ORDER_USD') || 10),
+    dailyUsd: Number(get('UNISWAP_DAILY_USD') || 50),
+    maxDecisionAgeSec: Number(get('MAX_DECISION_AGE_SEC') || 60),
     db,
     collection: 'uniswap-jobs',
     log,
@@ -81,7 +101,8 @@ export async function uniswapFromEnv(env: NodeJS.ProcessEnv, db: DocStore | unde
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
   const allowed = (owner: string) => owners.includes('*') || owners.includes(owner.toLowerCase());
-  log(`Uniswap venue on (Base Sepolia, wallet ${account.address}, ${api ? 'API + v3 fallback' : 'v3 only'})`);
+  const apiOn = api && permit2 && universalRouter;
+  log(`Uniswap venue on (Base Sepolia, wallet ${account.address}, ${apiOn ? 'API + v3 fallback' : api ? 'v3 only: set UNISWAP_PERMIT2 and UNISWAP_UNIVERSAL_ROUTER for the API path' : 'v3 only'})`);
   const market: UniswapSetup['market'] = {
     async balances() {
       const [u, w] = await Promise.all(

@@ -53,6 +53,31 @@ describe('UniswapJobs', () => {
     await jobs.idle();
   });
 
+  it('enforces a rolling 24-hour USD limit', async () => {
+    let t = 1_000_000_000_000;
+    const jobs = makeJobs({ now: () => t, dailyUsd: 10 });
+    await jobs.start({ ...req, amountIn: '6' });
+    await jobs.idle();
+    await expect(jobs.start({ ...req, amountIn: '5' })).rejects.toMatchObject({ status: 403, code: 'daily_limit' });
+    await jobs.start({ ...req, amountIn: '4' }); // 6 + 4 = 10, at the limit
+    await jobs.idle();
+    t += 23 * 3600 * 1000;
+    await expect(jobs.start({ ...req, amountIn: '1' })).rejects.toMatchObject({ code: 'daily_limit' });
+    t += 3600 * 1000; // the first two orders are now 24h old
+    expect(jobs.usdLast24h()).toBe(0);
+    await jobs.start({ ...req, amountIn: '5' });
+    await jobs.idle();
+  });
+
+  it('refuses an order whose decision is too old', async () => {
+    const t = 1_000_000_000_000;
+    const jobs = makeJobs({ now: () => t });
+    await expect(jobs.start({ ...req, decidedAt: t - 61_000 })).rejects.toMatchObject({ status: 409, code: 'decision_expired' });
+    expect(jobs.list('W1')).toEqual([]);
+    await jobs.start({ ...req, decidedAt: t - 59_000 });
+    await jobs.idle();
+  });
+
   it('runs one job at a time and can cancel', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));

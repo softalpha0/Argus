@@ -4,10 +4,11 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FileDocStore } from '../src/db/DocStore.js';
 import { Desk, type DeskMarket } from '../src/desk/Desk.js';
+import { UniswapJobs } from '../src/uniswap/jobs.js';
 import type { DeskLimits } from '../src/desk/guardrails.js';
 import { verifyDecision } from '../src/desk/log.js';
 import type { LlmClient } from '../src/desk/propose.js';
-import { makeJobs } from './uniswapHelpers.js';
+import { TOKENS, makeJobs } from './uniswapHelpers.js';
 
 const limits: DeskLimits = { maxTradeUsd: 10, dailyUsd: 50, maxSlippageBps: 100, approvalAboveUsd: 8, cooldownSec: 90, targetSplit: 0.5, driftPct: 5 };
 // 20 USDC + 0.002 WETH at $2500 -> WETH 20% of $25.
@@ -155,5 +156,106 @@ describe('Desk loop', () => {
     desk.stop();
     expect(desk.isRunning).toBe(false);
     expect(desk.list()).toHaveLength(1);
+  });
+});
+
+describe('Desk: decision expiry', () => {
+  it('a decision that is too old when it reaches the executor is logged as expired, nothing runs', async () => {
+    const t = 1_800_000_000_000;
+    const jobs = makeJobs({ now: () => t });
+    // The cycle started 61 s before the executor saw the order (a slow LLM call, say).
+    const desk = new Desk({ jobs, market, llm: reply(TRADE), limits, owner: '0xf76BA6280aAda755b3Be5e3d50ff8FE6e17E3BF5', intervalSec: 3600, now: () => t - 61_000 });
+    const d = await desk.cycle();
+    expect(d.guardrails!.verdict).toBe('allow');
+    expect(d.action).toEqual({ type: 'expired', message: 'Decision is 61s old, over the 60s limit; not executed' });
+    expect(verifyDecision(d).ok).toBe(true);
+    expect(jobs.list()).toEqual([]);
+    expect(desk.haltState().consecutiveFailures).toBe(0); // a refusal is not a failed execution
+  });
+});
+
+describe('Desk: kill switch', () => {
+  const lim = { ...limits, cooldownSec: 0 };
+  /** Jobs whose venue fails (gas) until `ok` is set. */
+  function flakyJobs() {
+    const state = { ok: false };
+    const jobs = new UniswapJobs({
+      tokens: TOKENS,
+      wallet: '0xf76BA6280aAda755b3Be5e3d50ff8FE6e17E3BF5',
+      chainId: 84532,
+      network: 'base-sepolia',
+      explorer: 'x',
+      feeBps: 2,
+      maxOrderUsd: 10,
+      sleep: async () => {},
+      makeVenue: () => ({
+        txs: [],
+        approveV3For: async () => {
+          if (!state.ok) throw new Error('insufficient funds for gas');
+        },
+        quote: async (a) => ({ amountIn: a, amountOut: a * 400_000_000n, source: 'uniswap-v3' }),
+        execute: async (q) => ({ txHash: `0x${'1'.repeat(64)}`, amountIn: q.amountIn, amountOut: q.amountOut }),
+      }),
+    });
+    return { jobs, state };
+  }
+  const deskWith = (jobs: UniswapJobs, dir?: string) =>
+    new Desk({ jobs, market, llm: reply(TRADE), limits: lim, owner: '0xf76BA6280aAda755b3Be5e3d50ff8FE6e17E3BF5', intervalSec: 3600, killAfter: 3, db: dir ? new FileDocStore(dir) : undefined });
+
+  it('halts after 3 failed executions in a row, stays halted after a restart, and only a reset clears it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'argus-kill-'));
+    const { jobs } = flakyJobs();
+    const desk = deskWith(jobs, dir);
+    await desk.init();
+    for (let i = 0; i < 3; i++) {
+      expect((await desk.cycle()).action.type).toBe('execution_started');
+      await jobs.idle();
+    }
+    await new Promise((r) => setImmediate(r)); // let the last outcome land
+    expect(desk.haltState()).toMatchObject({ consecutiveFailures: 3, halted: true, reason: '3 failed executions in a row (last: insufficient funds for gas)' });
+    expect(desk.info()).toMatchObject({ halted: true, killAfter: 3 });
+
+    // Halted: nothing is asked or started.
+    const d = await desk.cycle();
+    expect(d).toMatchObject({ llm: null, proposal: null, action: { type: 'halted' } });
+    expect(jobs.list()).toHaveLength(3);
+    desk.start();
+    expect(desk.isRunning).toBe(false);
+
+    // Survives a restart.
+    const again = deskWith(flakyJobs().jobs, dir);
+    await again.init();
+    expect(again.haltState().halted).toBe(true);
+
+    // A person clears it.
+    await again.resetHalt();
+    const fresh = deskWith(flakyJobs().jobs, dir);
+    await fresh.init();
+    expect(fresh.haltState()).toEqual({ consecutiveFailures: 0, halted: false, reason: null, at: null });
+  });
+
+  it('a successful execution resets the count', async () => {
+    const { jobs, state } = flakyJobs();
+    const desk = deskWith(jobs);
+    for (let i = 0; i < 2; i++) {
+      await desk.cycle();
+      await jobs.idle();
+    }
+    await new Promise((r) => setImmediate(r));
+    expect(desk.haltState().consecutiveFailures).toBe(2);
+    state.ok = true;
+    await desk.cycle();
+    await jobs.idle();
+    await new Promise((r) => setImmediate(r));
+    expect(desk.haltState()).toMatchObject({ consecutiveFailures: 0, halted: false });
+  });
+
+  it('stops a running loop when it halts', async () => {
+    const { jobs } = flakyJobs();
+    const desk = new Desk({ jobs, market, llm: reply(TRADE), limits: lim, owner: '0xf76BA6280aAda755b3Be5e3d50ff8FE6e17E3BF5', intervalSec: 0, killAfter: 1 });
+    const halted = new Promise((r) => desk.once('halted', r));
+    desk.start();
+    await halted;
+    expect(desk.isRunning).toBe(false);
   });
 });

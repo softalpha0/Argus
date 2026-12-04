@@ -7,7 +7,7 @@ export type DeskToken = 'USDC' | 'WETH';
 export interface DeskLimits {
   /** Largest single trade in USD. */
   maxTradeUsd: number;
-  /** Most the Desk may trade per UTC day, in USD. */
+  /** Most the Desk may trade over any rolling 24 hours, in USD. */
   dailyUsd: number;
   /** Largest slippage limit a trade may carry (bps below the arrival quote). */
   maxSlippageBps: number;
@@ -40,7 +40,7 @@ export interface GuardContext {
   tradeUsd: number;
   /** Balances in token units, and their USD values. */
   balances: Record<DeskToken, { amount: number; usd: number }>;
-  /** USD of trades already done today (see spentToday). */
+  /** USD of trades started in the last 24 hours (see spentToday). */
   spentTodayUsd: number;
   /** End time (ms) of the last Desk trade, if any. */
   lastTradeAt?: number;
@@ -73,10 +73,9 @@ export function wethShare(b: GuardContext['balances']): number {
   return total > 0 ? b.WETH.usd / total : 0;
 }
 
-/** USD traded today (UTC day of `now`). */
+/** USD traded in the 24 hours before `now` (rolling, not a calendar day). */
 export function spentToday(trades: { at: number; usd: number }[], now: number): number {
-  const day = new Date(now).toISOString().slice(0, 10);
-  return trades.filter((t) => new Date(t.at).toISOString().slice(0, 10) === day).reduce((s, t) => s + t.usd, 0);
+  return trades.filter((t) => t.at <= now && now - t.at < 24 * 60 * 60 * 1000).reduce((s, t) => s + t.usd, 0);
 }
 
 export function checkProposal(p: Proposal, ctx: GuardContext, lim: DeskLimits): GuardResult {
@@ -102,7 +101,7 @@ export function checkProposal(p: Proposal, ctx: GuardContext, lim: DeskLimits): 
 
   // 4. Daily budget.
   const after = ctx.spentTodayUsd + ctx.tradeUsd;
-  add('daily budget', after <= lim.dailyUsd, `${usd(ctx.spentTodayUsd)} spent today + ${usd(ctx.tradeUsd)} = ${usd(after)} vs ${usd(lim.dailyUsd)}`);
+  add('daily budget', after <= lim.dailyUsd, `${usd(ctx.spentTodayUsd)} spent in the last 24h + ${usd(ctx.tradeUsd)} = ${usd(after)} vs ${usd(lim.dailyUsd)}`);
 
   // 5. Slippage limit.
   const slipOk = Number.isInteger(p.maxSlippageBps) && p.maxSlippageBps > 0 && p.maxSlippageBps <= lim.maxSlippageBps;

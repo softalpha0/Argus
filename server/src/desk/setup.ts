@@ -24,6 +24,8 @@ export async function deskFromEnv(
   }
   const limits = deskLimitsFromEnv(env);
   const intervalSec = Number(env.DESK_INTERVAL_SEC?.trim() || 90);
+  const killAfter = Number(env.DESK_KILL_AFTER?.trim() || 3);
+  if (!Number.isInteger(killAfter) || killAfter < 1) throw new Error('DESK_KILL_AFTER must be a whole number, 1 or more');
   const desk = new Desk({
     jobs: uniswap.jobs,
     market: uniswap.market,
@@ -31,6 +33,7 @@ export async function deskFromEnv(
     limits,
     owner: uniswap.wallet,
     intervalSec,
+    killAfter,
     db,
     collection: 'desk-decisions',
     log,

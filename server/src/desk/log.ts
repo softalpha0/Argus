@@ -15,6 +15,10 @@ export type DeskAction =
   | { type: 'none' }
   | { type: 'execution_started'; executionId: string }
   | { type: 'declined_by_operator' }
+  /** The executor refused: the decision was older than its age limit when it reached it. */
+  | { type: 'expired'; message: string }
+  /** The kill switch is on (too many failed executions in a row); nothing was asked or started. */
+  | { type: 'halted'; message: string }
   | { type: 'error'; message: string };
 
 export interface DeskDecision {

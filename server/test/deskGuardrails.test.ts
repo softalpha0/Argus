@@ -48,7 +48,7 @@ describe('Desk guardrails', () => {
 
   it('blocks a trade that would break the daily budget', () => {
     const r = checkProposal(trade, { ...ctx, spentTodayUsd: 47 }, limits);
-    expect(r.summary).toBe('Blocked by daily budget: $47.00 spent today + $5.00 = $52.00 vs $50.00');
+    expect(r.summary).toBe('Blocked by daily budget: $47.00 spent in the last 24h + $5.00 = $52.00 vs $50.00');
     expect(checkProposal(trade, { ...ctx, spentTodayUsd: 45 }, limits).verdict).toBe('allow'); // exactly $50 is fine
   });
 
@@ -111,15 +111,16 @@ describe('Desk guardrails', () => {
 });
 
 describe('helpers', () => {
-  it('wethShare and spentToday (UTC day)', () => {
+  it('wethShare and spentToday (rolling 24 hours)', () => {
     expect(wethShare(ctx.balances)).toBeCloseTo(0.2);
     expect(wethShare({ USDC: { amount: 0, usd: 0 }, WETH: { amount: 0, usd: 0 } })).toBe(0);
     const trades = [
-      { at: NOW - 3_600_000, usd: 5 }, // today 09:00
-      { at: Date.UTC(2026, 11, 5, 0, 0, 1), usd: 3 }, // today 00:00:01
-      { at: Date.UTC(2026, 11, 4, 23, 59, 59), usd: 7 }, // yesterday
+      { at: NOW - 3_600_000, usd: 5 }, // 1 hour ago
+      { at: Date.UTC(2026, 11, 4, 23, 59, 59), usd: 7 }, // yesterday, 10 hours ago: still counts
+      { at: NOW - 24 * 3_600_000 + 1, usd: 3 }, // just under 24 hours ago
+      { at: NOW - 24 * 3_600_000, usd: 11 }, // exactly 24 hours ago: dropped
     ];
-    expect(spentToday(trades, NOW)).toBe(8);
+    expect(spentToday(trades, NOW)).toBe(15);
   });
 
   it('reads limits from env with defaults, and rejects bad values', () => {
