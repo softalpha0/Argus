@@ -5,7 +5,7 @@
 //
 // Reads from .env: EVM_RPC_URL, USDC_ADDRESS, WETH_ADDRESS, DESK_PRIVATE_KEY, UNISWAP_V3_QUOTER,
 // UNISWAP_V3_ROUTER, optional UNISWAP_API_KEY (API first, v3 fallback), BASESCAN_URL.
-// Writes the full result to data/uniswap-runs/<time>.json.
+// Writes the receipt (argus.receipt.v1 + SHA-256) to data/uniswap-runs/<receipt id>.json.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +15,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
 import { UniswapApi } from '../src/uniswap/api.js';
 import { executeSliced, validatePlan, type ExecutionPlan } from '../src/uniswap/executor.js';
+import { buildReceipt } from '../src/uniswap/receipt.js';
 import { UniswapV3 } from '../src/uniswap/v3.js';
 import { UniswapVenue } from '../src/uniswap/venue.js';
 
@@ -107,19 +108,32 @@ async function main() {
     },
   });
 
-  console.log(`\nStatus   ${result.status}${result.stoppedBy ? ` (stopped by ${result.stoppedBy})` : ''}`);
+  const receipt = buildReceipt(result, {
+    chainId: CHAIN_ID,
+    network: 'base-sepolia',
+    explorer: SCAN,
+    wallet: account.address,
+    tokenIn: { address: tokenIn, symbol: symIn, decimals: decIn },
+    tokenOut: { address: tokenOut, symbol: symOut, decimals: decOut },
+    feeBps: Number(process.env.ARGUS_FEE_BPS ?? 2),
+    feeCharged: false, // no payment rail on this path yet
+    otherTxs: venue.txs.filter((t) => !t.label.startsWith('swap')),
+  });
+
+  console.log(`\nReceipt  ${receipt.id}`);
+  console.log(`Outcome  ${receipt.outcome}${receipt.stoppedBy ? ` (stopped by ${receipt.stoppedBy})` : ''}, ${receipt.filled.pct}% filled`);
   console.log(`Filled   ${formatUnits(result.filledIn, decIn)} ${symIn} -> ${fmtOut(result.filledOut)} ${symOut}`);
-  if (result.filledIn > 0n) {
-    const benchFor = (result.benchmark.amountOut * result.filledIn) / result.plan.amountIn;
-    const bps = Number(((result.filledOut - benchFor) * 10_000n) / benchFor);
-    console.log(`vs one swap at arrival: ${bps >= 0 ? '+' : ''}${bps} bps`);
-  }
+  if (receipt.filled.avgPrice) console.log(`Avg      1 ${symIn} = ${receipt.filled.avgPrice} ${symOut} (one swap at arrival: ${receipt.benchmark.price})`);
+  if (receipt.vsBenchmark) console.log(`vs one swap at arrival: ${receipt.vsBenchmark.bps} bps`);
+  console.log(`Fee      ${formatUnits(BigInt(receipt.fee.amount), decIn)} ${symIn} (${receipt.fee.bps} bps of filled, not charged)`);
+  console.log(`SHA-256  ${receipt.hash.value}`);
 
   const dir = path.resolve('data', 'uniswap-runs');
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `${new Date(result.startedAt).toISOString().replace(/[:.]/g, '-')}.json`);
-  fs.writeFileSync(file, JSON.stringify({ chainId: CHAIN_ID, wallet: account.address, tokenIn, tokenOut, decIn, decOut, txs: venue.txs, result }, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2));
+  const file = path.join(dir, `${receipt.id}.json`);
+  fs.writeFileSync(file, JSON.stringify(receipt, null, 2));
   console.log(`Saved    ${file}`);
+  console.log(`Check it: npm run verify:receipt -w server -- ${path.relative(process.cwd(), file)}`);
 }
 
 main().catch((e) => {

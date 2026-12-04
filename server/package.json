@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "spike:uniswap": "tsx --env-file-if-exists=../.env scripts/uniswap-spike.ts",
-    "exec:uniswap": "tsx --env-file-if-exists=../.env scripts/uniswap-exec.ts"
+    "exec:uniswap": "tsx --env-file-if-exists=../.env scripts/uniswap-exec.ts",
+    "verify:receipt": "tsx scripts/verify-receipt.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.3",
