@@ -65,6 +65,13 @@ const args = process.argv.slice(2);
 const quoteOnly = args.includes('--quote-only');
 const autoYes = args.includes('--yes');
 const rest = args.filter((a) => !a.startsWith('--'));
+// --protocols=V3 or --protocols=V2,V3 narrows routing (default V2,V3,V4).
+const protocolsArg = args.find((a) => a.startsWith('--protocols='))?.slice('--protocols='.length);
+const protocols = (protocolsArg ?? 'V2,V3,V4').split(',').map((p) => p.trim().toUpperCase());
+if (protocols.some((p) => !['V2', 'V3', 'V4'].includes(p))) {
+  console.error('--protocols must be a comma list of V2, V3, V4');
+  process.exit(1);
+}
 const amountHuman = rest[0] ?? '1';
 if (!/^[0-9]+\.?[0-9]*$/.test(amountHuman) || Number(amountHuman) <= 0) {
   console.error('Amount must be a positive number, e.g. 1 or 0.5');
@@ -100,7 +107,9 @@ async function post<T>(path: string, body: unknown): Promise<T> {
       throw new Error(`${path}: could not reach ${API} (${cause?.code ?? ''} ${cause?.message ?? String(e)})`.trim());
     }
     const text = await res.text();
-    if ((res.status === 429 || res.status >= 500) && attempt < 4) {
+    // Retry: rate limit, server errors, and UpstreamTimeoutError (the only 404 the docs call retryable).
+    const retryable = res.status === 429 || res.status >= 500 || text.includes('"UpstreamTimeoutError"');
+    if (retryable && attempt < 4) {
       const wait = Math.min(500 * 2 ** attempt + Math.random() * 200, 10_000);
       console.log(`  ${path} -> ${res.status}, retrying in ${(wait / 1000).toFixed(1)}s`);
       await new Promise((r) => setTimeout(r, wait));
@@ -171,6 +180,7 @@ async function main() {
 
   console.log(`Wallet   ${account.address}`);
   console.log(`Balances ${formatUnits(eth, 18)} ETH, ${formatUnits(balIn, decIn)} ${symIn}`);
+  console.log(`Pools    ${protocols.join(', ')}`);
   console.log(`Swap     ${amountHuman} ${symIn} -> ${symOut} on Base Sepolia${quoteOnly ? ' (quote only)' : ''}`);
   if (!quoteOnly && balIn < amount) throw new Error(`Not enough ${symIn}: have ${formatUnits(balIn, decIn)}`);
 
@@ -205,7 +215,7 @@ async function main() {
     swapper: account.address,
     slippageTolerance: 1,
     routingPreference: 'BEST_PRICE',
-    protocols: ['V2', 'V3', 'V4'],
+    protocols,
   });
   const out = BigInt(q.quote.output.amount);
   const price = Number(formatUnits(out, decOut)) / Number(amountHuman);
