@@ -226,7 +226,7 @@ To re-check every payment yourself, run `npm run telegraph:verify -w server` aga
 | Payment | x402, Circle test USDC `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, Base Sepolia (`eip155:84532`) |
 | Node | `https://devnode.telegraphprotocol.com/engine/v1/ask/{minerId}` (one direct ask per miner) |
 | Cost | $0.05 per order (three price asks and two liquidity asks at 10000 micro-USDC each), plus about $0.02 if the deadline market order runs (two miners are raced; the slower answer is still paid) |
-| Network status | Testnet only. Telegraph testnet with Strike testnet, or paper orders on Strike mainnet's book; not paid production usage |
+| Network status | Telegraph payments on testnet (Base Sepolia test USDC). Paper orders against Strike mainnet's live book, or Strike testnet. Virtuals ACP jobs settle in real USDC on Base mainnet |
 
 **Try it**
 
