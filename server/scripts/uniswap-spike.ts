@@ -287,7 +287,9 @@ const quoterAbi = parseAbi([
 const routerAbi = parseAbi([
   'function exactInputSingle((address tokenIn,address tokenOut,uint24 fee,address recipient,uint256 amountIn,uint256 amountOutMinimum,uint160 sqrtPriceLimitX96)) payable returns (uint256 amountOut)',
 ]);
-const SLIPPAGE_BPS = 100n; // 1%, same as the API path
+const SLIPPAGE_BPS = 100n;
+// The Trading API's placeholder for native ETH (not a contract).
+const NATIVE_ETH = '0x0000000000000000000000000000000000000000'; // 1%, same as the API path
 
 async function runDirect(amount: bigint, decIn: number, decOut: number, symIn: string, symOut: string, why: string): Promise<void> {
   const quoter = needAddress('UNISWAP_V3_QUOTER');
@@ -356,7 +358,23 @@ async function runProbe(amount: bigint, decOut: number, symOut: string): Promise
     { name: 'D no protocols, FASTEST', body: { ...base, routingPreference: 'FASTEST' } },
     { name: 'E V3, autoSlippage', body: { ...base, slippageTolerance: undefined, autoSlippage: 'DEFAULT', protocols: ['V3'] } },
     { name: 'F V4 only', body: { ...base, routingPreference: 'BEST_PRICE', protocols: ['V4'] } },
+    // From Discord advice: rule out the wrap path and the amount size.
+    { name: 'G V3, out = native ETH', body: { ...base, tokenOut: NATIVE_ETH, routingPreference: 'BEST_PRICE', protocols: ['V3'] } },
+    { name: 'H V3, small amount (1/10)', body: { ...base, amount: (amount / 10n).toString(), routingPreference: 'BEST_PRICE', protocols: ['V3'] } },
   ];
+  // Same pair on Base mainnet (quote only): shows whether the problem is testnet-only.
+  const mUsdc = process.env.MAINNET_USDC_ADDRESS?.trim();
+  const mWeth = process.env.MAINNET_WETH_ADDRESS?.trim();
+  if (mUsdc && mWeth && isAddress(mUsdc) && isAddress(mWeth)) {
+    const [mIn, mOut] = direction === 'usdc-weth' ? [mUsdc, mWeth] : [mWeth, mUsdc];
+    const mainnet = { ...base, tokenInChainId: '8453', tokenOutChainId: '8453', tokenIn: mIn, tokenOut: mOut };
+    variants.push(
+      { name: 'I Base MAINNET, V3', body: { ...mainnet, routingPreference: 'BEST_PRICE', protocols: ['V3'] } },
+      { name: 'J Base MAINNET, default', body: { ...mainnet, routingPreference: 'BEST_PRICE' } },
+    );
+  } else {
+    console.log('  (set MAINNET_USDC_ADDRESS and MAINNET_WETH_ADDRESS in .env to add Base mainnet checks I and J)');
+  }
   for (const v of variants) {
     const headers = Object.fromEntries(Object.entries(v.headers ?? {}).filter(([, val]) => val !== undefined)) as Record<string, string>;
     // Removing a default header: rebuild without it.
