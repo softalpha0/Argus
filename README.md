@@ -7,8 +7,120 @@ Argus turns every order an agent sends into a maker order on Strike's live L3 or
 - **Live app:** https://tradeargusio.xyz (public beta on Strike testnet)
 - **For developers:** https://tradeargusio.xyz/#/developers (API keys, quickstart, API reference)
 - **Docs:** in the app under **Docs**, or [the source](web/src/pages/Docs.tsx)
+- **New at ETHGlobal Agentic Markets:** a Uniswap venue on Base Sepolia. See [Uniswap venue](#uniswap-venue-base-sepolia).
 
 ![Argus landing page](docs/screenshots/landing.png)
+
+---
+
+## Uniswap venue (Base Sepolia)
+
+Built during ETHGlobal Agentic Markets (December 2026). Everything after the `pre-ethglobal` tag is event work: [compare `pre-ethglobal...main`](https://github.com/softalpha0/Argus/compare/pre-ethglobal...main).
+
+### Before vs new
+
+| Before (Strike Hackathon, tag `pre-ethglobal`, commit `08ac8ac`) | New at Agentic Markets |
+|---|---|
+| One venue: Strike Finance (Cardano perps, BTC-USD order book) | Second venue: **Uniswap on Base Sepolia**, Argus's first EVM venue |
+| Maker orders on an L3 order book | **Sliced AMM execution**: an order split into N slices over a deadline, each re-quoted and price-guarded |
+| `argus.receipt.v1` for Strike fills | Same schema for Uniswap runs: per-slice BaseScan links, average price, benchmark, bps, **SHA-256 of the canonical JSON** |
+| `/v1/executions` for Strike | `/v1/executions` also takes `venue: "uniswap"` |
+
+### How it works
+
+```mermaid
+flowchart LR
+  A[Agent or API caller] -->|POST /v1/executions venue uniswap| J[Uniswap jobs<br/>one at a time, USD cap]
+  J --> E[Sliced executor<br/>N slices over deadlineSec]
+  E -->|quote| V{Uniswap venue}
+  V -->|1st choice| API[Uniswap Trading API<br/>/quote /check_approval /swap]
+  V -->|API cannot route| V3[Uniswap v3 contracts<br/>QuoterV2 + SwapRouter02]
+  API --> B[(Base Sepolia)]
+  V3 --> B
+  E --> R[Receipt JSON + SHA-256]
+```
+
+1. **Benchmark.** At arrival, one quote for the full size: what a single swap would get.
+2. **Limit.** The worst acceptable output is the benchmark minus `maxSlippageBps`, shared pro rata across slices.
+3. **Slices.** The order is split into `slices` equal parts spread over `deadlineSec`. Before each slice Argus re-quotes. If the quote is below the slice's share of the limit, the slice is **skipped**, not traded.
+4. **On-chain guard.** Each swap carries a minimum output (the tighter of the limit and the fresh quote minus 0.5%), so the swap reverts instead of filling at a worse price.
+5. **Deadline.** At the deadline Argus stops. Slices not started stay unfilled; nothing is forced.
+6. **Receipt.** Every slice's quote, fill and BaseScan link, the average price, the comparison with the benchmark in bps, and the Argus fee. The receipt is hashed (SHA-256 over JSON with sorted keys) so anyone can check it was not changed.
+
+**Uniswap Trading API first, v3 contracts as fallback.** Argus calls the Trading API (`/check_approval`, `/quote`, `/swap`, Permit2, request rules from the Uniswap AI `swap-integration` skill). On Base Sepolia the API's V3 routing currently times out (`UpstreamTimeoutError`) while the same request routes on Base mainnet in about a second (see [evidence](evidence/spike.md)). When the API cannot route, Argus quotes every v3 fee tier with QuoterV2 (an `eth_call`, no transaction) and swaps the best pool through SwapRouter02. A bad API key is an error, never a silent fallback. Each receipt says which path filled each slice.
+
+### Guarantees
+
+| Guarantee | How |
+|---|---|
+| Never worse than your limit | Slices below the limit are skipped; every swap has an on-chain `amountOutMinimum` |
+| No forced fill | At the deadline, remaining slices are left unfilled |
+| Exact approvals | The router is approved for the order amount only, never unlimited |
+| Fills measured, not assumed | Amounts come from the ERC-20 `Transfer` logs of each swap |
+| Tamper-evident receipts | SHA-256 of the canonical JSON; `npm run verify:receipt` recomputes it |
+| One job at a time | All jobs share one wallet, so they never race on the nonce |
+| Capped | `UNISWAP_MAX_ORDER_USD` per order (default $10); WETH is valued by a live quote |
+
+### Verified on-chain evidence
+
+| What | Link |
+|---|---|
+| First swap (spike), 1 USDC -> WETH via v3 | [0x971df178…](https://sepolia.basescan.org/tx/0x971df1781c5ee55337a5fea84a2f30ec710d53b7b9814601c9b6fe7935bd191e) |
+| Sliced run 1: 3 USDC, 3 slices over 90 s, all filled | [slice 1](https://sepolia.basescan.org/tx/0x65b51c7e2e5e77fc44ee546566f05ee5c507c4d18d40f04eaa46143f2dff1d02) · [slice 2](https://sepolia.basescan.org/tx/0x695d0588efd299242a67f3aba889300c1a98f308cbf0bc2386b2c850596dc057) · [slice 3](https://sepolia.basescan.org/tx/0x172f0c01df0f8b768d63176c1ac3377f0d6d50b7b5f08a6383ef6ddfe3e438ce) |
+| Sliced run 2 with receipt `uni_62ca585712b45c66` | [slice 1](https://sepolia.basescan.org/tx/0xce3c8eb5cdd3778329cf9db24608c0deae632aef379c05b4b5f48654589adc63) · [slice 2](https://sepolia.basescan.org/tx/0xd735a42664e2869ac63a7f9c394e1146a839be0b586039b757cb90ac0f2875a8) · [slice 3](https://sepolia.basescan.org/tx/0x56a590f2187b9f180d89898b6abcd0c0adbb8b53d1ce383b4cde28d008c7148a) · [receipt JSON](evidence/receipts/uni_62ca585712b45c66.json) |
+| Trading API probe: Base Sepolia times out, Base mainnet routes | [evidence/spike.md](evidence/spike.md) |
+
+All runs: [evidence/uniswap-executions.md](evidence/uniswap-executions.md).
+
+### Fee maths
+
+Argus's fee is `ARGUS_FEE_BPS` (2) of the **filled** amount, in the input token:
+
+```
+fee = ceil(filled × 2 / 10,000), at least 1 base unit if anything filled
+3 USDC filled:   3,000,000 × 2 / 10,000 = 600 base units = 0.0006 USDC
+nothing filled:  0
+```
+
+The fee is calculated and shown in every receipt with `charged: false`: no payment rail is switched on for this venue yet.
+
+### Try it
+
+PowerShell, from the repo root, after filling `.env` (see `.env.example`):
+
+```powershell
+npm run spike:uniswap -w server -- --quote-only        # quote only, spends nothing
+npm run exec:uniswap -w server -- 3 3 90 100           # 3 USDC -> WETH, 3 slices, 90 s, 1% limit
+npm run verify:receipt -w server -- ../evidence/receipts/uni_62ca585712b45c66.json
+```
+
+Over the API (owner must be in `UNISWAP_API_OWNERS`):
+
+```bash
+curl -X POST https://tradeargusio.xyz/v1/executions \
+  -H "Authorization: Bearer $ARGUS_KEY" -H "Content-Type: application/json" \
+  -d '{"venue":"uniswap","tokenIn":"USDC","amountIn":"3","slices":3,"deadlineSec":90,"maxSlippageBps":100}'
+# then GET /v1/executions/{id}, /v1/executions/{id}/events (SSE), /v1/executions/{id}/receipt
+```
+
+### Known limitations
+
+- **Trading API routing on Base Sepolia times out** for V3 (reported in the Uniswap partner Discord with request IDs). Argus falls back to the v3 contracts until it recovers.
+- **Thin testnet pools.** The best USDC/WETH pool holds about 155 USDC. Each slice moves its price and nobody trades in between, so slicing matched a single swap (0 bps) in both runs. The runs show the mechanics, not a saving.
+- **One wallet.** For the demo the server signs Uniswap swaps with the Desk wallet (`DESK_PRIVATE_KEY`, or `UNISWAP_WALLET_KEY`). A production version would never hold an agent's key.
+- **USDC/WETH only, Base Sepolia only.** UniswapX is mainnet-only, so it is out of scope on testnet.
+
+### Build log (ETHGlobal Agentic Markets)
+
+| When (Dec 2026) | What |
+|---|---|
+| Dec 4 | Tags `v-strike` and `pre-ethglobal` on `08ac8ac`. `.env.example` for Base Sepolia, Uniswap and the Desk |
+| Dec 4 | Spike: Trading API flow. V3 quotes time out on Base Sepolia; probe shows mainnet routes. v3 fallback; first swap on BaseScan |
+| Dec 4 | Uniswap venue: typed API client, v3 module, sliced executor, venue with fallback, receipts with SHA-256, `exec:uniswap`, `verify:receipt` |
+| Dec 4 | Two sliced runs on Base Sepolia with BaseScan links and a hashed receipt |
+| Dec 4 | Server jobs manager and `/v1/executions` with `venue: "uniswap"` |
+
+**AI use.** Benjamin directed the work and ran every on-chain transaction from their own machine. Claude Code (Anthropic) wrote the code, tests and docs in this section step by step, checked transactions on-chain, and read the Uniswap docs and the Uniswap AI `swap-integration` skill for the API rules.
 
 ---
 
@@ -80,7 +192,7 @@ Paper mode works with no extra setup. Live mode needs `BUILDER_CODE` and `ARGUS_
 | Script | What it does |
 |---|---|
 | `npm run dev` | Server and web app with hot reload |
-| `npm test` | Unit tests (96) |
+| `npm test` | Unit tests (193, including the Uniswap venue) |
 | `npm run build` | Builds server and web |
 | `npm start` | Production build on one port (`http://localhost:8080`) |
 
@@ -254,3 +366,5 @@ npx tsx scripts/paper-runs.ts           # 10 paper executions with mixed setting
 ## Built with
 
 Node.js, TypeScript, Fastify, React, Vite, Tailwind CSS, decimal.js, @noble/ed25519, Phantom and CIP-30 wallet APIs. Data and trading through Strike Finance's API.
+
+Uniswap venue: viem, the Uniswap Trading API, Uniswap v3 (QuoterV2, SwapRouter02), Permit2, Base Sepolia.
