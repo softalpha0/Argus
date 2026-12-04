@@ -48,18 +48,19 @@ Rules you must follow:
 - If another execution is running or the cooldown has not passed, wait.
 - Code checks every rule after you; a trade that breaks one is blocked.
 
-Reply with JSON only, matching the schema. For "wait", set tokenIn, amountIn, slices, deadlineSec and maxSlippageBps to null. "reason" is one or two plain sentences a person can read in a feed, citing the numbers you used.`;
+Reply with JSON only, matching the schema. For "wait", set tokenIn to "NONE", amountIn to "0", and slices, deadlineSec and maxSlippageBps to 0. "reason" is one or two plain sentences a person can read in a feed, citing the numbers you used.`;
 
 /** JSON schema sent to the API (structured outputs). */
 export const PROPOSAL_SCHEMA = {
+  // No nulls or mixed types: plain enums and numbers are the safest shape for structured outputs.
   type: 'object',
   properties: {
     action: { type: 'string', enum: ['trade', 'wait'] },
-    tokenIn: { type: ['string', 'null'], enum: ['USDC', 'WETH', null] },
-    amountIn: { type: ['string', 'null'] },
-    slices: { type: ['integer', 'null'] },
-    deadlineSec: { type: ['integer', 'null'] },
-    maxSlippageBps: { type: ['integer', 'null'] },
+    tokenIn: { type: 'string', enum: ['USDC', 'WETH', 'NONE'] },
+    amountIn: { type: 'string' },
+    slices: { type: 'integer' },
+    deadlineSec: { type: 'integer' },
+    maxSlippageBps: { type: 'integer' },
     reason: { type: 'string' },
   },
   required: ['action', 'tokenIn', 'amountIn', 'slices', 'deadlineSec', 'maxSlippageBps', 'reason'],

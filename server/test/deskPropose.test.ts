@@ -31,7 +31,7 @@ describe('propose', () => {
   });
 
   it('passes a wait through', async () => {
-    const wait = JSON.stringify({ action: 'wait', tokenIn: null, amountIn: null, slices: null, deadlineSec: null, maxSlippageBps: null, reason: 'Balanced.' });
+    const wait = JSON.stringify({ action: 'wait', tokenIn: 'NONE', amountIn: '0', slices: 0, deadlineSec: 0, maxSlippageBps: 0, reason: 'Balanced.' });
     expect((await propose(snap, limits, fake(wait))).proposal).toEqual({ action: 'wait', reason: 'Balanced.' });
   });
 
@@ -66,6 +66,16 @@ describe('propose', () => {
   it('an API error means wait', async () => {
     const r = await propose(snap, limits, fake(() => Promise.reject(new Error('401 invalid x-api-key'))));
     expect(r).toMatchObject({ source: 'fallback', error: '401 invalid x-api-key' });
+  });
+
+  it('the schema has no nulls or mixed types (the API rejected an enum with type [string, null])', () => {
+    for (const v of Object.values(PROPOSAL_SCHEMA.properties)) expect(typeof v.type).toBe('string');
+    expect(JSON.stringify(PROPOSAL_SCHEMA)).not.toContain('null');
+  });
+
+  it('a "trade" with tokenIn NONE is the wrong shape, so wait', async () => {
+    const r = await propose(snap, limits, fake(JSON.stringify({ action: 'trade', tokenIn: 'NONE', amountIn: '5', slices: 3, deadlineSec: 90, maxSlippageBps: 50, reason: 'x' })));
+    expect(r.source).toBe('fallback');
   });
 
   it('a timeout means wait, and the request is aborted', async () => {
