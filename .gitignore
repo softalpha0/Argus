@@ -4,3 +4,8 @@ data/
 .env
 *.log
 .DS_Store
+
+# Local AI coding-agent skills (installed with npx skills add)
+.agents/
+.claude/skills/
+skills-lock.json
