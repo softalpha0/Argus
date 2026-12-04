@@ -1,0 +1,109 @@
+{
+  "decision": {
+    "schema": "argus.desk.decision.v1",
+    "id": "dsk_8c2e8e2ab221e17a",
+    "at": "2026-12-04T11:00:35.587Z",
+    "snapshot": {
+      "balances": {
+        "USDC": 33,
+        "WETH": 0.002656755476329979
+      },
+      "usd": {
+        "USDC": 33,
+        "WETH": 10.87,
+        "total": 43.87
+      },
+      "wethUsd": 4089.8,
+      "wethSharePct": 24.77,
+      "targetSharePct": 50,
+      "spentTodayUsd": 0,
+      "busy": false
+    },
+    "llm": {
+      "model": "claude-opus-5-5",
+      "source": "llm",
+      "ms": 3150,
+      "error": null
+    },
+    "proposal": {
+      "action": "trade",
+      "tokenIn": "USDC",
+      "amountIn": "10",
+      "slices": 3,
+      "deadlineSec": 90,
+      "maxSlippageBps": 100,
+      "reason": "WETH share is 24.77% against a 50% target, past the 5-point drift limit. Swapping 10 USDC for WETH (the $10 per-trade max, well inside the $50 daily budget) lifts it to about 47.6% without overshooting."
+    },
+    "tradeUsd": 10,
+    "guardrails": {
+      "verdict": "needs_approval",
+      "summary": "$10.00 is above $8.00: needs a human approval",
+      "checks": [
+        {
+          "name": "pair",
+          "pass": true,
+          "detail": "USDC -> WETH"
+        },
+        {
+          "name": "balance",
+          "pass": true,
+          "detail": "10 USDC of 33 held"
+        },
+        {
+          "name": "max trade size",
+          "pass": true,
+          "detail": "$10.00 vs limit $10.00"
+        },
+        {
+          "name": "daily budget",
+          "pass": true,
+          "detail": "$0.00 spent today + $10.00 = $10.00 vs $50.00"
+        },
+        {
+          "name": "slippage limit",
+          "pass": true,
+          "detail": "100 bps vs max 100 bps"
+        },
+        {
+          "name": "plan",
+          "pass": true,
+          "detail": "3 slices over 90s (allowed: 1-20 slices, 10-3600s)"
+        },
+        {
+          "name": "drift",
+          "pass": true,
+          "detail": "WETH share 24.8% vs target 50%: should sell USDC"
+        },
+        {
+          "name": "no overshoot",
+          "pass": true,
+          "detail": "WETH share 24.8% -> about 47.6%"
+        },
+        {
+          "name": "one job at a time",
+          "pass": true,
+          "detail": "no execution running"
+        },
+        {
+          "name": "cooldown",
+          "pass": true,
+          "detail": "no earlier trade"
+        },
+        {
+          "name": "approval",
+          "pass": false,
+          "detail": "$10.00 is above $8.00: needs a human approval"
+        }
+      ]
+    },
+    "action": {
+      "type": "none"
+    },
+    "hash": {
+      "alg": "sha256",
+      "of": "canonical JSON of this decision without \"hash\" and \"outcome\"",
+      "value": "859c01ee07cd86e586b40ee5c4ba2cb88963ae595f4c6bf8cf89678e112a291c"
+    }
+  },
+  "receipt": null
+}

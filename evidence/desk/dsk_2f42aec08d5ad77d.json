@@ -1,0 +1,246 @@
+{
+  "decision": {
+    "schema": "argus.desk.decision.v1",
+    "id": "dsk_2f42aec08d5ad77d",
+    "at": "2026-12-04T11:02:58.882Z",
+    "snapshot": {
+      "balances": {
+        "USDC": 33,
+        "WETH": 0.002656755476329979
+      },
+      "usd": {
+        "USDC": 33,
+        "WETH": 10.87,
+        "total": 43.87
+      },
+      "wethUsd": 4089.8,
+      "wethSharePct": 24.77,
+      "targetSharePct": 50,
+      "spentTodayUsd": 0,
+      "busy": false
+    },
+    "llm": {
+      "model": "claude-opus-5-5",
+      "source": "llm",
+      "ms": 3471,
+      "error": null
+    },
+    "proposal": {
+      "action": "trade",
+      "tokenIn": "USDC",
+      "amountIn": "8",
+      "slices": 3,
+      "deadlineSec": 90,
+      "maxSlippageBps": 100,
+      "reason": "WETH is 24.77% of the $43.87 portfolio, more than 5 points below the 50% target, so sell 8 USDC for WETH. Reaching target would take about $11.07, so $8 is used to stay at the $8 approval threshold and under the $10 max trade."
+    },
+    "tradeUsd": 8,
+    "guardrails": {
+      "verdict": "allow",
+      "summary": "All 11 checks passed",
+      "checks": [
+        {
+          "name": "pair",
+          "pass": true,
+          "detail": "USDC -> WETH"
+        },
+        {
+          "name": "balance",
+          "pass": true,
+          "detail": "8 USDC of 33 held"
+        },
+        {
+          "name": "max trade size",
+          "pass": true,
+          "detail": "$8.00 vs limit $10.00"
+        },
+        {
+          "name": "daily budget",
+          "pass": true,
+          "detail": "$0.00 spent today + $8.00 = $8.00 vs $50.00"
+        },
+        {
+          "name": "slippage limit",
+          "pass": true,
+          "detail": "100 bps vs max 100 bps"
+        },
+        {
+          "name": "plan",
+          "pass": true,
+          "detail": "3 slices over 90s (allowed: 1-20 slices, 10-3600s)"
+        },
+        {
+          "name": "drift",
+          "pass": true,
+          "detail": "WETH share 24.8% vs target 50%: should sell USDC"
+        },
+        {
+          "name": "no overshoot",
+          "pass": true,
+          "detail": "WETH share 24.8% -> about 43.0%"
+        },
+        {
+          "name": "one job at a time",
+          "pass": true,
+          "detail": "no execution running"
+        },
+        {
+          "name": "cooldown",
+          "pass": true,
+          "detail": "no earlier trade"
+        },
+        {
+          "name": "approval",
+          "pass": true,
+          "detail": "$8.00 is at or below $8.00"
+        }
+      ]
+    },
+    "action": {
+      "type": "execution_started",
+      "executionId": "uni_faf5555a4d1d33dd"
+    },
+    "hash": {
+      "alg": "sha256",
+      "of": "canonical JSON of this decision without \"hash\" and \"outcome\"",
+      "value": "35237602e5d347386f98e336799272aa454845ab452b45b68ed29cdd0e2afacf"
+    },
+    "outcome": {
+      "state": "done",
+      "outcome": "partial",
+      "filledIn": "5.333332",
+      "filledOut": "0.001830906154389986",
+      "receiptHash": "29b5a55c48493b13821e0bd6262a1f7ff837bfc48c388cc78dacc46327bbc57d",
+      "error": null,
+      "endedAt": "2026-12-04T11:04:18.300Z"
+    }
+  },
+  "receipt": {
+    "schema": "argus.receipt.v1",
+    "object": "receipt",
+    "id": "uni_faf5555a4d1d33dd",
+    "venue": {
+      "exchange": "uniswap",
+      "network": "base-sepolia",
+      "chainId": 84532,
+      "explorer": "https://sepolia.basescan.org"
+    },
+    "wallet": "0xf76BA6280aAda755b3Be5e3d50ff8FE6e17E3BF5",
+    "tokenIn": {
+      "address": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "symbol": "USDC",
+      "decimals": 6
+    },
+    "tokenOut": {
+      "address": "0x4200000000000000000000000000000000000006",
+      "symbol": "WETH",
+      "decimals": 18
+    },
+    "plan": {
+      "amountIn": "8000000",
+      "slices": 3,
+      "deadlineSec": 90,
+      "maxSlippageBps": 100
+    },
+    "outcome": "partial",
+    "stoppedBy": null,
+    "startedAt": "2026-12-04T11:03:17.189Z",
+    "endedAt": "2026-12-04T11:04:18.298Z",
+    "benchmark": {
+      "amountIn": "8000000",
+      "amountOut": "2711078401180077",
+      "price": "0.000338884800147509",
+      "source": "uniswap-v3",
+      "at": "2026-12-04T11:03:21.197Z"
+    },
+    "limit": {
+      "amountOut": "2683967617168276",
+      "price": "0.000335495952146034"
+    },
+    "slices": [
+      {
+        "index": 0,
+        "plannedAt": "2026-12-04T11:03:17.189Z",
+        "amountIn": "2666666",
+        "minOut": "894655648725458",
+        "status": "filled",
+        "quote": {
+          "amountOut": "926626838277859",
+          "source": "uniswap-v3",
+          "at": "2026-12-04T11:03:21.564Z"
+        },
+        "fill": {
+          "amountOut": "926626838277859",
+          "price": "0.000347485151225484",
+          "txHash": "0x072f826e227fd260a177e230d3dc2eca273ebd2022d3269b428e3a1bc9f6e499",
+          "txUrl": "https://sepolia.basescan.org/tx/0x072f826e227fd260a177e230d3dc2eca273ebd2022d3269b428e3a1bc9f6e499",
+          "at": "2026-12-04T11:03:23.669Z"
+        },
+        "error": null
+      },
+      {
+        "index": 1,
+        "plannedAt": "2026-12-04T11:03:47.189Z",
+        "amountIn": "2666666",
+        "minOut": "894655648725458",
+        "status": "filled",
+        "quote": {
+          "amountOut": "904279316112127",
+          "source": "uniswap-v3",
+          "at": "2026-12-04T11:03:48.351Z"
+        },
+        "fill": {
+          "amountOut": "904279316112127",
+          "price": "0.000339104828318254",
+          "txHash": "0x835986fd655262ea8393b12edc784acf49edfd2bd8d245716fa1e6409c417f1a",
+          "txUrl": "https://sepolia.basescan.org/tx/0x835986fd655262ea8393b12edc784acf49edfd2bd8d245716fa1e6409c417f1a",
+          "at": "2026-12-04T11:03:50.335Z"
+        },
+        "error": null
+      },
+      {
+        "index": 2,
+        "plannedAt": "2026-12-04T11:04:17.189Z",
+        "amountIn": "2666668",
+        "minOut": "894656319717362",
+        "status": "skipped_price",
+        "quote": {
+          "amountOut": "880172246790091",
+          "source": "uniswap-v3",
+          "at": "2026-12-04T11:04:18.298Z"
+        },
+        "fill": null,
+        "error": null
+      }
+    ],
+    "filled": {
+      "amountIn": "5333332",
+      "amountOut": "1830906154389986",
+      "avgPrice": "0.000343294989771869",
+      "pct": "66.66"
+    },
+    "vsBenchmark": {
+      "benchmarkOutForFilled": "1807385148940317",
+      "differenceOut": "23521005449669",
+      "bps": "130.13"
+    },
+    "fee": {
+      "bps": 2,
+      "basis": "filled notional in tokenIn",
+      "amount": "1067",
+      "charged": false
+    },
+    "otherTxs": [
+      {
+        "label": "approve SwapRouter02",
+        "hash": "0xaecd40ed0297c17a43470c784437aab6bc8d642cbb4ee7d618fa7eb2d51c74f5",
+        "txUrl": "https://sepolia.basescan.org/tx/0xaecd40ed0297c17a43470c784437aab6bc8d642cbb4ee7d618fa7eb2d51c74f5"
+      }
+    ],
+    "hash": {
+      "alg": "sha256",
+      "of": "canonical JSON of this receipt without \"hash\"",
+      "value": "29b5a55c48493b13821e0bd6262a1f7ff837bfc48c388cc78dacc46327bbc57d"
+    }
+  }
+}

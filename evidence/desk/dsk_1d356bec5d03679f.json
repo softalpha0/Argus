@@ -1,0 +1,44 @@
+{
+  "decision": {
+    "schema": "argus.desk.decision.v1",
+    "id": "dsk_1d356bec5d03679f",
+    "at": "2026-12-04T11:30:06.339Z",
+    "snapshot": {
+      "balances": {
+        "USDC": 24.566668,
+        "WETH": 0.005508142962671382
+      },
+      "usd": {
+        "USDC": 24.57,
+        "WETH": 22.53,
+        "total": 47.09
+      },
+      "wethUsd": 4089.8,
+      "wethSharePct": 47.83,
+      "targetSharePct": 50,
+      "spentTodayUsd": 12.65,
+      "busy": false
+    },
+    "llm": {
+      "model": "claude-opus-5-5",
+      "source": "llm",
+      "ms": 2867,
+      "error": null
+    },
+    "proposal": {
+      "action": "wait",
+      "reason": "WETH share is 47.83% against a 50% target, a drift of 2.17 points, which is within the allowed 5 points. No rebalance is needed, so I am waiting."
+    },
+    "tradeUsd": null,
+    "guardrails": null,
+    "action": {
+      "type": "none"
+    },
+    "hash": {
+      "alg": "sha256",
+      "of": "canonical JSON of this decision without \"hash\" and \"outcome\"",
+      "value": "9247240b0ca3765962c4319a0d302b0c2efa32adc50fb37ebedce34f10fdf903"
+    }
+  },
+  "receipt": null
+}
