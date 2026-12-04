@@ -6,6 +6,7 @@ import { parseExecutionBody } from './routes.js';
 import { AuthError, type Caller } from './auth.js';
 import { buildReceipt, executionView, fillView, isFinished, type ExecutionSnapshot, type VenueInfo } from './receipt.js';
 import { fingerprint, validIdempotencyKey, type Idempotency } from './idempotency.js';
+import { UniswapJobsError, type JobView, type UniswapJobs } from '../uniswap/jobs.js';
 
 export interface V1Deps {
   manager: ExecutionManager;
@@ -14,6 +15,8 @@ export interface V1Deps {
   idempotency: Idempotency;
   /** Stream refresh interval; tests shorten it. */
   streamTickMs?: number;
+  /** Uniswap venue (Base Sepolia). Absent when not configured. */
+  uniswap?: { jobs: UniswapJobs; allowed: (owner: string) => boolean };
 }
 
 /** Error types programs can branch on; the message is for people. */
@@ -56,6 +59,7 @@ export function registerV1(app: FastifyInstance, d: V1Deps): void {
     async (v1) => {
       v1.setErrorHandler((err, _req, reply) => {
         if (err instanceof V1Error) return reply.code(err.status).send({ error: { type: err.type, message: err.message } });
+        if (err instanceof UniswapJobsError) return reply.code(err.status).send({ error: { type: typeFor(err.status, err.message), message: err.message } });
         if (err instanceof UserError || err instanceof AuthError) {
           return reply.code(err.status).send({ error: { type: typeFor(err.status, err.message), message: err.message } });
         }
@@ -79,12 +83,71 @@ export function registerV1(app: FastifyInstance, d: V1Deps): void {
         throw new V1Error(404, 'not_found', 'Execution not found');
       };
       const view = (j: ExecutionSnapshot) => executionView(j, d.venue, d.manager.metaOf(j.id));
+
+      // Uniswap executions live in their own manager; their ids start with "uni_".
+      const isUni = (id: string) => id.startsWith('uni_');
+      const uniJobs = (): UniswapJobs => {
+        if (!d.uniswap) throw new V1Error(503, 'unavailable', 'The Uniswap venue is not configured on this server');
+        return d.uniswap.jobs;
+      };
+      const findUni = (id: string, owner: string) => {
+        const j = uniJobs().get(id, owner);
+        if (!j) throw new V1Error(404, 'not_found', 'Execution not found');
+        return j;
+      };
+      const intField = (body: Record<string, unknown>, name: string, fallback: number): number => {
+        const v = body[name];
+        if (v === undefined || v === null) return fallback;
+        if (typeof v !== 'number' || !Number.isInteger(v)) throw new V1Error(400, 'invalid_request', `${name} must be an integer`);
+        return v;
+      };
+
+      // SSE for a Uniswap execution: "execution" on every change, then "receipt", then close.
+      const uniEvents = (id: string, owner: string, req: FastifyRequest, reply: FastifyReply) => {
+        const jobs = uniJobs();
+        const first = findUni(id, owner);
+        reply.hijack();
+        const res = reply.raw;
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+        const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        send('execution', first.view);
+        if (first.view.state !== 'running') {
+          if (first.receipt) send('receipt', first.receipt);
+          res.end();
+          return;
+        }
+        const onUpdate = (v: JobView) => {
+          if (v.id === id) send('execution', v);
+        };
+        const onDone = (v: JobView) => {
+          if (v.id !== id) return;
+          const r = jobs.get(id)?.receipt;
+          if (r) send('receipt', r);
+          cleanup();
+          res.end();
+        };
+        const heartbeat = setInterval(() => res.write(': ping\n\n'), HEARTBEAT_MS);
+        const cleanup = () => {
+          clearInterval(heartbeat);
+          jobs.off('update', onUpdate);
+          jobs.off('done', onDone);
+        };
+        jobs.on('update', onUpdate);
+        jobs.on('done', onDone);
+        req.raw.on('close', cleanup);
+      };
       const receipt = (j: ExecutionSnapshot) => buildReceipt(j, d.venue, d.manager.metaOf(j.id));
 
       v1.post('/executions', async (req, reply) => {
         const c = caller(req);
         const body = (req.body ?? {}) as Record<string, unknown>;
-        const params = parseExecutionBody(body);
+        const isUniswap = body.venue === 'uniswap';
+        if (isUniswap) {
+          uniJobs();
+          if (!d.uniswap!.allowed(c.owner)) throw new V1Error(403, 'forbidden', 'This API key is not allowed to trade on the Uniswap venue');
+          if (typeof body.amountIn !== 'string') throw new V1Error(400, 'invalid_request', 'amountIn must be a decimal string, e.g. "3"');
+        }
+        const params = isUniswap ? null : parseExecutionBody(body);
         let clientRef: string | undefined;
         if (body.clientRef !== undefined && body.clientRef !== null) {
           if (typeof body.clientRef !== 'string' || !CLIENT_REF.test(body.clientRef)) throw new V1Error(400, 'invalid_request', 'clientRef must be 1 to 100 printable characters');
@@ -98,14 +161,28 @@ export function registerV1(app: FastifyInstance, d: V1Deps): void {
         if (key !== undefined) {
           const b = d.idempotency.begin(c.owner, key, fp);
           if (b.kind === 'replay') {
-            const { snapshot } = find(b.executionId, c.owner);
-            return reply.code(200).header('idempotent-replayed', 'true').send(view(snapshot));
+            const replayed = isUni(b.executionId) ? findUni(b.executionId, c.owner).view : view(find(b.executionId, c.owner).snapshot);
+            return reply.code(200).header('idempotent-replayed', 'true').send(replayed);
           }
           if (b.kind === 'mismatch') throw new V1Error(409, 'idempotency_key_reused', 'This Idempotency-Key was already used with a different request');
           if (b.kind === 'in_progress') throw new V1Error(409, 'conflict', 'A request with this Idempotency-Key is still being processed; retry shortly');
         }
         try {
-          const exec = await d.manager.create(params, c.owner, { apiKey: c.apiKey, clientRef });
+          if (isUniswap) {
+            const job = await uniJobs().start({
+              owner: c.owner,
+              tokenIn: String(body.tokenIn ?? ''),
+              amountIn: body.amountIn as string,
+              slices: intField(body, 'slices', 3),
+              deadlineSec: intField(body, 'deadlineSec', 90),
+              maxSlippageBps: intField(body, 'maxSlippageBps', 100),
+              clientRef,
+              source: 'api',
+            });
+            if (key !== undefined) await d.idempotency.complete(c.owner, key, fp, job.id);
+            return reply.code(201).send(job);
+          }
+          const exec = await d.manager.create(params!, c.owner, { apiKey: c.apiKey, clientRef });
           if (key !== undefined) await d.idempotency.complete(c.owner, key, fp, exec.id);
           return reply.code(201).send(view(exec.toJSON() as unknown as ExecutionSnapshot));
         } catch (err) {
@@ -117,14 +194,23 @@ export function registerV1(app: FastifyInstance, d: V1Deps): void {
       v1.get<{ Querystring: { limit?: string } }>('/executions', async (req) => {
         const c = caller(req);
         const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20) || 20));
-        const data = d.manager.listFor(c.owner, limit).map((x) => view((x.exec ? x.exec.toJSON() : x.stored) as unknown as ExecutionSnapshot));
-        return { object: 'list', data };
+        const data: { createdAt: number }[] = d.manager.listFor(c.owner, limit).map((x) => view((x.exec ? x.exec.toJSON() : x.stored) as unknown as ExecutionSnapshot));
+        if (d.uniswap) data.push(...d.uniswap.jobs.list(c.owner, limit));
+        data.sort((a, b) => b.createdAt - a.createdAt);
+        return { object: 'list', data: data.slice(0, limit) };
       });
 
-      v1.get<{ Params: { id: string } }>('/executions/:id', async (req) => view(find(req.params.id, caller(req).owner).snapshot));
+      v1.get<{ Params: { id: string } }>('/executions/:id', async (req) => {
+        const owner = caller(req).owner;
+        return isUni(req.params.id) ? findUni(req.params.id, owner).view : view(find(req.params.id, owner).snapshot);
+      });
 
       v1.post<{ Params: { id: string } }>('/executions/:id/cancel', async (req) => {
         const c = caller(req);
+        if (isUni(req.params.id)) {
+          findUni(req.params.id, c.owner);
+          return uniJobs().cancel(req.params.id, c.owner);
+        }
         const { exec, snapshot } = find(req.params.id, c.owner);
         // Cancelling a finished execution is a no-op, so retries are safe.
         if (!exec || exec.isFinished) return view(snapshot);
@@ -133,6 +219,12 @@ export function registerV1(app: FastifyInstance, d: V1Deps): void {
       });
 
       v1.get<{ Params: { id: string } }>('/executions/:id/receipt', async (req) => {
+        if (isUni(req.params.id)) {
+          const j = findUni(req.params.id, caller(req).owner);
+          if (j.view.state === 'running') throw new V1Error(409, 'not_ready', 'The execution is still running; the receipt is ready when it finishes');
+          if (!j.receipt) throw new V1Error(409, 'not_ready', `The execution ${j.view.state} without a receipt${j.view.error ? `: ${j.view.error}` : ''}`);
+          return j.receipt;
+        }
         const { snapshot } = find(req.params.id, caller(req).owner);
         if (!isFinished(snapshot)) throw new V1Error(409, 'not_ready', 'The execution is still running; the receipt is ready when it finishes');
         return receipt(snapshot);
@@ -143,6 +235,7 @@ export function registerV1(app: FastifyInstance, d: V1Deps): void {
       v1.get<{ Params: { id: string } }>('/executions/:id/events', async (req, reply: FastifyReply) => {
         const c = caller(req);
         const id = req.params.id;
+        if (isUni(id)) return uniEvents(id, c.owner, req, reply);
         const first = find(id, c.owner);
         reply.hijack();
         const res = reply.raw;
