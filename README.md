@@ -9,10 +9,8 @@ An AI agent can decide what to trade. Doing the trade safely is the hard part: o
 - **Demo video:** link added at submission
 - **Live Desk feed:** https://argus-desk.onrender.com/#/desk (built from `main`, one cycle every 10 minutes; free plan, so the first load can take a minute and the loop pauses while nobody visits)
 - **Strike app:** https://tradeargusio.xyz (public beta)
-- **Evidence:** [evidence/desk.md](evidence/desk.md) (4 real Desk runs) · [evidence/uniswap-executions.md](evidence/uniswap-executions.md)
+- **Evidence:** [evidence/desk.md](evidence/desk.md) (4 Desk runs by hand, then 13 cycles of the live loop) · [evidence/uniswap-executions.md](evidence/uniswap-executions.md)
 - **Built at ETHGlobal Agentic Markets (Dec 2026).** Everything after the `pre-ethglobal` tag is event work: [compare `pre-ethglobal...main`](https://github.com/softalpha0/Argus/compare/pre-ethglobal...main)
-
-![Argus landing page](docs/screenshots/landing.png)
 
 ## Contents
 
@@ -293,11 +291,6 @@ Argus turns every order an agent sends into a maker order on Strike's live L3 or
 | **Wallets** | Phantom (Solana) and CIP-30 Cardano wallets (Lace, Eternl, Nami) through Strike Builder Connect |
 | **Deposit and withdraw** | Fund Strike and withdraw to your own wallet from inside Argus |
 
-| Trade | Live execution |
-|---|---|
-| ![Trade](docs/screenshots/trade.png) | ![Execution](docs/screenshots/execution.png) |
-| **Report** | **Stats** |
-| ![Report](docs/screenshots/report.png) | ![Stats](docs/screenshots/stats.png) |
 
 
 ### The math (example)
