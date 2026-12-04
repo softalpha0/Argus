@@ -99,7 +99,7 @@ describe('what the LLM sees', () => {
   it('a plain JSON fact sheet with the share, target, budget and cooldown', () => {
     const facts = JSON.parse(describeSnapshot({ ...snap, spentTodayUsd: 12.345, lastTradeAt: snap.now - 30_000 }, limits));
     expect(facts).toMatchObject({ wethSharePct: 20, targetWethSharePct: 50, allowedDriftPts: 5, portfolioUsd: 25, wethPriceUsd: 2500, cooldownSecondsLeft: 60, anotherExecutionRunning: false });
-    expect(facts.limits).toEqual({ maxTradeUsd: 10, dailyBudgetUsd: 50, spentTodayUsd: 12.35, remainingTodayUsd: 37.66, maxSlippageBps: 100 });
+    expect(facts.limits).toEqual({ maxTradeUsd: 10, approvalAboveUsd: 8, dailyBudgetUsd: 50, spentTodayUsd: 12.35, remainingTodayUsd: 37.66, maxSlippageBps: 100 });
   });
 });
 

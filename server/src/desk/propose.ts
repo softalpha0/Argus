@@ -43,6 +43,7 @@ Rules you must follow:
 - Sell the overweight token: tokenIn "USDC" buys WETH, tokenIn "WETH" buys USDC.
 - amountIn is a decimal string in tokenIn units, no more than the wallet holds.
 - Stay within maxTradeUsd per trade and within the remaining daily budget.
+- Trades above approvalAboveUsd wait for a person to approve them; keep trades at or below it so they can run now.
 - maxSlippageBps must be a whole number from 1 to the limit given.
 - slices 1 to 20, deadlineSec 10 to 3600. Prefer 3 slices over 60 to 120 seconds for trades this small.
 - If another execution is running or the cooldown has not passed, wait.
@@ -101,6 +102,7 @@ export function describeSnapshot(s: DeskSnapshot, lim: DeskLimits): string {
       allowedDriftPts: lim.driftPct,
       limits: {
         maxTradeUsd: lim.maxTradeUsd,
+        approvalAboveUsd: lim.approvalAboveUsd,
         dailyBudgetUsd: lim.dailyUsd,
         spentTodayUsd: r2(s.spentTodayUsd),
         remainingTodayUsd: r2(Math.max(0, lim.dailyUsd - s.spentTodayUsd)),
