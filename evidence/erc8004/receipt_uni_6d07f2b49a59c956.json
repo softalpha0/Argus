@@ -1,0 +1,147 @@
+{
+  "id": "uni_6d07f2b49a59c956",
+  "fee": {
+    "bps": 2,
+    "basis": "filled notional in tokenIn",
+    "amount": "244000000000",
+    "charged": true
+  },
+  "hash": {
+    "of": "canonical JSON of this receipt without \"hash\"",
+    "alg": "sha256",
+    "value": "44132d5f4eb6fd37bebd55a0a3076c44fef42def18299a7d227f16e284bc3647"
+  },
+  "plan": {
+    "slices": 3,
+    "amountIn": "1220000000000000",
+    "deadlineSec": 90,
+    "maxSlippageBps": 50
+  },
+  "limit": {
+    "price": "3995.626229508196721311",
+    "amountOut": "4874664"
+  },
+  "venue": {
+    "chainId": 84532,
+    "network": "base-sepolia",
+    "exchange": "uniswap",
+    "explorer": "https://sepolia.basescan.org"
+  },
+  "filled": {
+    "pct": "100.00",
+    "amountIn": "1220000000000000",
+    "avgPrice": "4015.704098360655737704",
+    "amountOut": "4899159"
+  },
+  "object": "receipt",
+  "schema": "argus.receipt.v1",
+  "slices": [
+    {
+      "fill": {
+        "at": "2026-12-05T05:36:02.346Z",
+        "price": "4016.082786885252485381",
+        "txUrl": "https://sepolia.basescan.org/tx/0x51029232808f4f6412aa315d45608709d03dee18903d09b071754ccfe5e02edc",
+        "txHash": "0x51029232808f4f6412aa315d45608709d03dee18903d09b071754ccfe5e02edc",
+        "amountOut": "1633207"
+      },
+      "error": null,
+      "index": 0,
+      "quote": {
+        "at": "2026-12-05T05:36:01.472Z",
+        "source": "uniswap-v3",
+        "amountOut": "1633207"
+      },
+      "minOut": "1624888",
+      "status": "filled",
+      "amountIn": "406666666666666",
+      "plannedAt": "2026-12-05T05:36:01.086Z"
+    },
+    {
+      "fill": {
+        "at": "2026-12-05T05:36:31.869Z",
+        "price": "4015.704098360662320826",
+        "txUrl": "https://sepolia.basescan.org/tx/0xf3bbb275ee96dd4ae0917e8ed9bb7935d54ebfcaf0d0996f0b7ed4ca4fa1c273",
+        "txHash": "0xf3bbb275ee96dd4ae0917e8ed9bb7935d54ebfcaf0d0996f0b7ed4ca4fa1c273",
+        "amountOut": "1633053"
+      },
+      "error": null,
+      "index": 1,
+      "quote": {
+        "at": "2026-12-05T05:36:31.204Z",
+        "source": "uniswap-v3",
+        "amountOut": "1633053"
+      },
+      "minOut": "1624888",
+      "status": "filled",
+      "amountIn": "406666666666666",
+      "plannedAt": "2026-12-05T05:36:31.086Z"
+    },
+    {
+      "fill": {
+        "at": "2026-12-05T05:37:02.062Z",
+        "price": "4015.325409836052408769",
+        "txUrl": "https://sepolia.basescan.org/tx/0xae32be541d28ffc4d589b76ea6c7800a3da1f0e2934dba6801060f4787ed7c4b",
+        "txHash": "0xae32be541d28ffc4d589b76ea6c7800a3da1f0e2934dba6801060f4787ed7c4b",
+        "amountOut": "1632899"
+      },
+      "error": null,
+      "index": 2,
+      "quote": {
+        "at": "2026-12-05T05:37:01.209Z",
+        "source": "uniswap-v3",
+        "amountOut": "1632899"
+      },
+      "minOut": "1624889",
+      "status": "filled",
+      "amountIn": "406666666666668",
+      "plannedAt": "2026-12-05T05:37:01.086Z"
+    }
+  ],
+  "wallet": "0xf76BA6280aAda755b3Be5e3d50ff8FE6e17E3BF5",
+  "endedAt": "2026-12-05T05:37:02.063Z",
+  "outcome": "filled",
+  "payment": {
+    "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    "basis": "ceiling \u00d7 filled / order (1220000000000000 / 1220000000000000), rounded up",
+    "error": null,
+    "payTo": "0x09Ea478Aa8B6B5885586282CEf6fe4A3588C1F70",
+    "payer": "0xf76BA6280aAda755b3Be5e3d50ff8FE6e17E3BF5",
+    "txUrl": "https://sepolia.basescan.org/tx/0x439bc7da0a0447dacda59b425ff895db455cc70fc22f569cd041ec8391092025",
+    "amount": "980",
+    "scheme": "x402-upto",
+    "ceiling": "980",
+    "network": "eip155:84532",
+    "transaction": "0x439bc7da0a0447dacda59b425ff895db455cc70fc22f569cd041ec8391092025"
+  },
+  "tokenIn": {
+    "symbol": "WETH",
+    "address": "0x4200000000000000000000000000000000000006",
+    "decimals": 18
+  },
+  "otherTxs": [
+    {
+      "hash": "0x8bda355a2f692c7f2e0047eaf23893846b98f42c23eb566fe76f5734869f7902",
+      "label": "approve SwapRouter02",
+      "txUrl": "https://sepolia.basescan.org/tx/0x8bda355a2f692c7f2e0047eaf23893846b98f42c23eb566fe76f5734869f7902"
+    }
+  ],
+  "tokenOut": {
+    "symbol": "USDC",
+    "address": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    "decimals": 6
+  },
+  "benchmark": {
+    "at": "2026-12-05T05:36:01.385Z",
+    "price": "4015.704918032786885245",
+    "source": "uniswap-v3",
+    "amountIn": "1220000000000000",
+    "amountOut": "4899160"
+  },
+  "startedAt": "2026-12-05T05:36:01.086Z",
+  "stoppedBy": null,
+  "vsBenchmark": {
+    "bps": "0.00",
+    "differenceOut": "-1",
+    "benchmarkOutForFilled": "4899160"
+  }
+}

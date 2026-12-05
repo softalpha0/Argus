@@ -9,7 +9,7 @@ An AI agent can decide what to trade. Doing the trade safely is the hard part: o
 - **Demo video:** link added at submission
 - **Live Desk feed:** https://argus-desk.onrender.com/#/desk (built from `main`, one cycle every 10 minutes; free plan, so the first load can take a minute and the loop pauses while nobody visits)
 - **Strike app:** https://tradeargusio.xyz (public beta)
-- **Evidence:** [evidence/desk.md](evidence/desk.md) (4 Desk runs by hand, then 13 cycles of the live loop) · [evidence/uniswap-executions.md](evidence/uniswap-executions.md) · [evidence/x402/](evidence/x402) (first paid fee) · [evidence/erc8004/](evidence/erc8004) (first rating, with its receipt and feedback file)
+- **Evidence:** [evidence/desk.md](evidence/desk.md) (4 Desk runs by hand, then 13 cycles of the live loop) · [evidence/uniswap-executions.md](evidence/uniswap-executions.md) · [evidence/x402-erc8004.md](evidence/x402-erc8004.md) (3 paid trades, 2 ratings)
 - **Argus on ERC-8004:** agent [#11066](https://sepolia.basescan.org/nft/0x8004A818BFB912233c491871b3d84c89A494BD9e/11066) on Base Sepolia · [registration file](https://argus-desk.onrender.com/agent/registration.json)
 - **Built at ETHGlobal Agentic Markets (Dec 2026).** Everything after the `pre-ethglobal` tag is event work: [compare `pre-ethglobal...main`](https://github.com/softalpha0/Argus/compare/pre-ethglobal...main)
 
@@ -280,7 +280,7 @@ All transactions below were checked on-chain: status success, sent from the Desk
 | `dsk_34139d2d10343ef1` | Trade 5.73 USDC → WETH (WETH 47.83% vs 60%) | allow (11/11) | 3.82 USDC → 0.001205013 WETH ([slice 1](https://sepolia.basescan.org/tx/0xc48cebbca2c6f3c38439a207e2f208b8f8aa6b551263ea1a4de8350815bb008f) · [slice 2](https://sepolia.basescan.org/tx/0x05580294730f3414f093a10af0833206e3dd215bf2404f686dcda1672f561dc2); slice 3 skipped by the price limit) |
 | 12 more cycles | Wait (WETH 56.95%, 3.05 points off) | not needed | nothing sent |
 
-**x402 fees and ERC-8004 rating, Dec 4–5** (files in [evidence/x402/](evidence/x402) and [evidence/erc8004/](evidence/erc8004)):
+**x402 fees and ERC-8004 ratings, Dec 4–5** (files in [evidence/x402/](evidence/x402) and [evidence/erc8004/](evidence/erc8004)):
 
 | What | Result | Transaction |
 |---|---|---|
@@ -289,8 +289,10 @@ All transactions below were checked on-chain: status success, sent from the Desk
 | Argus registered on ERC-8004 (owner `0x09Ea…1F70`, block 67628618) | agent **#11066** | [0x4c879c3c…](https://sepolia.basescan.org/tx/0x4c879c3ca751e19029194e083af766c21762a70708042841bcf233ad7ec89ad9) |
 | Paid trade `dsk_e9c9f699400e2a82` (full fill, 3.67 USDC → 0.001001522 WETH) | fee 734 of 734 | [0x8dd7173f…](https://sepolia.basescan.org/tx/0x8dd7173fedfae30ccafe7e7470220d36f0d3cccd4d75ba5671d48005c19091a8) |
 | Desk rates Argus for that trade | `fillRate` 100.00%, feedback #1, file keccak `0x34b87bcb…e948` → receipt `db64a166…8cf5` | [0x49ba06dd…](https://sepolia.basescan.org/tx/0x49ba06dd15916a7d855b70d2830b01b12f6a17e121eebe985d5f10e395bdbb28) |
+| Paid trade `dsk_94614aa9c7ee5e64`, the Desk's own call at the 60% target (full fill, 0.00122 WETH → 4.899159 USDC) | fee 980 of 980, paid in USDC | [0x439bc7da…](https://sepolia.basescan.org/tx/0x439bc7da0a0447dacda59b425ff895db455cc70fc22f569cd041ec8391092025) |
+| Desk rates Argus for that trade | `fillRate` 100.00%, feedback #2, file keccak `0x2e7d0101…4ad3` → receipt `44132d5f…3647` | [0xfc635a93…](https://sepolia.basescan.org/tx/0xfc635a932692aedaac5b68f1fa966aafb24faededf07b3c55e39206903528974) |
 
-`verify:feedback` on the last transaction passes all 6 checks. The fee and rating transactions are sent from the Desk wallet; the registration from the owner wallet.
+Both ratings pass all 6 `verify:feedback` checks. The approval and the ratings are sent from the Desk wallet, the registration from the owner wallet, and the fee settlements by the x402 facilitator (`0xd407…f1bf`), which moves the USDC from the Desk wallet to the owner wallet. For the first two trades the target was raised by hand (65%, then 70%) to get trades quickly. Full write-up with every slice and the fee maths: [evidence/x402-erc8004.md](evidence/x402-erc8004.md).
 
 **Uniswap venue** ([all runs](evidence/uniswap-executions.md)):
 
@@ -342,103 +344,24 @@ This flatters a partial fill: a single swap's average includes its last and most
 
 ## Strike venue (built before this event)
 
-Argus started at the Strike Hackathon as an execution engine for Strike Finance (tag `pre-ethglobal`, commit `08ac8ac`). That venue still runs in the live app.
+Argus started at the Strike Hackathon as an execution engine for Strike Finance (tag `pre-ethglobal`, commit `08ac8ac`). That venue still runs in the live app. None of it is event work.
 
-Argus turns every order an agent sends into a maker order on Strike's live L3 order book: it reads the queue order by order to decide where to wait, moves when outbid but never past the agent's limit, and finishes at the deadline if it must. Every run ends with a verifiable receipt, and every order carries Strike's Builder Code.
-
-### What it does
-
-| | |
-|---|---|
-| **Queue-aware maker engine** | Reads Strike's L3 book order by order, joins the best bid or improves it by one tick, reprices when outbid, never past your limit |
-| **Always post-only** | Resting orders can never take liquidity by accident |
-| **Deadline safety net** | Finishes the rest with a market order, or cancels. If the order book is offline at the deadline, cancels instead of trading on stale data |
-| **Paper mode on the real queue** | A pretend order joins the back of the live line and fills only when real trades reach it. No wallet needed |
-| **Execution report** | Every number, step by step, against a market order at the moment you started |
-| **Fairness receipt** | Each live fill checked: best price, first in line, on the public tape by trade ID |
-| **Wallets** | Phantom (Solana) and CIP-30 Cardano wallets (Lace, Eternl, Nami) through Strike Builder Connect |
-| **Deposit and withdraw** | Fund Strike and withdraw to your own wallet from inside Argus |
-
-
-
-### The math (example)
-
-A $10,000 BTC buy at Strike's base tier, with Argus's 2 bps fee, filled fully as maker at the arrival price:
-
-| Step | Market order | Through Argus |
-|---|---|---|
-| 1. Strike fee | 10,000 × 0.0005 = **$5.00 paid** | 10,000 × (−0.00005) = **$0.50 rebate** |
-| 2. Argus fee | none | 10,000 × 0.0002 = **$2.00** |
-| 3. Net fees | **$5.00** | 2.00 − 0.50 = **$1.50** |
-| 4. You save | | 5.00 − 1.50 = **$3.50 (3.5 bps)** |
-
-A market order also pays the spread and walks the book. Price can also move while a maker order waits, so every report compares against a market order **at the moment you started**, including price change, not just fees.
-
-
-### How it uses Strike
+It turns an order into a post-only maker order on Strike's L3 order book: it reads the queue order by order to decide where to wait, reprices when outbid but never past the limit, and finishes at the deadline with a market order or a cancel. Paper mode runs the same engine on the real queue with no wallet. Every order carries Strike's Builder Code (2 bps), and every run ends with a report against a market order at arrival.
 
 | Strike feature | How Argus uses it |
 |---|---|
-| L3 websocket + snapshot | Rebuilds the BTC-USD book order by order (snapshot, buffered replay, strict sequence checks) for queue position and fill speed |
-| Trade stream | Fill rates and fairness checks; L3 `trade_id` equals the tape's `t` |
-| Builder Connect | One-signature onboarding with a trade-only API wallet, from Phantom or any CIP-30 Cardano wallet |
-| Builder Codes (`X-Builder-Fee-Bps`) | Argus's 2 bps fee on every order; each report lists the orders as Strike reports them, with their Builder code and fee |
-| Orders API | Post-only limit orders, atomic replace, cancel, market with `slippage` |
-| User websocket | Real fills, fees, rebates and the maker flag |
-| Builder deposit and withdraw | Strike-built deposit transactions and wallet-signed withdrawals to the user's own wallet |
-| Exchange info | Tick size, step size, minimum size and notional |
+| L3 websocket + snapshot | Rebuilds the BTC-USD book order by order for queue position and fill speed (`npx tsx scripts/soak.ts 10` checks the sync) |
+| Builder Connect | One-signature onboarding with a trade-only API wallet (Phantom or CIP-30 Cardano wallets) |
+| Builder Codes | Argus's 2 bps fee on every order |
+| Orders API and user websocket | Post-only orders, cancel then place to reprice, market fallback; real fills and fees |
 
-
-### Security
-
-- Argus's key for your account can trade but can't withdraw. Withdrawals always need your own wallet's signature and Strike sends them only to the wallet you connected.
-- Stored keys are encrypted with AES-256-GCM, with the wallet address bound in.
-- Sessions are httpOnly, SameSite=Lax cookies; only token hashes are stored. Mainnet and testnet sign-ins are separate.
-- API keys are stored as SHA-256 hashes and checked in constant time. Keys are limited per order and per day, and can be revoked at any time.
-- Every order is post-only unless the deadline fallback runs. At most 2 order actions per second per user.
-- You can stop any execution at any time, and revoke Argus's key in Strike's app.
-
+Argus's key for a Strike account can trade but not withdraw. Stored keys are encrypted with AES-256-GCM.
 
 ### Strike limits
 
-- **BTC-USD only for now.** Strike's L3 feed currently covers one market.
-- **Maker orders aren't guaranteed to fill.** When few takers trade, an order can wait the whole time and finish with the fallback. Reports show it.
-- **Waiting has a cost.** Price can move while your order rests.
-- L3 order IDs are public IDs. Argus links your order to its L3 entry by side, price, size and timing.
-
-
-### Notes on Strike's behavior
-
-Things observed against the live API while building, beyond what the docs say:
-
-- L3 snapshot price strings aren't normalized: the same book can contain `"82630.0"` and `"82621"`. Argus keys every level by `new Decimal(p).toString()`.
-- `GET /price/v2/exchangeInfo` lists several symbols (e.g. `XAU-USD`), but L3 covers BTC-USD only.
-- BTC-USD rules (Oct 21, 2026): tick `1`, step and min size `0.00001` BTC, minimum order value `$10`, market orders capped at `120` BTC. A $10 order is enough, so no leverage is needed for a demo.
-- The L3 feed is busy (roughly 150 updates per second, mostly quotes being placed and pulled), but actual trades are sparse: often under one per minute. Maker orders can take a while to fill, which is why the deadline fallback matters.
-- Measured on Oct 21, 2026 (around 04:00–04:25 UTC): 4 trades in one 10-minute window and **0** in another. Ten paper executions over the same period got no maker fills, and eight finished with the deadline market order. When taker flow is this thin, a maker order mostly waits and then pays the taker fee anyway. Reports show this as it is.
-- L3 `trade_id` is the same number as the trade stream's `t`, so fills can be matched to the public tape by ID, not just by price and size.
-- A `post_only` order that would cross is cancelled rather than filled (Strike docs, Order Types).
-- From Strike's builder reference: `POST /v2/order/replace` ignores `X-Builder-Fee-Bps`, so a replaced order carries no builder fee. Argus reprices with cancel then place.
-- Each fill on the user stream carries `builder_fee`, charged separately from the commission and rounded down to the cent. Live reports use it.
-- Testnet charges no maker commission (and pays no rebate), but does charge the 0.05% taker fee.
-- Strike rejects request timestamps from the future; Argus corrects for a fast local clock using `GET /v2/time`.
-
-#### Checking the L3 sync yourself
-
-```powershell
-cd server
-npx tsx scripts/soak.ts 10
-```
-
-Two more scripts exercise paper mode on the live book:
-
-```powershell
-npx tsx scripts/paper-live.ts 10        # rests a paper bid and ask, logs queue position and fills
-npx tsx scripts/paper-runs.ts           # 10 paper executions with mixed settings, prints each report
-```
-
-`soak.ts` keeps the book in sync for 10 minutes. Every minute it rebuilds a second copy from a fresh snapshot plus the recorded updates, and checks both copies match order by order. It also counts how many tape trades match an L3 `trade_id`.
-
+- **BTC-USD only.** Strike's L3 feed covers one market.
+- **Maker orders may not fill.** Taker flow on Strike was thin when measured (often under one trade a minute), so an order can wait the whole time and finish with the fallback. Reports show it.
+- **Waiting has a cost.** Price can move while the order rests.
 
 ---
 
@@ -635,8 +558,8 @@ Non-2xx responses and timeouts (5 s) are retried after 10 s, 1 min and 5 min. Re
 | Saved Desk runs | `npm run verify:desk -w server -- ../evidence/desk` | 4 of 4 match their hashes |
 | Live loop run | `npm run verify:desk -w server -- ../evidence/desk-live` | 13 of 13 match their hashes |
 | A saved receipt | `npm run verify:receipt -w server -- ../evidence/receipts/uni_62ca585712b45c66.json` | match |
-| x402 and ERC-8004 runs | `npm run verify:desk -w server -- ../evidence/x402` and `../evidence/erc8004` | 1 of 1 each |
-| The rating, from its tx hash | `npm run verify:feedback -w server -- 0x49ba06dd…` | 6 of 6 checks OK |
+| x402 and ERC-8004 runs | `npm run verify:desk -w server -- ../evidence/x402` and `../evidence/erc8004` | 1 of 1 and 2 of 2 |
+| Each rating, from its tx hash | `npm run verify:feedback -w server -- <tx>` | 6 of 6 checks OK, both ratings |
 
 What the Desk tests cover, with a fake model, fake market and fake executor (no keys, no network):
 
@@ -731,6 +654,7 @@ ETHGlobal Agentic Markets, December 2026. Earlier history is the Strike Hackatho
 | Dec 5 | ERC-8004: registration file, `erc8004:register`, Argus registered as agent #11066 from a separate owner wallet. The Desk rates Argus after each paid trade; feedback file links the payment and the receipt |
 | Dec 5 | First rating on Render: full fill, fee 734 of 734, `fillRate` 100.00%. `verify:feedback` checks it from the tx hash |
 | Dec 5 | Desk feed shows the fee (ceiling and settled), the rating with links, and the agent id |
+| Dec 5 | Back at the 60% target, the Desk sold WETH on its own: fee 980 of 980 in USDC, rating #2. Evidence write-up for all three paid trades. `SUBMISSION.md` (Strike Hackathon kit) removed, Strike section shortened |
 
 **AI use.** Benjamin directed the work, made the product and safety calls, and ran every on-chain transaction from their own machine, approving each one. Claude Code (Anthropic) wrote the code, tests and docs for the event work step by step, checked transactions on-chain, and read the Uniswap docs and the Uniswap AI `swap-integration` skill for the API rules, the x402 packages and docs, and the ERC-8004 spec and contracts README (registry addresses were copied from that README, not from memory). Inside the product, the Desk uses Claude (`claude-opus-5-5`) to propose trades; plain code decides whether they run.
 
