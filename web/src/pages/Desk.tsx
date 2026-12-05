@@ -3,7 +3,8 @@ import { api } from '../lib/api';
 
 // Argus Desk: the AI buyer agent's public decision feed (Base Sepolia).
 // Each card: the facts it saw -> Claude's proposal and reason -> every guardrail check ->
-// what the Desk did -> the Uniswap slices with BaseScan links -> both SHA-256 hashes.
+// what the Desk did -> the Uniswap slices with BaseScan links -> the x402 fee it paid ->
+// its ERC-8004 rating of the executor -> both SHA-256 hashes.
 
 interface Check { name: string; pass: boolean; detail: string }
 interface Proposal { action: 'trade' | 'wait'; tokenIn?: string; amountIn?: string; slices?: number; deadlineSec?: number; maxSlippageBps?: number; reason: string }
@@ -16,6 +17,8 @@ interface Slice {
   fill: { amountOut: string; txUrl: string; txHash: string } | null;
   error: string | null;
 }
+interface Fee { ceiling: string; amount: string; payTo: string; transaction: string | null; txUrl: string | null; error: string | null }
+interface Rating { agentId: string; value: string; valueDecimals: number; tag1: string; feedbackURI: string; feedbackHash: string; feedbackIndex: string | null; transaction: string | null; txUrl: string | null; error: string | null }
 interface Decision {
   id: string;
   at: string;
@@ -32,7 +35,7 @@ interface Decision {
     | { type: 'halted'; message: string }
     | { type: 'error'; message: string };
   hash: { value: string };
-  outcome?: { state: string; outcome: string | null; filledIn: string; filledOut: string; receiptHash: string | null; error: string | null };
+  outcome?: { state: string; outcome: string | null; filledIn: string; filledOut: string; receiptHash: string | null; error: string | null; fee?: Fee | null; rating?: Rating };
   execution: {
     view: { id: string; state: string; slices: number; slicesDone: number; tokenIn: string; tokenOut: string };
     receipt: {
@@ -58,6 +61,9 @@ interface Feed {
   halted?: boolean;
   haltReason?: string | null;
   killAfter?: number;
+  paysWithX402?: boolean;
+  ratesOnErc8004?: boolean;
+  agent?: { id: string; identityRegistry: string; reputationRegistry: string; registrationUrl: string } | null;
   limits?: { maxTradeUsd: number; dailyUsd: number; maxSlippageBps: number; approvalAboveUsd: number; cooldownSec: number; targetSplit: number; driftPct: number };
   decisions: Decision[];
 }
@@ -71,6 +77,47 @@ const vsText = (bps: string) => {
   return `${Math.abs(n).toFixed(2)} bps ${n > 0 ? 'better' : 'worse'} than the arrival quote's average price`;
 };
 const short = (h: string) => `${h.slice(0, 10)}…${h.slice(-6)}`;
+/** USDC atomic units (6 decimals) as dollars. */
+const usdc = (raw: string) => `$${(Number(raw) / 1e6).toFixed(6)}`;
+
+function Link({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a className="text-sky-400 hover:underline" href={href} target="_blank" rel="noreferrer">
+      {children} ↗
+    </a>
+  );
+}
+
+function FeeLine({ fee }: { fee: Fee }) {
+  const below = BigInt(fee.amount) < BigInt(fee.ceiling);
+  return (
+    <p className="flex flex-wrap items-center gap-2">
+      <span className="font-semibold">x402 fee</span>
+      <span>
+        signed up to {usdc(fee.ceiling)}, settled <b>{usdc(fee.amount)}</b>
+        {below ? ' (only the filled part)' : ''}
+      </span>
+      {fee.txUrl && fee.transaction && <Link href={fee.txUrl}>{short(fee.transaction)}</Link>}
+      {fee.error && <span className="text-taker">not settled: {fee.error}</span>}
+    </p>
+  );
+}
+
+function RatingLine({ rating }: { rating: Rating }) {
+  const score = (Number(rating.value) / 10 ** rating.valueDecimals).toFixed(rating.valueDecimals);
+  return (
+    <p className="flex flex-wrap items-center gap-2">
+      <span className="font-semibold">ERC-8004 rating</span>
+      <span>
+        agent #{rating.agentId} · {rating.tag1} <b>{score}%</b>
+        {rating.feedbackIndex ? ` · feedback #${rating.feedbackIndex}` : ''}
+      </span>
+      {rating.txUrl && rating.transaction && <Link href={rating.txUrl}>{short(rating.transaction)}</Link>}
+      <Link href={rating.feedbackURI}>feedback file</Link>
+      {rating.error && <span className="text-taker">not sent: {rating.error}</span>}
+    </p>
+  );
+}
 
 function Badge({ kind, children }: { kind: 'good' | 'bad' | 'warn' | 'muted'; children: React.ReactNode }) {
   const cls = { good: 'border-maker/40 text-maker', bad: 'border-taker/40 text-taker', warn: 'border-queue/40 text-queue', muted: 'border-ink-600 text-neutral-400' }[kind];
@@ -166,16 +213,20 @@ function Card({ d }: { d: Decision }) {
               </ol>
               <p className="text-neutral-300">
                 Filled {units(r.filled.amountIn, r.tokenIn.decimals)} {r.tokenIn.symbol} → {units(r.filled.amountOut, r.tokenOut.decimals, 8)} {r.tokenOut.symbol} ({r.filled.pct}%)
-                {r.vsBenchmark && ` · ${vsText(r.vsBenchmark.bps)}`} · fee {units(r.fee.amount, r.tokenIn.decimals)} {r.tokenIn.symbol} ({r.fee.bps} bps, {r.fee.charged ? 'charged' : 'not charged'})
+                {r.vsBenchmark && ` · ${vsText(r.vsBenchmark.bps)}`}
+                {!d.outcome?.fee && ` · fee ${units(r.fee.amount, r.tokenIn.decimals)} ${r.tokenIn.symbol} (${r.fee.bps} bps, ${r.fee.charged ? 'charged' : 'not charged'})`}
               </p>
             </>
           )}
+          {d.outcome?.fee && <FeeLine fee={d.outcome.fee} />}
+          {d.outcome?.rating && <RatingLine rating={d.outcome.rating} />}
         </div>
       )}
 
       <footer className="grid gap-0.5 font-mono text-[11px] text-neutral-500">
         <span>decision SHA-256 {d.hash.value}</span>
         {r && <span>receipt {r.id} SHA-256 {r.hash}</span>}
+        {d.outcome?.rating && <span>feedback file keccak256 {d.outcome.rating.feedbackHash}</span>}
       </footer>
     </article>
   );
@@ -208,7 +259,7 @@ export default function Desk() {
       <section className="grid gap-2">
         <h1 className="text-xl font-semibold">Argus Desk</h1>
         <p className="max-w-3xl text-neutral-300">
-          An AI treasury agent on Base Sepolia. Claude reads the wallet and proposes a trade or a wait; plain-code guardrails check every proposal; allowed trades run through Argus as sliced, price-guarded Uniswap executions. Every decision is logged and hashed.
+          An AI treasury agent on Base Sepolia. Claude reads the wallet and proposes a trade or a wait; plain-code guardrails check every proposal; allowed trades run through Argus as sliced, price-guarded Uniswap executions. The Desk pays Argus per fill with x402 and rates it on ERC-8004 after each paid trade. Every decision is logged and hashed.
         </p>
       </section>
 
@@ -231,6 +282,19 @@ export default function Desk() {
                 </a>
               </span>
             </div>
+            {(feed.paysWithX402 || feed.agent) && (
+              <p className="flex flex-wrap items-center gap-2 text-neutral-400">
+                {feed.paysWithX402 && <span>Pays Argus with x402 "upto" (2 bps ceiling, settled for what fills)</span>}
+                {feed.agent && (
+                  <>
+                    <span>· Argus executor is ERC-8004 agent #{feed.agent.id}</span>
+                    <Link href={`${SCAN}/nft/${feed.agent.identityRegistry}/${feed.agent.id}`}>identity</Link>
+                    <Link href={feed.agent.registrationUrl}>registration file</Link>
+                    {feed.ratesOnErc8004 && <span>· rated after each paid trade</span>}
+                  </>
+                )}
+              </p>
+            )}
             {feed.limits && (
               <p className="text-neutral-400">
                 Target {feed.limits.targetSplit * 100}% WETH ± {feed.limits.driftPct} pts · max ${feed.limits.maxTradeUsd}/trade · ${feed.limits.dailyUsd}/24h · max {feed.limits.maxSlippageBps} bps · human approval above ${feed.limits.approvalAboveUsd} · {feed.limits.cooldownSec}s cooldown{feed.killAfter ? ` · halts after ${feed.killAfter} failed executions in a row` : ''}

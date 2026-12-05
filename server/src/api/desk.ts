@@ -9,6 +9,8 @@ import type { UniswapJobs } from '../uniswap/jobs.js';
 export interface DeskFeedDeps {
   desk: Desk | null;
   jobs: UniswapJobs | null;
+  /** The Argus executor's ERC-8004 identity, when registered. */
+  agent?: { id: string; identityRegistry: string; reputationRegistry: string; registrationUrl: string } | null;
 }
 
 function withExecution(d: DeskDecision, jobs: UniswapJobs | null) {
@@ -45,7 +47,7 @@ export function registerDesk(app: FastifyInstance, d: DeskFeedDeps): void {
     if (!d.desk) return { enabled: false, decisions: [] };
     const q = req.query as { limit?: string };
     const limit = Math.min(Math.max(Number(q.limit) || 20, 1), 100);
-    return { enabled: true, ...d.desk.info(), decisions: d.desk.list(limit).map((x) => withExecution(x, d.jobs)) };
+    return { enabled: true, ...d.desk.info(), agent: d.agent ?? null, decisions: d.desk.list(limit).map((x) => withExecution(x, d.jobs)) };
   });
 
   app.get('/api/desk/decisions/:id', async (req, reply) => {

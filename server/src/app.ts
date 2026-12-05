@@ -58,7 +58,7 @@ export interface AppDeps {
   /** Paid executions over x402 (POST /x402/execute). */
   x402?: X402Executions;
   /** ERC-8004 registration file and Desk feedback files. */
-  erc8004?: Pick<Erc8004Setup, 'registration' | 'rater'>;
+  erc8004?: Pick<Erc8004Setup, 'registration' | 'rater' | 'reputationRegistry'>;
 }
 
 export async function buildApp(config: Config, opts: AppDeps = {}): Promise<FastifyInstance> {
@@ -79,7 +79,15 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
   await app.register(websocket);
 
   app.get('/healthz', async () => ({ ok: true }));
-  registerDesk(app, { desk: opts.desk ?? null, jobs: opts.uniswap?.jobs ?? null });
+  const reg = opts.erc8004?.registration;
+  registerDesk(app, {
+    desk: opts.desk ?? null,
+    jobs: opts.uniswap?.jobs ?? null,
+    agent:
+      reg?.agentId !== undefined
+        ? { id: reg.agentId.toString(), identityRegistry: reg.identityRegistry, reputationRegistry: opts.erc8004!.reputationRegistry, registrationUrl: `${reg.baseUrl.replace(/\/$/, '')}/agent/registration.json` }
+        : null,
+  });
   registerX402(app, opts.x402 ?? null);
   registerAgent(app, { registration: opts.erc8004?.registration ?? null, rater: opts.erc8004?.rater ?? null, jobs: opts.uniswap?.jobs ?? null });
 

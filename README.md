@@ -4,12 +4,13 @@
 
 [![CI](https://github.com/softalpha0/Argus/actions/workflows/ci.yml/badge.svg)](https://github.com/softalpha0/Argus/actions/workflows/ci.yml)
 
-An AI agent can decide what to trade. Doing the trade safely is the hard part: one big swap overpays on thin liquidity, a model can get a size wrong, and afterwards nobody can check what happened. Argus sits between the agent and the market. **Argus Desk**, an AI treasury agent built on Claude, proposes trades; plain-code guardrails check every proposal; Argus runs the allowed ones as sliced, price-guarded swaps on **Uniswap (Base Sepolia)**; and every decision and every execution is hashed so anyone can recheck it.
+An AI agent can decide what to trade. Doing the trade safely is the hard part: one big swap overpays on thin liquidity, a model can get a size wrong, and afterwards nobody can check what happened. Argus sits between the agent and the market. **Argus Desk**, an AI treasury agent built on Claude, proposes trades; plain-code guardrails check every proposal; Argus runs the allowed ones as sliced, price-guarded swaps on **Uniswap (Base Sepolia)**; and every decision and every execution is hashed so anyone can recheck it. The Desk **pays Argus per fill with x402 `upto`**: it signs a fee ceiling before the run and Argus settles only the part that filled. After each paid trade the Desk **rates Argus on ERC-8004** (Argus is agent #11066), and the rating points at the hashed receipt of that trade.
 
 - **Demo video:** link added at submission
 - **Live Desk feed:** https://argus-desk.onrender.com/#/desk (built from `main`, one cycle every 10 minutes; free plan, so the first load can take a minute and the loop pauses while nobody visits)
 - **Strike app:** https://tradeargusio.xyz (public beta)
-- **Evidence:** [evidence/desk.md](evidence/desk.md) (4 Desk runs by hand, then 13 cycles of the live loop) · [evidence/uniswap-executions.md](evidence/uniswap-executions.md)
+- **Evidence:** [evidence/desk.md](evidence/desk.md) (4 Desk runs by hand, then 13 cycles of the live loop) · [evidence/uniswap-executions.md](evidence/uniswap-executions.md) · [evidence/x402/](evidence/x402) (first paid fee) · [evidence/erc8004/](evidence/erc8004) (first rating, with its receipt and feedback file)
+- **Argus on ERC-8004:** agent [#11066](https://sepolia.basescan.org/nft/0x8004A818BFB912233c491871b3d84c89A494BD9e/11066) on Base Sepolia · [registration file](https://argus-desk.onrender.com/agent/registration.json)
 - **Built at ETHGlobal Agentic Markets (Dec 2026).** Everything after the `pre-ethglobal` tag is event work: [compare `pre-ethglobal...main`](https://github.com/softalpha0/Argus/compare/pre-ethglobal...main)
 
 ## Contents
@@ -47,7 +48,9 @@ An AI agent can decide what to trade. Doing the trade safely is the hard part: o
 | **Hashed decision log** | Every Desk cycle is saved as `argus.desk.decision.v1`: the facts, Claude's proposal and reason, every guardrail check, what the Desk did, and the receipt hash of the trade. SHA-256 over canonical JSON |
 | **Uniswap venue (Base Sepolia)** | Splits an order into slices over a deadline, re-quotes before each slice, skips slices priced past the limit, and puts an on-chain minimum output on every swap. Uniswap Trading API first, v3 contracts as fallback |
 | **Receipts** | `argus.receipt.v1` for every run: each slice's quote, fill and BaseScan link, average price, comparison with one swap at arrival, fee, SHA-256 |
-| **Desk feed** | A public page (`/#/desk`) that shows each decision as it happens: facts, Claude's reason, guardrail checks, slices with BaseScan links, both hashes |
+| **x402 `upto` fees** | `POST /x402/execute` answers 402 with a fee ceiling (2 bps of the order). The buyer signs it; after the run Argus settles only the share that filled, through the x402 facilitator. The payment goes into the receipt before it is hashed |
+| **ERC-8004 rating** | Argus is registered as an ERC-8004 agent. After each paid trade the Desk calls `giveFeedback` with the fill rate, and the feedback file links the payment and the receipt hash |
+| **Desk feed** | A public page (`/#/desk`) that shows each decision as it happens: facts, Claude's reason, guardrail checks, slices with BaseScan links, the x402 fee, the ERC-8004 rating, the hashes |
 | **One API** | `POST /v1/executions` takes `venue: "uniswap"`; agents can also use the MCP server |
 | **Strike venue** | The original venue: maker orders on Strike's L3 order book. See [Strike venue](#strike-venue-built-before-this-event) |
 
@@ -65,6 +68,12 @@ npm run dev                                      # then open http://localhost:51
 ```
 
 `verify:desk` needs no keys: it recomputes the hashes of the four saved runs and checks that each decision points at its receipt.
+
+The fee and the rating, from the transaction hash alone (reads the event, fetches the feedback file and the receipt, checks both hashes, reads the registry back):
+
+```powershell
+npm run verify:feedback -w server -- 0x49ba06dd15916a7d855b70d2830b01b12f6a17e121eebe985d5f10e395bdbb28
+```
 
 The Uniswap venue on its own:
 
@@ -190,6 +199,42 @@ stateDiagram-v2
 
 **Uniswap Trading API first, v3 contracts as fallback.** Argus calls the Trading API (`/check_approval`, `/quote`, `/swap`, Permit2, request rules from the Uniswap AI `swap-integration` skill). On Base Sepolia the API's V3 routing currently times out (`UpstreamTimeoutError`) while the same request routes on Base mainnet in about a second (see [evidence](evidence/spike.md)). When the API cannot route, Argus quotes every v3 fee tier with QuoterV2 (an `eth_call`, no transaction) and swaps the best pool through SwapRouter02. A bad API key is an error, never a silent fallback. Each receipt says which path filled each slice.
 
+### x402 `upto`: pay for what filled
+
+```mermaid
+sequenceDiagram
+  participant D as Desk (buyer)
+  participant A as Argus /x402/execute
+  participant F as x402 facilitator
+  participant U as Uniswap executor
+  D->>A: POST order (no payment)
+  A-->>D: 402 PAYMENT-REQUIRED: upto, USDC, ceiling, payTo, window
+  D->>D: check terms (payTo, asset, ceiling ≤ X402_MAX_FEE_USDC)
+  D->>A: POST order + PAYMENT-SIGNATURE (Permit2 upto)
+  A->>F: verify
+  A->>U: start the sliced execution
+  U-->>A: filled amount
+  A->>F: settle ceiling × filled ÷ order, rounded up
+  F-->>A: settlement tx
+  A->>A: put the payment in the receipt, then hash it
+```
+
+1. **Ceiling.** `ceil(order USD × ARGUS_FEE_BPS ÷ 10,000 × 10^6)` in USDC base units. For a 3.97 USDC order at 2 bps: 794.
+2. **Check before signing.** The Desk signs only if the terms name the expected `payTo`, USDC on Base Sepolia, the `upto` scheme and a ceiling under `X402_MAX_FEE_USDC`.
+3. **Verify, then run.** Argus verifies the signature with the facilitator before anything trades. A payer not in `X402_ALLOWED_PAYERS` (default: the Desk wallet only) is refused, because an execution trades this server's own wallet.
+4. **Settle what filled.** After the run Argus settles `ceil(ceiling × filled ÷ order)`. Nothing filled, nothing settled. A failed settlement is written into the receipt; the trade result stays.
+5. **In the receipt.** The receipt's `payment` field (ceiling, settled amount, settlement tx) is added before the SHA-256, so the fee is covered by the same hash as the fills.
+
+The Desk pays over HTTP to its own server (`X402_DESK_PAYS=true`), so it goes through the same 402 flow as any other buyer.
+
+### ERC-8004: a rating tied to a receipt
+
+1. **Identity.** `npm run erc8004:register -w server` calls `register(agentURI)` on the Identity Registry from the Argus owner wallet. The agentURI is `/agent/registration.json` (type `registration-v1`, lists the x402 endpoint). The script refuses if the owner is the Desk wallet, because the registry blocks self-feedback.
+2. **Feedback file.** After a paid trade the Desk writes a file with the agent, the score, `proofOfPayment` (the x402 settlement tx) and `argus.receipt` (id, SHA-256, public URL). It is served byte for byte at `/agent/feedback/<execution>.json`.
+3. **On-chain.** The Desk wallet calls `giveFeedback(agentId, value, 2, "fillRate", "x402-upto", endpoint, feedbackURI, keccak256(file))` on the Reputation Registry. The score is the filled share with 2 decimals (100.00% = 10000).
+4. **Once per trade.** Each execution is rated once. A failed transaction is logged in the decision outcome; it never stops the Desk.
+5. **Check it.** `verify:feedback` starts from the transaction hash and checks the event, the file hash, the receipt hash, and `readFeedback` on the registry.
+
 ---
 
 ## Guarantees
@@ -209,6 +254,10 @@ stateDiagram-v2
 | Fills measured, not assumed | Amounts come from the ERC-20 `Transfer` logs of each swap |
 | Tamper-evident records | Decisions and receipts are SHA-256 over canonical JSON; `verify:desk` and `verify:receipt` recompute them |
 | One job at a time | All jobs share one wallet, so they never race on the nonce |
+| Fee only on what filled | x402 `upto`: the buyer signs a ceiling; Argus settles `ceiling × filled ÷ order`, nothing if nothing filled |
+| No trade without a valid payment | When the Desk pays with x402, the signature is verified with the facilitator before the execution starts |
+| The buyer checks before signing | The Desk signs only for the expected payee, USDC on Base Sepolia, `upto`, and a ceiling under `X402_MAX_FEE_USDC` |
+| Fee and rating are checkable | The fee is inside the receipt hash; the ERC-8004 feedback hash is the keccak256 of a file that names the receipt hash and the payment tx |
 | Capped | Per-trade and rolling 24h USD limits in the Desk, and again in the executor (`UNISWAP_MAX_ORDER_USD` $10 per order, `UNISWAP_DAILY_USD` $50 per 24h) |
 
 ## Verified on-chain evidence
@@ -231,6 +280,18 @@ All transactions below were checked on-chain: status success, sent from the Desk
 | `dsk_34139d2d10343ef1` | Trade 5.73 USDC → WETH (WETH 47.83% vs 60%) | allow (11/11) | 3.82 USDC → 0.001205013 WETH ([slice 1](https://sepolia.basescan.org/tx/0xc48cebbca2c6f3c38439a207e2f208b8f8aa6b551263ea1a4de8350815bb008f) · [slice 2](https://sepolia.basescan.org/tx/0x05580294730f3414f093a10af0833206e3dd215bf2404f686dcda1672f561dc2); slice 3 skipped by the price limit) |
 | 12 more cycles | Wait (WETH 56.95%, 3.05 points off) | not needed | nothing sent |
 
+**x402 fees and ERC-8004 rating, Dec 4–5** (files in [evidence/x402/](evidence/x402) and [evidence/erc8004/](evidence/erc8004)):
+
+| What | Result | Transaction |
+|---|---|---|
+| One-time Permit2 approval for the Desk's fees | 1 USDC | [0xc88e6b91…](https://sepolia.basescan.org/tx/0xc88e6b91a73179f0d814f882ea88864ed981540a3461b09006f7f57150097ad8) |
+| First paid trade `dsk_40e738dbe660250b` (partial fill, 2.646666 of 3.97 USDC) | fee signed up to 794, settled **530** (USDC base units) | [0x2c79618b…](https://sepolia.basescan.org/tx/0x2c79618b16cac6bc3b7868e5404661d2a01db226c2d0a35add23bb032bc11948) |
+| Argus registered on ERC-8004 (owner `0x09Ea…1F70`, block 67628618) | agent **#11066** | [0x4c879c3c…](https://sepolia.basescan.org/tx/0x4c879c3ca751e19029194e083af766c21762a70708042841bcf233ad7ec89ad9) |
+| Paid trade `dsk_e9c9f699400e2a82` (full fill, 3.67 USDC → 0.001001522 WETH) | fee 734 of 734 | [0x8dd7173f…](https://sepolia.basescan.org/tx/0x8dd7173fedfae30ccafe7e7470220d36f0d3cccd4d75ba5671d48005c19091a8) |
+| Desk rates Argus for that trade | `fillRate` 100.00%, feedback #1, file keccak `0x34b87bcb…e948` → receipt `db64a166…8cf5` | [0x49ba06dd…](https://sepolia.basescan.org/tx/0x49ba06dd15916a7d855b70d2830b01b12f6a17e121eebe985d5f10e395bdbb28) |
+
+`verify:feedback` on the last transaction passes all 6 checks. The fee and rating transactions are sent from the Desk wallet; the registration from the owner wallet.
+
 **Uniswap venue** ([all runs](evidence/uniswap-executions.md)):
 
 | What | Link |
@@ -250,7 +311,14 @@ fee = ceil(filled × 2 / 10,000), at least 1 base unit if anything filled
 nothing filled:  0
 ```
 
-Every receipt shows the fee with `charged: false`: no payment rail is switched on for this venue yet.
+When the Desk pays with x402 (`X402_DESK_PAYS=true`) the fee is charged in USDC through the facilitator and the receipt shows `charged: true` plus the `payment` record. The ceiling is worked out from the order's USD value; the amount settled follows the fill:
+
+```
+order 3.97 USDC:  ceiling = ceil(3.97 × 2 / 10,000 × 1,000,000) = 794
+filled 2.646666:  settled = ceil(794 × 2,646,666 / 3,970,000)   = 530   ($0.00053)
+```
+
+Runs started without x402 show the fee with `charged: false`.
 
 **Claude per Desk decision.** About 900 input and 300 output tokens:
 
@@ -391,7 +459,7 @@ Paper mode works with no extra setup. Live mode needs `BUILDER_CODE` and `ARGUS_
 | Script | What it does |
 |---|---|
 | `npm run dev` | Server and web app with hot reload |
-| `npm test` | Unit tests (261, including the Uniswap venue and the Desk) |
+| `npm test` | Unit tests (293, including the Uniswap venue, the Desk, x402 and ERC-8004) |
 | `npm run build` | Builds server and web |
 | `npm start` | Production build on one port (`http://localhost:8080`) |
 
@@ -435,6 +503,24 @@ Copy token and contract addresses from official docs only (USDC from Circle's do
 | `DESK_MAX_SLIPPAGE_BPS` | `100` | Highest slippage the Desk may ask for |
 | `DESK_COOLDOWN_SEC` | `DESK_INTERVAL_SEC` | Minimum time between two trades |
 | `LLM_PROVIDER` / `LLM_MODEL` / `LLM_API_KEY` | `anthropic` / `claude-opus-5-5` / none | The Desk's model (Claude). Key from console.anthropic.com |
+
+#### x402 and ERC-8004 settings
+
+Copy the ERC-8004 registry addresses from the [erc-8004-contracts README](https://github.com/erc-8004/erc-8004-contracts) (Base Sepolia).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `X402_PAY_TO` | none | Address that receives fees (the Argus owner wallet, not the Desk wallet). x402 is off while unset |
+| `X402_FACILITATOR_URL` | `https://x402.org/facilitator` | Verifies and settles payments |
+| `X402_ALLOWED_PAYERS` | Desk wallet | Who may buy executions |
+| `X402_DESK_PAYS` | `false` | `true`: the Desk pays for each execution through `/x402/execute` |
+| `X402_MAX_FEE_USDC` | `0.01` | The most the Desk signs for one execution |
+| `X402_APPROVE_USDC` | `1` | One-time Permit2 approval for fees (`npm run x402:approve -w server`), max 5 |
+| `ERC8004_IDENTITY_REGISTRY` / `ERC8004_REPUTATION_REGISTRY` | none | Registry contracts |
+| `PUBLIC_URL` | `RENDER_EXTERNAL_URL` | Public base URL for the registration and feedback files |
+| `ARGUS_OWNER_KEY` | none | Local only, for `erc8004:register`. Must not be the Desk wallet. Never on Render |
+| `ERC8004_AGENT_ID` | none | Set after registering |
+| `ERC8004_FEEDBACK` | `false` | `true`: the Desk rates Argus after each paid execution (one transaction each) |
 
 ### Testing live mode for free on testnet
 
@@ -543,12 +629,14 @@ Non-2xx responses and timeouts (5 s) are retried after 10 s, 1 min and 5 min. Re
 
 | What | Command | Result |
 |---|---|---|
-| Unit tests (35 files) | `npm test` | 261 passing |
+| Unit tests (37 files) | `npm test` | 293 passing |
 | Types, server and web | `npm run typecheck` | clean |
 | CI on every push to `main` | GitHub Actions: install, typecheck, test, build | badge at the top |
 | Saved Desk runs | `npm run verify:desk -w server -- ../evidence/desk` | 4 of 4 match their hashes |
 | Live loop run | `npm run verify:desk -w server -- ../evidence/desk-live` | 13 of 13 match their hashes |
 | A saved receipt | `npm run verify:receipt -w server -- ../evidence/receipts/uni_62ca585712b45c66.json` | match |
+| x402 and ERC-8004 runs | `npm run verify:desk -w server -- ../evidence/x402` and `../evidence/erc8004` | 1 of 1 each |
+| The rating, from its tx hash | `npm run verify:feedback -w server -- 0x49ba06dd…` | 6 of 6 checks OK |
 
 What the Desk tests cover, with a fake model, fake market and fake executor (no keys, no network):
 
@@ -563,6 +651,11 @@ And the executor checks:
 2. **Venue** (8 new tests): every transaction is simulated, a reverting one is not sent, a bad API swap, approval or unlimited approval falls back to v3, a matching permit is signed, a permit for another spender is never signed, no API path without the addresses.
 3. **Jobs** (2 new tests): the rolling 24h cap, and a decision older than 60 s is refused.
 
+x402 and ERC-8004 (fake facilitator and fake registry, no network):
+
+1. **x402** (22 tests): the ceiling and settle maths; the 402 answer; full, partial and empty fills settle 100%, the filled share, nothing; a failed settlement is recorded and the trade still finishes; an unknown payer, a rejected payment, a payment for another order and a garbled header are refused before anything starts; the Desk's terms check; the Desk paying for its own execution.
+2. **ERC-8004** (10 tests): the registration file; the score; the feedback file hashed byte for byte and served unchanged; rated once only; a failed transaction recorded, not thrown; public receipts for Desk runs only; the Desk rates after a paid trade and not after an unpaid one, and the decision hash still verifies.
+
 ## Project layout
 
 ```
@@ -571,14 +664,17 @@ Argus/
 │   ├── src/
 │   │   ├── desk/           Argus Desk: guardrails, Claude proposals, loop, hashed decision log
 │   │   ├── uniswap/        Uniswap venue: Trading API client, v3 fallback, transaction policy, sliced executor, receipts, jobs
+│   │   ├── x402/           x402 upto: 402 terms, verify and settle, the Desk's payer
+│   │   ├── erc8004/        ERC-8004: registry ABIs, registration file, feedback file and giveFeedback
 │   │   ├── api/            HTTP routes (incl. /v1/executions and /api/desk/feed)
 │   │   ├── mcp/            MCP server for AI agents
 │   │   ├── strike/ book/ engine/ exchange/ fairness/ report/   Strike venue
 │   │   └── db/ store/ users/ webhooks/
-│   ├── scripts/            desk-propose, desk-once, desk-reset, verify-desk, uniswap-spike, uniswap-exec, verify-receipt, soak
-│   └── test/               261 unit tests (Vitest)
+│   ├── scripts/            desk-propose, desk-once, desk-reset, verify-desk, uniswap-spike, uniswap-exec, verify-receipt,
+│   │                       x402-approve, erc8004-register, verify-feedback, soak
+│   └── test/               293 unit tests (Vitest)
 ├── web/                    React + Vite + Tailwind app (Desk feed at /#/desk)
-├── evidence/               Real runs: desk/ and desk-live/ (decisions + receipts), receipts/, write-ups
+├── evidence/               Real runs: desk/, desk-live/, x402/, erc8004/ (decisions, receipts, feedback file), receipts/, write-ups
 ├── examples/               quickstart.mjs for the v1 API
 ├── docs/screenshots/
 ├── .github/workflows/      CI
@@ -597,6 +693,10 @@ Argus/
 - **The live loop runs on Render's free plan.** It sleeps after about 15 minutes with no visitors, so the loop pauses until someone opens the page. Decisions and the kill switch are kept in Postgres, so nothing is lost when it sleeps.
 - **One wallet, server-held key.** For the demo the server signs with the Desk wallet. A production version would use a smart account or a signer the owner controls, never a raw key on a server.
 - **USDC/WETH only, Base Sepolia only.** UniswapX is mainnet-only, so it is out of scope on testnet.
+- **Only allowed payers can buy executions.** An execution trades the server's own wallet, so `/x402/execute` serves the Desk wallet (and any address in `X402_ALLOWED_PAYERS`) only. Selling execution to outside agents needs them to trade their own wallets.
+- **The x402 fee rounds up** to the next USDC base unit, so a tiny fill pays at least 1 unit ($0.000001).
+- **The ERC-8004 score is the fill rate only.** Price against the arrival quote is in the feedback file but not in the on-chain value.
+- **Fee approval and the Trading API share Permit2.** A Trading API swap's Permit2 approval for USDC could replace the fee allowance. That path does not run on Base Sepolia today (the API times out); on mainnet the fee approval would need to be topped up after it.
 - **Strike venue limits** are listed under [Strike limits](#strike-limits).
 
 ## What's next
@@ -626,8 +726,13 @@ ETHGlobal Agentic Markets, December 2026. Earlier history is the Strike Hackatho
 | Dec 4 | Live Desk feed on Render (`argus-desk`, loop off) |
 | Dec 4 | Live loop on Render for 20 minutes with the executor checks on: 13 cycles, 1 trade (partial, slice 3 skipped by the price limit), 12 waits. Then one cycle every 10 minutes, on its own Postgres database |
 | Dec 4 | Guardrail review with Julio M Cruz. Added executor-side checks: decision expiry (60 s), allowed contracts and approvals, Permit2 message checks, `eth_call` simulation before every send, a rolling 24h cap, and a kill switch with `desk:reset`. The Desk budget moved from a UTC day to a rolling 24 hours |
+| Dec 4 | x402 `upto`: `/x402/execute` with the facilitator, settle for what filled, payment inside the receipt hash. The Desk pays over HTTP and checks the terms before signing. One-time Permit2 approval (`x402:approve`) |
+| Dec 4 | First live x402 fee on Render: partial fill, 530 of 794 settled |
+| Dec 5 | ERC-8004: registration file, `erc8004:register`, Argus registered as agent #11066 from a separate owner wallet. The Desk rates Argus after each paid trade; feedback file links the payment and the receipt |
+| Dec 5 | First rating on Render: full fill, fee 734 of 734, `fillRate` 100.00%. `verify:feedback` checks it from the tx hash |
+| Dec 5 | Desk feed shows the fee (ceiling and settled), the rating with links, and the agent id |
 
-**AI use.** Benjamin directed the work, made the product and safety calls, and ran every on-chain transaction from their own machine, approving each one. Claude Code (Anthropic) wrote the code, tests and docs for the event work step by step, checked transactions on-chain, and read the Uniswap docs and the Uniswap AI `swap-integration` skill for the API rules. Inside the product, the Desk uses Claude (`claude-opus-5-5`) to propose trades; plain code decides whether they run.
+**AI use.** Benjamin directed the work, made the product and safety calls, and ran every on-chain transaction from their own machine, approving each one. Claude Code (Anthropic) wrote the code, tests and docs for the event work step by step, checked transactions on-chain, and read the Uniswap docs and the Uniswap AI `swap-integration` skill for the API rules, the x402 packages and docs, and the ERC-8004 spec and contracts README (registry addresses were copied from that README, not from memory). Inside the product, the Desk uses Claude (`claude-opus-5-5`) to propose trades; plain code decides whether they run.
 
 ## Tech stack and credits
 
@@ -638,8 +743,9 @@ Thanks to **Julio M Cruz** (JulioMCruz on the ETHGlobal Discord) for reviewing t
 | Server | Node.js, TypeScript, Fastify, Vitest, zod, decimal.js, pino |
 | Web | React, Vite, Tailwind CSS |
 | EVM | viem, Base Sepolia, Uniswap Trading API, Uniswap v3 (QuoterV2, SwapRouter02), Permit2 |
+| Payments and trust | x402 (`@x402/core`, `@x402/evm`, `upto` scheme, x402.org facilitator), ERC-8004 Identity and Reputation registries |
 | AI | Anthropic Claude via `@anthropic-ai/sdk` (structured outputs); MCP server for agents |
 | Strike venue | Strike Finance API (L3 feed, Builder Connect, Builder Codes), @noble/ed25519, Phantom and CIP-30 wallet APIs |
 | Hosting | Render, optional Postgres |
 
-Thanks to ETHGlobal, Uniswap Labs (Trading API, v3 contracts and the `swap-integration` skill), Base, Anthropic and Strike Finance.
+Thanks to ETHGlobal, Uniswap Labs (Trading API, v3 contracts and the `swap-integration` skill), the x402 and ERC-8004 teams, Base, Anthropic and Strike Finance.
