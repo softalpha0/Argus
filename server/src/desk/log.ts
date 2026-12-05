@@ -41,6 +41,8 @@ export interface DeskDecision {
   tradeUsd: number | null;
   guardrails: { verdict: Verdict; summary: string; checks: Check[] } | null;
   action: DeskAction;
+  /** Set when a person approved an earlier "needs approval" decision: that decision's id. Covered by `hash`. */
+  approvalOf?: string;
   hash: { alg: 'sha256'; of: 'canonical JSON of this decision without "hash" and "outcome"'; value: string };
   /** Filled in when the execution ends. Not covered by `hash`. */
   outcome?: {

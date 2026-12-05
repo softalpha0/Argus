@@ -42,6 +42,8 @@ export interface DeskDeps {
   /** Asked before a trade starts; return false to skip it. Default: yes. The CLI asks y/N. */
   confirm?: (d: { proposal: Extract<ProposeResult['proposal'], { action: 'trade' }>; tradeUsd: number }) => Promise<boolean>;
   llmTimeoutMs?: number;
+  /** How long a "needs approval" decision can still be approved, in seconds (default 900). */
+  approvalTtlSec?: number;
   /** Halt after this many failed executions in a row (default 3). */
   killAfter?: number;
   /** How to start an execution. Default jobs.start; with x402 on, the Desk pays for it (X402Payer.start). */
@@ -49,6 +51,15 @@ export interface DeskDeps {
   /** Rate the executor on ERC-8004 after a paid execution ends (Erc8004Rater.rate). */
   rate?: (decisionId: string, view: JobView, receipt: AmmReceipt) => Promise<FeedbackRecord>;
 }
+
+/** Why an approval was refused before anything was checked or started. */
+export class DeskApprovalError extends Error {
+  constructor(readonly status: 404 | 409, message: string) {
+    super(message);
+  }
+}
+
+export type ApprovalState = 'pending' | 'used' | 'expired';
 
 /** Saved kill-switch state. */
 export interface DeskHalt {
@@ -80,6 +91,8 @@ export class Desk extends EventEmitter {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private cycling: Promise<DeskDecision> | null = null;
   private running = false;
+  /** Cycles and approvals run one after another, never at the same time. */
+  private queue: Promise<unknown> = Promise.resolve();
   private lastTradeAt: number | undefined;
   private halt: DeskHalt = { ...CLEAR };
 
@@ -183,8 +196,110 @@ export class Desk extends EventEmitter {
 
   /** Run one cycle (or join the one in progress). */
   cycle(): Promise<DeskDecision> {
-    this.cycling ??= this.runCycle().finally(() => (this.cycling = null));
+    this.cycling ??= this.exclusive(() => this.runCycle()).finally(() => (this.cycling = null));
     return this.cycling;
+  }
+
+  private exclusive<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(job);
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  get approvalTtlSec(): number {
+    return this.d.approvalTtlSec ?? 900;
+  }
+
+  /** Where a "needs approval" decision stands; null for every other decision. */
+  approvalState(dec: DeskDecision): ApprovalState | null {
+    if (dec.guardrails?.verdict !== 'needs_approval') return null;
+    // One use: once an approval reached the executor (started, or failed on the way), it is spent.
+    const used = [...this.decisions.values()].some((x) => x.approvalOf === dec.id && (x.action.type === 'execution_started' || x.action.type === 'error'));
+    if (used) return 'used';
+    return this.now() - Date.parse(dec.at) > this.approvalTtlSec * 1000 ? 'expired' : 'pending';
+  }
+
+  /**
+   * A person approves a "needs approval" decision. The wallet and price are read again and every
+   * guardrail is run again, so approval only lifts the size threshold. The result is a new hashed
+   * decision pointing back at the one approved, which is never changed.
+   */
+  approve(id: string): Promise<DeskDecision> {
+    return this.exclusive(() => this.runApproval(id));
+  }
+
+  private async runApproval(id: string): Promise<DeskDecision> {
+    const orig = this.decisions.get(id);
+    if (!orig) throw new DeskApprovalError(404, 'No such decision');
+    const state = this.approvalState(orig);
+    const prop = orig.proposal;
+    if (state === null || prop?.action !== 'trade') throw new DeskApprovalError(409, 'This decision is not waiting for approval');
+    if (state === 'used') throw new DeskApprovalError(409, 'This decision was already approved');
+    if (state === 'expired') throw new DeskApprovalError(409, 'This approval request has expired');
+    if (this.halt.halted) throw new DeskApprovalError(409, `The Desk is halted: ${this.halt.reason}`);
+
+    const now = this.now();
+    const base = { llm: orig.llm, proposal: prop, approvalOf: orig.id };
+    let snap: DeskSnapshot;
+    try {
+      snap = await this.readSnapshot(now);
+    } catch (e) {
+      // Nothing reached the executor, so the approval can be tried again.
+      throw new DeskApprovalError(409, `Could not read the wallet or price: ${errMsg(e)}`);
+    }
+    const tradeUsd = priceTrade(prop, snap.wethUsd);
+    const g = checkProposal(prop, { ...snap, tradeUsd: Number.isFinite(tradeUsd) ? tradeUsd : Infinity, busy: this.d.jobs.busy, approved: true }, this.d.limits);
+    const guardrails = { verdict: g.verdict, summary: g.summary, checks: g.checks };
+    const action: DeskAction = g.verdict === 'allow' ? await this.execute(prop, now) : { type: 'none' };
+    return this.record({ ...base, snapshot: this.publicSnapshot(snap), tradeUsd, guardrails, action }, now);
+  }
+
+  private async readSnapshot(now: number): Promise<DeskSnapshot> {
+    const [bal, wethUsd] = await Promise.all([this.d.market.balances(), this.d.market.wethUsd()]);
+    return {
+      now,
+      balances: { USDC: { amount: bal.USDC, usd: bal.USDC }, WETH: { amount: bal.WETH, usd: bal.WETH * wethUsd } },
+      wethUsd,
+      spentTodayUsd: this.spentTodayUsd(now),
+      lastTradeAt: this.lastTradeAt,
+      busy: this.d.jobs.busy,
+    };
+  }
+
+  private publicSnapshot(snap: DeskSnapshot): NonNullable<DecisionBody['snapshot']> {
+    return {
+      balances: { USDC: snap.balances.USDC.amount, WETH: snap.balances.WETH.amount },
+      usd: { USDC: r2(snap.balances.USDC.usd), WETH: r2(snap.balances.WETH.usd), total: r2(snap.balances.USDC.usd + snap.balances.WETH.usd) },
+      wethUsd: r2(snap.wethUsd),
+      wethSharePct: r2(wethShare(snap.balances) * 100),
+      targetSharePct: r2(this.d.limits.targetSplit * 100),
+      spentTodayUsd: r2(snap.spentTodayUsd),
+      busy: snap.busy,
+    };
+  }
+
+  /** Hand an allowed proposal to the executor. */
+  private async execute(prop: Extract<ProposeResult['proposal'], { action: 'trade' }>, now: number): Promise<DeskAction> {
+    try {
+      const start = this.d.startExecution ?? ((r: StartRequest) => this.d.jobs.start(r));
+      const job = await start({
+        owner: this.d.owner,
+        tokenIn: prop.tokenIn,
+        amountIn: prop.amountIn,
+        slices: prop.slices,
+        deadlineSec: prop.deadlineSec,
+        maxSlippageBps: prop.maxSlippageBps,
+        source: 'desk',
+        decidedAt: now, // the executor refuses it if this took too long
+      });
+      this.lastTradeAt = now;
+      return { type: 'execution_started', executionId: job.id };
+    } catch (e) {
+      if (e instanceof UniswapJobsError && e.code === 'decision_expired') return { type: 'expired', message: e.message };
+      // A refusal by the executor's limits (4xx) is not a failed execution; anything else is.
+      if (!(e instanceof UniswapJobsError)) await this.countExecution(true, errMsg(e));
+      return { type: 'error', message: `execution did not start: ${errMsg(e)}` };
+    }
   }
 
   /** USD the Desk has committed in the last 24 hours (trades it started). */
@@ -209,29 +324,12 @@ export class Desk extends EventEmitter {
     // 1. Facts.
     let snap: DeskSnapshot;
     try {
-      const [bal, wethUsd] = await Promise.all([this.d.market.balances(), this.d.market.wethUsd()]);
-      snap = {
-        now,
-        balances: { USDC: { amount: bal.USDC, usd: bal.USDC }, WETH: { amount: bal.WETH, usd: bal.WETH * wethUsd } },
-        wethUsd,
-        spentTodayUsd: this.spentTodayUsd(now),
-        lastTradeAt: this.lastTradeAt,
-        busy: this.d.jobs.busy,
-      };
+      snap = await this.readSnapshot(now);
     } catch (e) {
       body = { snapshot: null, llm: null, proposal: null, tradeUsd: null, guardrails: null, action: { type: 'error', message: `could not read the wallet or price: ${errMsg(e)}` } };
       return this.record(body, now);
     }
-    const usd = { USDC: r2(snap.balances.USDC.usd), WETH: r2(snap.balances.WETH.usd), total: r2(snap.balances.USDC.usd + snap.balances.WETH.usd) };
-    const snapshot: DecisionBody['snapshot'] = {
-      balances: { USDC: snap.balances.USDC.amount, WETH: snap.balances.WETH.amount },
-      usd,
-      wethUsd: r2(snap.wethUsd),
-      wethSharePct: r2(wethShare(snap.balances) * 100),
-      targetSharePct: r2(lim.targetSplit * 100),
-      spentTodayUsd: r2(snap.spentTodayUsd),
-      busy: snap.busy,
-    };
+    const snapshot = this.publicSnapshot(snap);
 
     // 2. Ask the LLM.
     const p = await propose(snap, lim, this.d.llm, { timeoutMs: this.d.llmTimeoutMs });
@@ -243,7 +341,7 @@ export class Desk extends EventEmitter {
 
     // 3. Guardrails.
     const prop = p.proposal;
-    const tradeUsd = r2(prop.tokenIn.toUpperCase() === 'WETH' ? Number(prop.amountIn) * snap.wethUsd : Number(prop.amountIn));
+    const tradeUsd = priceTrade(prop, snap.wethUsd);
     const ctx: GuardContext = { ...snap, tradeUsd: Number.isFinite(tradeUsd) ? tradeUsd : Infinity, busy: this.d.jobs.busy };
     const g = checkProposal(prop, ctx, lim);
     const guardrails = { verdict: g.verdict, summary: g.summary, checks: g.checks };
@@ -253,30 +351,7 @@ export class Desk extends EventEmitter {
     if (g.verdict === 'allow') {
       const ok = this.d.confirm ? await this.d.confirm({ proposal: prop, tradeUsd }) : true;
       if (!ok) action = { type: 'declined_by_operator' };
-      else {
-        try {
-          const start = this.d.startExecution ?? ((r: StartRequest) => this.d.jobs.start(r));
-          const job = await start({
-            owner: this.d.owner,
-            tokenIn: prop.tokenIn,
-            amountIn: prop.amountIn,
-            slices: prop.slices,
-            deadlineSec: prop.deadlineSec,
-            maxSlippageBps: prop.maxSlippageBps,
-            source: 'desk',
-            decidedAt: now, // the executor refuses it if this cycle took too long
-          });
-          action = { type: 'execution_started', executionId: job.id };
-          this.lastTradeAt = now;
-        } catch (e) {
-          if (e instanceof UniswapJobsError && e.code === 'decision_expired') action = { type: 'expired', message: e.message };
-          else {
-            action = { type: 'error', message: `execution did not start: ${errMsg(e)}` };
-            // A refusal by the executor's limits (4xx) is not a failed execution; anything else is.
-            if (!(e instanceof UniswapJobsError)) await this.countExecution(true, errMsg(e));
-          }
-        }
-      }
+      else action = await this.execute(prop, now);
     }
     body = { snapshot, llm, proposal: prop, tradeUsd, guardrails, action };
     return this.record(body, now);
@@ -348,4 +423,5 @@ export class Desk extends EventEmitter {
 }
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
+const priceTrade = (p: { tokenIn: string; amountIn: string }, wethUsd: number) => r2(p.tokenIn.toUpperCase() === 'WETH' ? Number(p.amountIn) * wethUsd : Number(p.amountIn));
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));

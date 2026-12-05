@@ -26,7 +26,10 @@ export async function deskFromEnv(
   const intervalSec = Number(env.DESK_INTERVAL_SEC?.trim() || 90);
   const killAfter = Number(env.DESK_KILL_AFTER?.trim() || 3);
   if (!Number.isInteger(killAfter) || killAfter < 1) throw new Error('DESK_KILL_AFTER must be a whole number, 1 or more');
+  const approvalTtlSec = Number(env.DESK_APPROVAL_TTL_SEC?.trim() || 900);
+  if (!Number.isInteger(approvalTtlSec) || approvalTtlSec < 60) throw new Error('DESK_APPROVAL_TTL_SEC must be a whole number, 60 or more');
   const desk = new Desk({
+    approvalTtlSec,
     jobs: uniswap.jobs,
     market: uniswap.market,
     llm,

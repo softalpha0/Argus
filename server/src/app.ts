@@ -53,10 +53,12 @@ export interface AppDeps {
   webhooks?: Webhooks;
   /** Uniswap venue on Base Sepolia, and which owners may use it over /v1. */
   uniswap?: { jobs: UniswapJobs; allowed: (owner: string) => boolean };
-  /** Argus Desk (buyer agent); its feed is public and read-only. */
+  /** Argus Desk (buyer agent); its feed is public; approving a trade needs deskApprovalToken. */
   desk?: Desk;
   /** Paid executions over x402 (POST /x402/execute). */
   x402?: X402Executions;
+  /** Secret for approving Desk trades (DESK_APPROVAL_TOKEN). */
+  deskApprovalToken?: string;
   /** ERC-8004 registration file and Desk feedback files. */
   erc8004?: Pick<Erc8004Setup, 'registration' | 'rater' | 'reputationRegistry'>;
 }
@@ -68,7 +70,7 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     logger: opts.logger === false ? false : {
       level: config.production ? 'info' : 'debug',
       // Never log credentials.
-      redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-api-wallet-signature"]', 'req.headers["x-api-wallet-public-key"]'],
+      redact: ['req.headers.cookie', 'req.headers.authorization', 'req.headers["x-api-wallet-signature"]', 'req.headers["x-api-wallet-public-key"]', 'req.headers["x-approval-token"]'],
     },
   });
 
@@ -82,6 +84,7 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
   const reg = opts.erc8004?.registration;
   registerDesk(app, {
     desk: opts.desk ?? null,
+    approvalToken: opts.deskApprovalToken,
     jobs: opts.uniswap?.jobs ?? null,
     agent:
       reg?.agentId !== undefined

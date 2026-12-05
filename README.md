@@ -423,6 +423,8 @@ Copy token and contract addresses from official docs only (USDC from Circle's do
 | `DESK_MAX_TRADE_USD` / `DESK_DAILY_USD` | `10` / `50` | Per-trade and rolling 24h limits |
 | `DESK_KILL_AFTER` | `3` | Halt after this many failed executions in a row |
 | `DESK_APPROVAL_ABOVE_USD` | `8` | Above this a trade needs a person |
+| `DESK_APPROVAL_TOKEN` | none | Secret for the Approve button, 32+ characters. Unset = approving is off |
+| `DESK_APPROVAL_TTL_SEC` | `900` | How long a trade can wait for approval |
 | `DESK_MAX_SLIPPAGE_BPS` | `100` | Highest slippage the Desk may ask for |
 | `DESK_COOLDOWN_SEC` | `DESK_INTERVAL_SEC` | Minimum time between two trades |
 | `LLM_PROVIDER` / `LLM_MODEL` / `LLM_API_KEY` | `anthropic` / `claude-opus-5-5` / none | The Desk's model (Claude). Key from console.anthropic.com |
@@ -612,7 +614,7 @@ Argus/
 - **Trading API routing on Base Sepolia times out** for V3 (reported in the Uniswap partner Discord with request IDs). Argus falls back to the v3 contracts until it recovers.
 - **No independent price check.** The Desk prices WETH from the same Uniswap pool it trades in. On testnet that pool's price is not a real market price, and there is not enough history for a TWAP, so a second source would not mean much. On mainnet the next step is to compare with a TWAP or an oracle before trading.
 - **The Permit2 path is tested with unit tests only.** The Trading API times out on Base Sepolia (below), so every real trade so far went through the v3 contracts. The Permit2 checks run on fake API responses in the tests.
-- **Approval is a rule, not a button yet.** A trade above the approval line is logged as **needs approval** and not sent. There is no approve button; a person would run it by hand.
+- **Approval uses one shared secret.** A trade above the approval line waits on the Desk feed. Whoever holds `DESK_APPROVAL_TOKEN` can approve it once within 15 minutes; every other guardrail runs again first. It does not identify which person approved, and wrong tokens are not rate limited.
 - **The live loop runs on Render's free plan.** It sleeps after about 15 minutes with no visitors, so the loop pauses until someone opens the page. Decisions and the kill switch are kept in Postgres, so nothing is lost when it sleeps.
 - **One wallet, server-held key.** For the demo the server signs with the Desk wallet. A production version would use a smart account or a signer the owner controls, never a raw key on a server.
 - **USDC/WETH only, Base Sepolia only.** UniswapX is mainnet-only, so it is out of scope on testnet.
@@ -624,7 +626,7 @@ Argus/
 
 ## What's next
 
-1. An approve button on the Desk feed for trades above the approval line.
+1. Approvals signed by the owner's wallet instead of a shared secret.
 2. More pairs and Base mainnet for the Uniswap venue, with UniswapX where it routes.
 3. The Desk as a template: other agents plug in their own model and keep the same guardrails, log and execution.
 4. Ethereum wallets through Builder Connect, more Strike markets as L3 covers them, and the Strike Maker Vault.

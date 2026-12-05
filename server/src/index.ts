@@ -61,7 +61,7 @@ async function main() {
     deskLog.error({ err: (err as Error).message }, 'Desk off');
     return null;
   });
-  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, uniswap: uniswap ?? undefined, desk: desk ?? undefined, x402: x402?.executions, erc8004: erc8004 ?? undefined });
+  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, uniswap: uniswap ?? undefined, desk: desk ?? undefined, deskApprovalToken: process.env.DESK_APPROVAL_TOKEN?.trim() || undefined, x402: x402?.executions, erc8004: erc8004 ?? undefined });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
 

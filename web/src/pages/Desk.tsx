@@ -35,6 +35,8 @@ interface Decision {
     | { type: 'halted'; message: string }
     | { type: 'error'; message: string };
   hash: { value: string };
+  approvalOf?: string;
+  approval?: 'pending' | 'used' | 'expired' | null;
   outcome?: { state: string; outcome: string | null; filledIn: string; filledOut: string; receiptHash: string | null; error: string | null; fee?: Fee | null; rating?: Rating };
   execution: {
     view: { id: string; state: string; slices: number; slicesDone: number; tokenIn: string; tokenOut: string };
@@ -59,6 +61,7 @@ interface Feed {
   intervalSec?: number;
   running?: boolean;
   halted?: boolean;
+  approvals?: boolean;
   haltReason?: string | null;
   killAfter?: number;
   paysWithX402?: boolean;
@@ -124,6 +127,46 @@ function Badge({ kind, children }: { kind: 'good' | 'bad' | 'warn' | 'muted'; ch
   return <span className={`rounded border px-1.5 py-0.5 text-xs font-medium uppercase tracking-wide ${cls}`}>{children}</span>;
 }
 
+function Approve({ id, onDone }: { id: string; onDone: () => void }) {
+  const [token, setToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    try {
+      const { decision } = await api<{ decision: Decision }>(`/api/desk/decisions/${id}/approve`, { method: 'POST', headers: { 'x-approval-token': token } });
+      setToken('');
+      setMessage(decision.action.type === 'execution_started' ? 'Approved: execution started.' : `Not started: ${'message' in decision.action ? decision.action.message : decision.guardrails?.summary}`);
+      onDone();
+    } catch (err) {
+      setMessage((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="flex flex-wrap items-center gap-2 text-sm">
+      <input
+        type="password"
+        autoComplete="off"
+        value={token}
+        onChange={(e) => setToken(e.target.value)}
+        placeholder="Approval token"
+        aria-label="Approval token"
+        className="rounded border border-ink-600 bg-ink-900 px-2 py-1"
+      />
+      <button type="submit" disabled={busy || !token} className="rounded border border-queue/40 px-3 py-1 font-medium text-queue disabled:opacity-50">
+        {busy ? 'Approving…' : 'Approve trade'}
+      </button>
+      {message && <span role="status" className="text-neutral-300">{message}</span>}
+    </form>
+  );
+}
+
 function headline(d: Decision): { label: string; kind: 'good' | 'bad' | 'warn' | 'muted' } {
   if (d.action.type === 'error') return { label: 'error', kind: 'bad' };
   if (d.action.type === 'halted') return { label: 'halted', kind: 'bad' };
@@ -135,7 +178,7 @@ function headline(d: Decision): { label: string; kind: 'good' | 'bad' | 'warn' |
   return { label: 'wait', kind: 'muted' };
 }
 
-function Card({ d }: { d: Decision }) {
+function Card({ d, approvals, onApproved }: { d: Decision; approvals: boolean; onApproved: () => void }) {
   const h = headline(d);
   const p = d.proposal;
   const r = d.execution?.receipt ?? null;
@@ -180,6 +223,11 @@ function Card({ d }: { d: Decision }) {
           </ul>
         </details>
       )}
+
+      {d.approvalOf && <p className="text-sm text-neutral-400">Approved by a person, following <span className="font-mono text-xs">{d.approvalOf}</span></p>}
+      {approvals && d.approval === 'pending' && <Approve id={d.id} onDone={onApproved} />}
+      {d.approval === 'used' && <p className="text-sm text-neutral-400">Approval used.</p>}
+      {d.approval === 'expired' && <p className="text-sm text-neutral-500">Approval window expired.</p>}
 
       {(d.action.type === 'error' || d.action.type === 'halted') && <p className="text-sm text-taker">{d.action.message}</p>}
       {d.action.type === 'expired' && <p className="text-sm text-queue">{d.action.message}</p>}
@@ -236,6 +284,8 @@ export default function Desk() {
   const [feed, setFeed] = useState<Feed | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [reload, setReload] = useState(0);
+
   useEffect(() => {
     let alive = true;
     const load = () =>
@@ -248,7 +298,7 @@ export default function Desk() {
       alive = false;
       clearInterval(t);
     };
-  }, []);
+  }, [reload]);
 
   if (error && !feed) return <p className="text-red-400">{error}</p>;
   if (!feed) return <p className="text-neutral-500">Loading…</p>;
@@ -307,7 +357,7 @@ export default function Desk() {
               </p>
             )}
           </section>
-          {feed.decisions.length === 0 ? <p className="text-neutral-500">No decisions yet.</p> : feed.decisions.map((d) => <Card key={d.id} d={d} />)}
+          {feed.decisions.length === 0 ? <p className="text-neutral-500">No decisions yet.</p> : feed.decisions.map((d) => <Card key={d.id} d={d} approvals={!!feed.approvals} onApproved={() => setReload((n) => n + 1)} />)}
         </>
       )}
     </div>
