@@ -30,6 +30,8 @@ import type { UniswapJobs } from './uniswap/jobs.js';
 import type { Desk } from './desk/Desk.js';
 import { registerDesk } from './api/desk.js';
 import { registerX402 } from './api/x402.js';
+import { registerAgent } from './api/agent.js';
+import type { Erc8004Setup } from './erc8004/setup.js';
 import type { X402Executions } from './x402/payments.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -55,6 +57,8 @@ export interface AppDeps {
   desk?: Desk;
   /** Paid executions over x402 (POST /x402/execute). */
   x402?: X402Executions;
+  /** ERC-8004 registration file and Desk feedback files. */
+  erc8004?: Pick<Erc8004Setup, 'registration' | 'rater'>;
 }
 
 export async function buildApp(config: Config, opts: AppDeps = {}): Promise<FastifyInstance> {
@@ -77,6 +81,7 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
   app.get('/healthz', async () => ({ ok: true }));
   registerDesk(app, { desk: opts.desk ?? null, jobs: opts.uniswap?.jobs ?? null });
   registerX402(app, opts.x402 ?? null);
+  registerAgent(app, { registration: opts.erc8004?.registration ?? null, rater: opts.erc8004?.rater ?? null, jobs: opts.uniswap?.jobs ?? null });
 
   app.get('/api/config', async () => ({
     env: config.env,

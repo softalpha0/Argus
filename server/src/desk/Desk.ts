@@ -9,6 +9,7 @@ import { EventEmitter } from 'node:events';
 import type { DocStore } from '../db/DocStore.js';
 import { UniswapJobsError, type JobView, type StartRequest } from '../uniswap/jobs.js';
 import type { AmmReceipt } from '../uniswap/receipt.js';
+import type { FeedbackRecord } from '../erc8004/feedback.js';
 import { checkProposal, spentToday, wethShare, type DeskLimits, type GuardContext } from './guardrails.js';
 import { buildDecision, type DecisionBody, type DeskAction, type DeskDecision } from './log.js';
 import { propose, type DeskSnapshot, type LlmClient, type ProposeResult } from './propose.js';
@@ -45,6 +46,8 @@ export interface DeskDeps {
   killAfter?: number;
   /** How to start an execution. Default jobs.start; with x402 on, the Desk pays for it (X402Payer.start). */
   startExecution?: (req: StartRequest) => Promise<JobView>;
+  /** Rate the executor on ERC-8004 after a paid execution ends (Erc8004Rater.rate). */
+  rate?: (decisionId: string, view: JobView, receipt: AmmReceipt) => Promise<FeedbackRecord>;
 }
 
 /** Saved kill-switch state. */
@@ -147,6 +150,7 @@ export class Desk extends EventEmitter {
       haltReason: this.halt.reason,
       killAfter: this.killAfter,
       paysWithX402: !!this.d.startExecution,
+      ratesOnErc8004: !!this.d.rate,
     };
   }
 
@@ -315,6 +319,20 @@ export class Desk extends EventEmitter {
     if (view.endedAt) this.lastTradeAt = view.endedAt;
     await this.d.db?.put(this.collection, dec.id, dec);
     this.emit('decision', dec);
+    // ERC-8004: rate paid executions that produced a receipt. Never blocks the loop's bookkeeping.
+    if (this.d.rate && view.payment && receipt) {
+      let rating: FeedbackRecord | null = null;
+      try {
+        rating = await this.d.rate(dec.id, view, receipt);
+      } catch (e) {
+        this.d.log?.(`desk ${dec.id}: ERC-8004 rating failed: ${errMsg(e)}`);
+      }
+      if (rating && dec.outcome) {
+        dec.outcome.rating = rating;
+        await this.d.db?.put(this.collection, dec.id, dec);
+        this.emit('decision', dec);
+      }
+    }
     // Kill switch: a failed or unfilled execution counts; a filled or partial one resets the count; a canceled one is neither.
     if (view.state !== 'canceled') await this.countExecution(view.state === 'failed' || view.outcome === 'unfilled', view.error ?? view.outcome ?? view.state);
   }

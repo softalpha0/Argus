@@ -11,7 +11,7 @@ export async function deskFromEnv(
   uniswap: UniswapSetup | null,
   db: DocStore | undefined,
   log: (msg: string) => void,
-  extra: Pick<DeskDeps, 'confirm' | 'startExecution'> = {},
+  extra: Pick<DeskDeps, 'confirm' | 'startExecution' | 'rate'> = {},
 ): Promise<Desk | null> {
   if (!uniswap) {
     log('Desk off (the Uniswap venue is off)');

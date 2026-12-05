@@ -17,6 +17,8 @@
     "desk:once": "tsx --env-file-if-exists=../.env scripts/desk-once.ts",
     "desk:reset": "tsx --env-file-if-exists=../.env scripts/desk-reset.ts",
     "x402:approve": "tsx --env-file-if-exists=../.env scripts/x402-approve.ts",
+    "erc8004:register": "tsx --env-file-if-exists=../.env scripts/erc8004-register.ts",
+    "verify:feedback": "tsx --env-file-if-exists=../.env scripts/verify-feedback.ts",
     "verify:desk": "tsx scripts/verify-desk.ts"
   },
   "dependencies": {

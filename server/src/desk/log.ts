@@ -7,6 +7,7 @@
 
 import crypto from 'node:crypto';
 import { canonicalJson, type ReceiptPayment } from '../uniswap/receipt.js';
+import type { FeedbackRecord } from '../erc8004/feedback.js';
 import type { Check, Proposal, Verdict } from './guardrails.js';
 
 export const DECISION_SCHEMA = 'argus.desk.decision.v1';
@@ -52,6 +53,8 @@ export interface DeskDecision {
     endedAt: string | null;
     /** The x402 fee the Desk paid Argus for this execution, when it paid. */
     fee?: ReceiptPayment | null;
+    /** The Desk's ERC-8004 rating of the Argus executor for this execution. */
+    rating?: FeedbackRecord;
   };
 }
 

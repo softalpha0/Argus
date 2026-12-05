@@ -12,6 +12,7 @@ import { Webhooks } from './webhooks/Webhooks.js';
 import { uniswapFromEnv } from './uniswap/setup.js';
 import { deskFromEnv } from './desk/setup.js';
 import { x402FromEnv } from './x402/setup.js';
+import { erc8004FromEnv } from './erc8004/setup.js';
 
 async function main() {
   const config = loadConfig();
@@ -43,15 +44,24 @@ async function main() {
   } catch (err) {
     x402Log.error({ err: (err as Error).message }, 'x402 off');
   }
+  // ERC-8004: registration file, and the Desk's ratings of paid executions (ERC8004_FEEDBACK=true).
+  const ercLog = logger.child({ mod: 'erc8004' });
+  const erc8004 = await erc8004FromEnv(process.env, db, (m) => ercLog.info(m)).catch((err) => {
+    ercLog.error({ err: (err as Error).message }, 'ERC-8004 off');
+    return null;
+  });
   // Argus Desk (buyer agent). Off unless configured; the loop runs only with DESK_ENABLED=true.
   // With X402_DESK_PAYS=true it pays for each execution through /x402/execute.
   const deskLog = logger.child({ mod: 'desk' });
   const deskPayer = x402?.deskPayer;
-  const desk = await deskFromEnv(process.env, uniswap, db, (m) => deskLog.info(m), deskPayer ? { startExecution: (r) => deskPayer.start(r) } : {}).catch((err) => {
+  const desk = await deskFromEnv(process.env, uniswap, db, (m) => deskLog.info(m), {
+    ...(deskPayer ? { startExecution: (r) => deskPayer.start(r) } : {}),
+    ...(erc8004?.rater ? { rate: (id, view, receipt) => erc8004.rater!.rate(id, view, receipt) } : {}),
+  }).catch((err) => {
     deskLog.error({ err: (err as Error).message }, 'Desk off');
     return null;
   });
-  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, uniswap: uniswap ?? undefined, desk: desk ?? undefined, x402: x402?.executions });
+  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, uniswap: uniswap ?? undefined, desk: desk ?? undefined, x402: x402?.executions, erc8004: erc8004 ?? undefined });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
 
