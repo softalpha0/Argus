@@ -347,6 +347,7 @@ export default function Desk() {
             )}
             {feed.limits && (
               <p className="text-neutral-400">
+  The Desk runs on its own server. <Link href="https://argus-desk.onrender.com/#/desk">Open the live Desk feed</Link>
                 Target {feed.limits.targetSplit * 100}% WETH ± {feed.limits.driftPct} pts · max ${feed.limits.maxTradeUsd}/trade · ${feed.limits.dailyUsd}/24h · max {feed.limits.maxSlippageBps} bps · human approval above ${feed.limits.approvalAboveUsd} · {feed.limits.cooldownSec}s cooldown{feed.killAfter ? ` · halts after ${feed.killAfter} failed executions in a row` : ''}
               </p>
             )}
