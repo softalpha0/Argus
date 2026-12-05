@@ -18,7 +18,7 @@ if (!args.length) {
 
 const files = args.flatMap((a) =>
   fs.statSync(a).isDirectory()
-    ? fs.readdirSync(a).filter((f) => f.endsWith('.json')).sort().map((f) => path.join(a, f))
+    ? fs.readdirSync(a).filter((f) => f.startsWith('dsk_') && f.endsWith('.json')).sort().map((f) => path.join(a, f))
     : [a],
 );
 
