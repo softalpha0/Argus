@@ -30,7 +30,7 @@ export function minerAnswers(o: { demoUrl?: string; githubUrl?: string } = {}) {
   const site = 'https://tradeargusio.xyz';
   return {
     projectName: 'Argus Price Miner',
-    githubUrl: o.githubUrl ?? REPO_BRANCH_URL,
+    githubUrl: o.githubUrl ?? REPO_URL, // the API takes only https://github.com/owner/repo; the branch is named in howToRun
     accessUrl: `${site}/#/miner`,
     liveUrl: `${site}/telegraph/miner/health`,
     ...(o.demoUrl ? { demoUrl: o.demoUrl } : {}),
@@ -41,7 +41,7 @@ export function minerAnswers(o: { demoUrl?: string; githubUrl?: string } = {}) {
       `${REPO_BRANCH_URL}#product-2-argus-price-miner-6262`,
     ],
     missions: ['exchange'],
-    details: { pairs: ['CRYPTO_PRICE_USD'] as unknown },
+    details: { pairs: 'CRYPTO_PRICE_USD' as unknown },
     publicSummary:
       "Argus Price Miner (registration 6262) is a Telegraph miner for CRYPTO_PRICE_USD. It sells the live USD price of BTC, ETH, SOL, XRP and BNB read from Strike Finance's mainnet perpetual order books: the mid of the best bid and ask, with the spread, the time, a confidence score and a plain-language explanation. It's a derivatives-venue source, different from the spot-exchange miners on the network. A one-sided, crossed or stale book is refused, never guessed. Built by the team behind Argus, the execution layer for AI trading agents, which runs its own live Strike L3 book.",
     howToRun: [
@@ -61,5 +61,5 @@ export function minerAnswers(o: { demoUrl?: string; githubUrl?: string } = {}) {
   };
 }
 
-/** Shapes to try for details.pairs, which the docs don't pin down. Same signature, so retries are free. */
-export const PAIRS_VARIANTS: unknown[] = [['CRYPTO_PRICE_USD'], [{ intent: 'CRYPTO_PRICE_USD' }], 'CRYPTO_PRICE_USD'];
+/** details.pairs is text (the API refuses an array). A fallback with the assets served, same signature. */
+export const PAIRS_VARIANTS: unknown[] = ['CRYPTO_PRICE_USD', 'CRYPTO_PRICE_USD: BTC, ETH, SOL, XRP, BNB'];

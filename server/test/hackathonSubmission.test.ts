@@ -21,6 +21,8 @@ describe('hackathon submission', () => {
     const a = minerAnswers();
     for (const k of ['projectName', 'githubUrl', 'accessUrl', 'howToRun', 'evidence', 'publicSummary', 'missions', 'details'] as const) expect(a[k]).toBeTruthy();
     expect(a.missions).toEqual(['exchange']);
+    expect(a.githubUrl).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+$/);
+    expect(typeof a.details.pairs).toBe('string');
     for (const u of [a.githubUrl, a.accessUrl, a.liveUrl, ...a.contentLinks]) expect(u).toMatch(/^https:\/\//);
     expect(JSON.stringify(a)).not.toMatch(/0x[0-9a-fA-F]{64}(?![0-9a-fA-F])|api[_-]?key=/i);
   });

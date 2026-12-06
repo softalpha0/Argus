@@ -15,7 +15,7 @@ import { createInterface } from 'node:readline/promises';
 import { createServer } from 'node:http';
 import { exec } from 'node:child_process';
 import { verifyMessage, isAddress, getAddress } from 'viem';
-import { MINER_OWNER, MINER_REGISTRATION_ID, PAIRS_VARIANTS, REPO_URL, SUBMISSION_API, minerAnswers, signedMessage } from '../src/hackathon/submission.js';
+import { MINER_OWNER, MINER_REGISTRATION_ID, PAIRS_VARIANTS, SUBMISSION_API, minerAnswers, signedMessage } from '../src/hackathon/submission.js';
 
 const args = process.argv.slice(2);
 const dryRun = args.includes('--dry-run');
@@ -73,7 +73,6 @@ const url = editId ? `${SUBMISSION_API}/hackathon/signed/submissions/${encodeURI
 // The signature covers the message, not the answers, so a field the server rejects can be adjusted and resent.
 const attempts: Record<string, unknown>[] = [];
 for (const pairs of PAIRS_VARIANTS) attempts.push({ ...answers, details: { pairs } });
-attempts.push({ ...answers, githubUrl: REPO_URL });
 
 for (const [i, body] of attempts.entries()) {
   const res = await fetch(url, { method: editId ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message, signature, ...contact, ...body }) });
