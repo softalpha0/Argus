@@ -74,7 +74,8 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     await app.register(cors, { origin: true, credentials: true });
   }
   await app.register(cookie);
-  await app.register(websocket);
+  // Compress socket frames: book snapshots are repetitive JSON and shrink several times over.
+  await app.register(websocket, { options: { perMessageDeflate: { threshold: 1024 } } });
 
   app.get('/healthz', async () => ({ ok: true }));
 

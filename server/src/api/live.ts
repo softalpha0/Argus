@@ -5,6 +5,9 @@ import type { ExecutionManager } from '../engine/ExecutionManager.js';
 import type { Execution } from '../engine/Execution.js';
 import { canSee } from './routes.js';
 
+/** How often each market snapshot is pushed to live sockets. */
+export const MARKET_INTERVAL_MS = 1000;
+
 interface Client {
   ws: WebSocket;
   owner: string | null;
@@ -34,7 +37,7 @@ export function marketView(market: MarketData, symbol: string, depth = 20) {
   };
 }
 
-/** WS /live: market (≤ 4/s), execution (on change, ≤ 4/s each), fill, report. */
+/** WS /live: market (≤ 1/s each), execution (on change, ≤ 4/s each), fill, report. */
 export function registerLive(
   app: FastifyInstance,
   markets: MarketData[],
@@ -55,7 +58,8 @@ export function registerLive(
     for (const c of clients) if (canSee({ mode: e.params.mode, owner: e.owner }, c.owner)) send(c, msg);
   };
 
-  // Each market is sent as its own "market" message (it carries its symbol), at most 4 times a second.
+  // Each market is sent as its own "market" message (it carries its symbol), at most once a second.
+  // (Four times a second, uncompressed, cost ~400 MB/hour per open tab in hosting bandwidth.)
   const dirty = new Set<MarketData>(markets);
   for (const m of markets) {
     m.on('update', () => dirty.add(m));
@@ -70,7 +74,7 @@ export function registerLive(
     broadcastExec(e, { type: 'report', executionId: e.id, report: e.report });
   });
 
-  const timer = setInterval(() => {
+  const marketTimer = setInterval(() => {
     if (clients.size === 0) return;
     for (const m of dirty) {
       const text = JSON.stringify({ type: 'market', market: marketView(m, m.symbol) });
@@ -84,6 +88,9 @@ export function registerLive(
       }
     }
     dirty.clear();
+  }, MARKET_INTERVAL_MS);
+  const timer = setInterval(() => {
+    if (clients.size === 0) return;
     for (const e of dirtyExecs.values()) broadcastExec(e, { type: 'execution', execution: e.toJSON() });
     dirtyExecs.clear();
   }, 250);
@@ -93,6 +100,7 @@ export function registerLive(
   }, 1000);
   app.addHook('onClose', async () => {
     clearInterval(timer);
+    clearInterval(marketTimer);
     clearInterval(tick);
   });
 

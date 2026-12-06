@@ -48,14 +48,32 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       };
       ws.onclose = () => {
         setConnected(false);
-        if (stopped) return;
+        ws = null;
+        if (stopped || document.hidden) return;
         timer = window.setTimeout(connect, retry.current);
         retry.current = Math.min(retry.current * 2, 15000);
       };
     };
-    connect();
+    // Hidden tabs drop the socket (no bandwidth while nobody is looking) and reconnect when shown again.
+    const onVisibility = () => {
+      if (document.hidden) {
+        window.clearTimeout(timer);
+        if (ws && ws.readyState <= 1) {
+          ws.onclose = null;
+          ws.close();
+          ws = null;
+          setConnected(false);
+        }
+      } else if (!ws) {
+        retry.current = 1000;
+        connect();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    if (!document.hidden) connect();
     return () => {
       stopped = true;
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearTimeout(timer);
       ws?.close();
     };
