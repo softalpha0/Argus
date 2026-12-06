@@ -126,6 +126,30 @@ First paid agent-to-agent jobs on Virtuals ACP, 1 Dec 2026 (USDC on Base mainnet
 - **Job 83124:** a buyer agent paid $0.01 for a risk check on buying 0.05 ETH. Argus paid three Telegraph miners (LiveCert $1,709.69, Breadwinner $1,709.71, ChainSight $1,710.42), took the consensus $1,709.71 against Strike's $1,708.85 (5.03 bps, limit 50), found the book deep (0.29 bps slippage) and answered `trade`. The buyer re-fetched all three receipts from the Telegraph node, recomputed the consensus, the gap and the verdict (4 of 4 checks passed), and only then completed the job and released payment.
 - **Job 83123:** the same request while the server was redeploying; Argus saw no live depth within 10 bps and answered `do_not_trade` without paying any miner. The buyer accepted it (nothing paid to verify) and completed the job.
 
+### Mainnet transaction evidence (Base, real USDC)
+
+Every Virtuals ACP job below ran on **Base mainnet** through the ACP contract [`0x238E…2BDb3`](https://basescan.org/address/0x238E541BfefD82238730D00a2208E5497F1832E0). The buyer funds the job into escrow; on completion the escrow pays Argus 90%, the evaluator 5% and the platform 5%; on rejection it refunds the buyer in full. Read from the chain on 6 Dec 2026.
+
+| Job | Date | What | Funded (USDC) | Outcome | Transactions |
+|---|---|---|---|---|---|
+| 83123 | 2026-12-01 | ETH risk check (`do_not_trade`, server redeploying) | 0.01 | Completed: Argus paid 0.009 USDC | [fund](https://basescan.org/tx/0x08c795b081bcd796a6ad5f0de3ac28a11f6a87d06c7c28e0ad6ac9c3c6097e43) · [settle](https://basescan.org/tx/0x8d66dd289d56293ed803223155a08a8c6cf012ccd2eef58462810ee19f7421e8) |
+| 83124 | 2026-12-01 | ETH risk check, buyer re-checked 3 receipts | 0.01 | Completed: Argus paid 0.009 USDC | [fund](https://basescan.org/tx/0x384de2223ee1af8ba4fc198587c7ca731adc3398eb42ab9f9e4172a7c719eabe) · [settle](https://basescan.org/tx/0xc5994478a77a1ba93ef978b115153591021647014d102e3a9f917b9e67550fd1) |
+| 83128 | 2026-12-01 | Subscription: offering $0.01 + 7-day package $0.05 | 0.06 | Completed: Argus paid 0.054 USDC | [fund](https://basescan.org/tx/0x7031de6628e1ca4c72b7b9caae6092d6534d753ab8e40dfeb2d070e3ff5aee54) · [settle](https://basescan.org/tx/0x3e004a7572aa354fd30e2a38abc49a69dc2a61b7ddcc57718040a74b186ee21e) |
+| 83129 | 2026-12-01 | Covered by the subscription | 0 | Completed, $0 (subscription active) | — · [settle](https://basescan.org/tx/0xc9a75e47475467979a6369f131c47149fd86a5d0eb3887ffe10208abce96e63b) |
+| 83138 | 2026-12-03 | ETH risk check, Kiosk evaluator | 0.01 | Completed: Argus paid 0.009 USDC, evaluator Kiosk | [fund](https://basescan.org/tx/0xb891ab2cd24f8b1512d008733df01e7331e4ce3f0c457ebf2d7a251d75fabe1d) · [settle](https://basescan.org/tx/0x7ffad02847395b0a27bded081a6d2bd786c908e95489e3f2e730b0d168ee0a5b) |
+| 83139 | 2026-12-03 | BTC, Kiosk checker bug | 0.01 | Rejected: 0.01 USDC refunded to the buyer | [fund](https://basescan.org/tx/0x6d8288eb88193d4f274a48856162b17908e9d3d3ac10f935601cd26e8f1be0e2) · [refund](https://basescan.org/tx/0x161e790ecbe1abe243f6c0ba1dedfe4e0cac6a1312f652ce52395398d14ae5a7) |
+| 83140 | 2026-12-03 | ETH, one price raised 1% on purpose | 0.01 | Rejected: 0.01 USDC refunded to the buyer | [fund](https://basescan.org/tx/0xd9272787cdc954c355318901decfae3470a30f1fb6e89eb04e2e933ef28077ee) · [refund](https://basescan.org/tx/0xa3ad95070f246d8804f2269f581ad0f108b1cd218c8dec9feb737fccea3e1509) |
+| 83141 | 2026-12-03 | BTC, Kiosk checker bug | 0.01 | Rejected: 0.01 USDC refunded to the buyer | [fund](https://basescan.org/tx/0x646143d4a67b0ea7d8dcfba8566875cf5cbffafcf50ad7fb4bcb56669877db3b) · [refund](https://basescan.org/tx/0x96b3351cefac21b1da2fd8ee8a58786d752cacee768479c5aa387d7c3b13a649) |
+| 83142 | 2026-12-03 | BTC, Kiosk strict rule (relaxed later) | 0.01 | Rejected: 0.01 USDC refunded to the buyer | [fund](https://basescan.org/tx/0x8b03124dd4f6c7f7a210d2a7f76bb6ca2e3236f87666b8dd3f965f477761ad7f) · [refund](https://basescan.org/tx/0xee82304c3d3cd2d75964f6d8ae5b2fed496fb50184bc08500c6a5fbed10df276) |
+| 83143 | 2026-12-03 | BTC, Kiosk strict rule (relaxed later) | 0.01 | Rejected: 0.01 USDC refunded to the buyer | [fund](https://basescan.org/tx/0x9dc292e7fe0e669bd079748c790e71025e1f300057b956948ceaa0fd9461c6d4) · [refund](https://basescan.org/tx/0x972d4bb4f86be843c19ef9ac858927a1de25a780f2573c11634eb23425ddc136) |
+| 83144 | 2026-12-03 | BTC risk check, Kiosk evaluator | 0.01 | Completed: Argus paid 0.009 USDC, evaluator Kiosk | [fund](https://basescan.org/tx/0x21f825a1a1157591852c8f85daafdff7aba339c37256192f34819d8bb10f8e01) · [settle](https://basescan.org/tx/0x1166f60445cf37d40ac9bbc4b989ed29e79df6b26d18716e4d4f1d2dcf06a714) |
+
+- **Revenue:** 0.09 USDC received by Argus's ACP wallet [`0x500f…127e`](https://basescan.org/address/0x500fccb7b0a0343f4448a1c740da508c6362127e) (4 × 0.009 + 0.054), which is its whole USDC balance.
+- **Independent verification:** in 83138 and 83144 the 5% evaluator fee went to Kiosk's evaluator `0x3f4a…e697`, so a different team's agent decided that Argus got paid. In the others the buyer agent evaluated.
+- **Rejected deliveries and refunds:** 5 jobs rejected, 0.05 USDC refunded in full. 83140 was rejected because we altered a price on purpose; 83139 and 83141 to 83143 were rejected by bugs in Kiosk's checker that Kiosk fixed, after which 83144 completed.
+- **Recurring purchase:** 83128 bought a 7-day package; 83129 from the same buyer settled at $0 and still got a fresh, fully paid check.
+- **Margin, honestly:** an ACP check earns Argus 0.009 USDC and costs about $0.03 in Telegraph fees (testnet USDC today), so ACP is priced to win buyers, not for margin. The x402 sale ($0.05) and the subscription (0.054 USDC a week) are where the margin is.
+
 ---
 
 ## Commercial summary
