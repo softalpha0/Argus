@@ -6,6 +6,8 @@ import Trade from './pages/Trade';
 import Execution from './pages/Execution';
 import Report from './pages/Report';
 import Stats from './pages/Stats';
+import Miner from './pages/Miner';
+import Agents from './pages/Agents';
 import Landing from './pages/Landing';
 import Docs from './pages/Docs';
 import Developers from './pages/Developers';
@@ -58,6 +60,8 @@ function Header({ env }: { env: string }) {
         {link('#/trade', 'Trade', route.page === 'trade' || route.page === 'execution' || route.page === 'report')}
         {link('#/docs', 'Docs', route.page === 'docs')}
         {link('#/stats', 'Stats', route.page === 'stats')}
+        {link('#/miner', 'Miner', route.page === 'miner')}
+        {link('#/agents', 'Risk Check', route.page === 'agents')}
         {link('#/telegraph', 'Proof', route.page === 'telegraph')}
       </nav>
       <div className="flex items-center gap-3 font-mono text-xs text-neutral-400">
@@ -102,6 +106,8 @@ function Body({ config }: { config: ServerConfig }) {
   if (route.page === 'report') return <Report id={route.id} />;
   if (route.page === 'stats') return <Stats />;
   if (route.page === 'telegraph') return <Telegraph />;
+  if (route.page === 'miner') return <Miner />;
+  if (route.page === 'agents') return <Agents />;
   if (route.page === 'developers') return <Developers />;
   if (route.page === 'docs') return <Docs section={route.section} />;
   if (route.page === 'trade') return <Trade config={config} />;
@@ -133,7 +139,7 @@ export default function App() {
               <Corners className="bg-maker" size={5} />
               <div className="grid gap-8 p-6 sm:grid-cols-2 sm:p-8 lg:grid-cols-4">
                 {[
-                  ['Product', [['Home', '#/'], ['Trade', '#/trade'], ['Stats', '#/stats'], ['Proof', '#/telegraph']]],
+                  ['Products', [['Argus Execution', '#/trade'], ['Argus Price Miner', '#/miner'], ['Argus Risk Check', '#/agents'], ['Stats', '#/stats'], ['Proof', '#/telegraph']]],
                   ['Developers', [['API & MCP', '#/developers'], ['Docs', '#/docs'], ['GitHub', 'https://github.com/softalpha0/Argus/tree/telegraph-s2']]],
                   ['Telegraph', [['Every payment', '#/telegraph'], ['Miner YAML', '/telegraph/miner.yaml'], ['Telegraph docs', 'https://anjoman.ai/docs']]],
                   ['Venue', [['Strike Finance', 'https://strikefinance.org'], ['Strike docs', 'https://docs.strikefinance.org']]],

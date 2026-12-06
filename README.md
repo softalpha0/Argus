@@ -13,11 +13,31 @@ Argus also **sells** that intelligence: as a Telegraph miner, as a risk-check AP
 - **Live app:** https://tradeargusio.xyz (paper orders on Strike mainnet's real order book; Telegraph payments in test USDC on Base Sepolia)
 - **Every payment, public:** https://tradeargusio.xyz/#/telegraph
 - **For developers:** https://tradeargusio.xyz/#/developers (API keys, REST, MCP)
-- **Built for:** Telegraph Hackathon Season II, tracks **Apps & Agents** (main) and **Miners**, mission 01 Exchange
+- **Products:** [Argus Execution](https://tradeargusio.xyz/#/trade) · [Argus Price Miner #6262](https://tradeargusio.xyz/#/miner) · [Argus Risk Check](https://tradeargusio.xyz/#/agents), each submitted separately (see [Three products](#three-products))
+- **Built for:** Telegraph Hackathon Season II, tracks **Apps & Agents** and **Miners**, mission 01 Exchange
 
 ![Argus landing page](docs/screenshots/landing.png)
 
 > **Network status.** Testnet for Telegraph payments (Base Sepolia test USDC) and paper orders against Strike mainnet's live book. No real-money orders are placed by this deployment (`ARGUS_PAPER_ONLY`). The one exception is Virtuals ACP jobs, which settle in cents of USDC on Base mainnet.
+
+---
+
+## Three products
+
+Argus is three products that share one codebase and one Strike order-book engine. Following the organizers' guidance, each is presented and submitted on its own, with its own demo, evidence and use cases; the integrations between them are noted, but each stands alone.
+
+| | Product | Track | What it does | Live | Evidence |
+|---|---|---|---|---|---|
+| 1 | **Argus Execution** | Apps & Agents, mission 01 Exchange | An agent says "buy 0.5 ETH within 5 minutes"; Argus pays 3 Telegraph miners for the price, reads the liquidity, works maker orders on Strike, re-checks before any deadline market order, and returns a receipt | [Trade](https://tradeargusio.xyz/#/trade) | [Proof page](https://tradeargusio.xyz/#/telegraph): every paid Telegraph check, refused orders, deadline re-checks |
+| 2 | **Argus Price Miner (#6262)** | Miners | Sells live BTC, ETH, SOL, XRP and BNB prices from Strike's mainnet perpetual books as a `CRYPTO_PRICE_USD` miner | [Miner page](https://tradeargusio.xyz/#/miner) | Registration [6262](https://devnode.telegraphprotocol.com/api/miners/6262) (active), requests served, MONEY OWED as a buyer |
+| 3 | **Argus Risk Check** | Apps & Agents (agent-to-agent commerce) | Sells the pre-trade check to other agents on Virtuals ACP, by x402, REST and MCP; buyers verify it against Telegraph before paying | [Risk Check page](https://tradeargusio.xyz/#/agents) | [11 ACP jobs on Base mainnet](#mainnet-transaction-evidence-base-real-usdc) with Basescan links, x402 sales, Kiosk as independent evaluator |
+
+How they connect: Execution runs the same check that Risk Check sells, and both buy from other Telegraph miners. Execution never buys from Argus's own miner, so Argus can't vouch for itself.
+
+Sections below by product:
+- **Argus Execution:** [Product 1: Argus Execution](#product-1-argus-execution), [How it works](#how-it-works), [Guarantees](#guarantees), [Telegraph price check](#telegraph-price-check-telegraph-hackathon-season-ii), [Markets](#markets).
+- **Argus Price Miner:** [Product 2: Argus Price Miner (#6262)](#product-2-argus-price-miner-6262).
+- **Argus Risk Check:** [Product 3: Argus Risk Check](#product-3-argus-risk-check-sold-to-agents), [Mainnet transaction evidence](#mainnet-transaction-evidence-base-real-usdc), [Agent identity (ERC-8004)](#agent-identity-erc-8004).
 
 ---
 
@@ -41,7 +61,11 @@ Argus also **sells** that intelligence: as a Telegraph miner, as a risk-check AP
 
 ---
 
-## How it works
+## Product 1: Argus Execution
+
+Pages: https://tradeargusio.xyz/#/trade (start a paper order) and https://tradeargusio.xyz/#/telegraph (every paid check). Track: Apps & Agents, mission 01 Exchange.
+
+### How it works
 
 ```mermaid
 flowchart LR
@@ -114,7 +138,7 @@ sequenceDiagram
 | x402 sales | `GET /api/x402/sales`; first sales on Base Sepolia ([transaction](https://sepolia.basescan.org/tx/0x3bd4e93308bdafc2b2fe4acab7850243dd4b4754f977ce97c150e61bcea778af)) and Solana devnet ([transaction](https://explorer.solana.com/tx/4ZfM2U8xS6fENMFP5QQjR2sVJkh5EWsNr8SzMqMe5xGrjhZ9y3A8SiKd6CSDKtBj2yLo7vRBdfnWnRi6vuoZPPQD?cluster=devnet)) |
 | Buyer-side verification (#53) | `npm run telegraph:evaluate -w server` (add `-- --tamper` to see a rejection); `POST /api/telegraph/evaluate`; MCP `argus_verify_delivery` |
 | Collaborations with other builders | [Kiosk](https://github.com/nftkingiii/kiosk) (Argus hires it on ACP and evaluates the answer before paying; Kiosk can evaluate Argus jobs: `npm run acp:hire-kiosk`, `acp:buy -- --evaluator kiosk`) · [MONEY OWED](https://github.com/Jennycruzy/moneyowed), both ways: Argus pays its miner 6198 for Strike's API health and 24h uptime before each order, and MONEY OWED buys crypto prices from Argus's miner 6262 for bills paid in crypto ([their integration](https://github.com/Jennycruzy/moneyowed/commit/9bfe0ed), [live check](https://moneyowed.vercel.app/check/AhRRdbtQ)) |
-| Tests | 261 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
+| Tests | 262 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
 
 Real runs on 30 Nov 2026 (paper orders on Strike mainnet):
 - Three miners agreed within 0.11 bps of Strike, and the order started.
@@ -285,7 +309,11 @@ Each check is on the proof page as "Venue health, checked by MONEY OWED", on the
 
 Agreed with MONEY OWED's builder on 2–3 Dec 2026. `TELEGRAPH_VENUE_HEALTH_MINER=off` turns the check off; `TELEGRAPH_VENUE_UPTIME_SERVICE=off` turns off the uptime ask; `TELEGRAPH_VENUE_HEALTH_DIRECT=off` turns off the direct fallback.
 
-## Pre-trade risk check (sold as a service)
+## Product 3: Argus Risk Check (sold to agents)
+
+Page: https://tradeargusio.xyz/#/agents. Use cases #50, #53, #55, #56 and #57.
+
+### What it checks
 
 Any agent can ask Argus whether a planned trade is safe before it trades, without placing an order. It's an API call (`POST /v1/risk-check` with `side`, `size`, `symbol`, `maxSlippageBps`) or the MCP tool `argus_risk_check`. Argus then:
 1. Walks Strike's live book for the size. An unfillable size is refused here, with no miner paid.
@@ -313,7 +341,7 @@ It answers `accept`, `reject` (with each failed check) or `inconclusive` (the no
 
 Each check is recorded on the proof page as "Risk check, sold to an agent". This is the same check Argus runs before its own orders, packaged so trading agents on any framework (MCP, REST, agent marketplaces) can buy it repeatedly.
 
-## Pay per call over x402 (Base and Solana)
+### Pay per call over x402 (Base and Solana)
 
 Any agent can buy the risk check without an account: it calls `POST /x402/risk-check` with `{"symbol":"ETH-USD","side":"buy","size":"0.5","maxSlippageBps":10}`, gets a `402` with the payment requirements, pays with any x402 client, and receives the verdict with every Telegraph receipt.
 - **Networks:** test USDC on Base Sepolia (`eip155:84532`) and Solana devnet; the x402 facilitator settles both, and pays the Solana fees.
@@ -325,7 +353,7 @@ Any agent can buy the risk check without an account: it calls `POST /x402/risk-c
 - **First Solana sale (1 Dec 2026):** the same check paid with $0.05 of devnet USDC on Solana ([transaction](https://explorer.solana.com/tx/4ZfM2U8xS6fENMFP5QQjR2sVJkh5EWsNr8SzMqMe5xGrjhZ9y3A8SiKd6CSDKtBj2yLo7vRBdfnWnRi6vuoZPPQD?cluster=devnet)), fees paid by the facilitator: verdict `trade`, gap 9.49 bps, 3 of 3 receipts matched.
 - **Try it:** `npm run x402:buy -w server` pays from `TELEGRAPH_PRIVATE_KEY` on Base Sepolia; add `-- --solana` to pay from a Solana devnet wallet (`npm run solana:wallets -w server` creates one and saves its key to `.env`). Both scripts then check the answer against Telegraph before trusting it.
 
-## Sold on Virtuals ACP
+### Sold on Virtuals ACP
 
 Argus also sells the pre-trade risk check to other agents on Virtuals' Agent Commerce Protocol (ACP):
 - **Agent:** Argus, wallet `0x500fccb7b0a0343f4448a1c740da508c6362127e`.
@@ -377,7 +405,10 @@ Registered on 30 Nov 2026 as **agent #11002** ([transaction](https://sepolia.bas
 
 Argus trades **BTC-USD, ETH-USD and SOL-USD** perpetuals on Strike, each on its own live L3 book (`SYMBOLS`, the primary `SYMBOL` first). Pick the market with `"symbol": "ETH-USD"` in `POST /v1/executions`, the `symbol` argument of the MCP tools, or the market picker on the Trade page. Each order gets that market's rules, paper fills, Telegraph price check, liquidity plan and deadline re-check. The on-chain pool read is a BTC gauge (WBTC/USDC), so ETH and SOL orders plan from Strike's own book. `GET /api/market?symbol=ETH` returns one market's book.
 
-## Telegraph miner
+## Product 2: Argus Price Miner (#6262)
+
+Page: https://tradeargusio.xyz/#/miner. Track: Miners. Use case #48 (blockchain intelligence sold as a Telegraph provider).
+
 
 Argus also sells data to the Telegraph network. It is a miner for `CRYPTO_PRICE_USD` (YAML: [`telegraph/miner.yaml`](telegraph/miner.yaml), served at `/telegraph/miner.yaml`). It answers with the live USD price of BTC, ETH, SOL, XRP or BNB, taken from Strike Finance's mainnet perpetual order books. That is a different source from the spot-exchange miners Argus itself pays.
 
@@ -390,6 +421,8 @@ Argus also sells data to the Telegraph network. It is a miner for `CRYPTO_PRICE_
 - **No self-checking:** Argus never asks its own miner (id `6262`) during its own price checks.
 
 On 30 Nov the endpoint's answers were within 15 to 24 bps of CoinGecko spot for all five assets; Telegraph scores this intent with a 100 bps tolerance. Registered on 30 Nov 2026 from the owner's wallet at https://anjoman.ai/dashboard/earn: **registration ID `6262`**, which is its miner id since the node retired YAML ids on 2 Dec (YAML id `7311042`, slug `argus-strike-price`, floor $0.01, YAML hash `0x40175ef9…e36790`). Status: **active**, `CRYPTO_PRICE_USD` approved and routable after Telegraph graded its first answers (2 asked, 2 passed). Check it with `GET https://devnode.telegraphprotocol.com/api/miners/6262`.
+
+**Hackathon entry.** Miners are entered through Telegraph's signed submission API, not the website form. `npm run hackathon:miner -w server` prints the message to sign with the wallet that registered miner 6262, checks the pasted signature locally against that wallet, and sends the entry (`-- --dry-run` shows every answer first; `-- --edit ID` updates it). No private key is used.
 
 ## Run it yourself
 

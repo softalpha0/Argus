@@ -15,6 +15,7 @@
     "telegraph:verify": "tsx --env-file-if-exists=../.env scripts/verify-receipts.ts",
     "telegraph:evaluate": "tsx --env-file-if-exists=../.env scripts/evaluate-delivery.ts",
     "erc8004:register": "tsx --env-file-if-exists=../.env scripts/erc8004-register.ts",
+    "hackathon:miner": "tsx --env-file-if-exists=../.env scripts/hackathon-submit-miner.ts",
     "acp:buy": "tsx --env-file-if-exists=../.env scripts/acp-buy.ts",
     "acp:hire-kiosk": "tsx --env-file-if-exists=../.env scripts/acp-hire-kiosk.ts",
     "x402:buy": "tsx --env-file-if-exists=../.env scripts/x402-buy.ts",

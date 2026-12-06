@@ -262,6 +262,29 @@ export default function Landing() {
         ))}
       </section>
 
+      {/* Three products, each shown on its own */}
+      <section className="grid gap-6">
+        <div className="grid gap-3">
+          <span className="tag text-neutral-500">Three products</span>
+          <h2 className="display text-4xl sm:text-5xl">Execute. Sell prices. Sell checks.</h2>
+        </div>
+        <div className="grid gap-4 md:grid-cols-3">
+          {[
+            { n: '01', title: 'Argus Execution', href: '#/trade', text: 'Maker-first orders on Strike for AI agents, checked by paid Telegraph miners before the order and again before any deadline market order.', meta: 'Paper orders · Strike mainnet book' },
+            { n: '02', title: 'Argus Price Miner #6262', href: '#/miner', text: 'A Telegraph miner selling live BTC, ETH, SOL, XRP and BNB prices from Strike’s mainnet order books to any agent on the network.', meta: 'CRYPTO_PRICE_USD · active' },
+            { n: '03', title: 'Argus Risk Check', href: '#/agents', text: 'The same pre-trade check, sold to other agents on Virtuals ACP, by x402, REST or MCP, with every receipt checkable before paying.', meta: '11 ACP jobs on Base mainnet' },
+          ].map((p) => (
+            <a key={p.n} href={p.href} className="group grid content-start gap-2 border border-ink-700 bg-ink-900 p-5 hover:border-maker/50">
+              <span className="font-mono text-sm text-maker">{p.n}</span>
+              <span className="display text-xl text-neutral-100">{p.title}</span>
+              <span className="text-sm leading-6 text-neutral-400">{p.text}</span>
+              <span className="tag mt-1 text-neutral-500">{p.meta}</span>
+              <span className="text-xs text-neutral-500 group-hover:text-neutral-200">Open →</span>
+            </a>
+          ))}
+        </div>
+      </section>
+
       {/* Where Argus lives */}
       <section className="grid gap-6">
         <div className="grid gap-3">
