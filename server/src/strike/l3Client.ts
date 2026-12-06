@@ -34,6 +34,8 @@ export interface L3Stats {
   updatesApplied: number;
   syncs: number;
   resyncs: number;
+  /** Live updates already covered by the snapshot (the socket lagged the REST snapshot). */
+  staleDropped: number;
   resyncReasons: Record<string, number>;
   lastResyncReason: string | null;
   liveSince: number | null;
@@ -86,6 +88,7 @@ export class L3Client extends EventEmitter<L3ClientEvents> {
     updatesApplied: 0,
     syncs: 0,
     resyncs: 0,
+    staleDropped: 0,
     resyncReasons: {},
     lastResyncReason: null,
     liveSince: null,
@@ -246,6 +249,12 @@ export class L3Client extends EventEmitter<L3ClientEvents> {
 
   private applyLive(u: L3Update): void {
     const expected = this.book.lastSequence + 1;
+    // The REST snapshot can be ahead of the socket stream. Updates at or below the book's
+    // sequence are already in it: skip them. Only a jump forward is a real gap.
+    if (u.sequence < expected) {
+      this.stats.staleDropped++;
+      return;
+    }
     if (u.sequence !== expected) {
       this.resync(`gap: expected ${expected}, got ${u.sequence}`);
       return;

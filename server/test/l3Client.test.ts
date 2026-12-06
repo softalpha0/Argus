@@ -131,6 +131,20 @@ describe('L3Client', () => {
     expect(client.book.lastSequence).toBe(20);
   });
 
+  it('skips live updates the snapshot already covers instead of resyncing', async () => {
+    snapSeq = 40;
+    const s = await bootstrap();
+    s.msg(open(31, 'old1'));
+    s.msg(open(40, 'old2'));
+    expect(client.state).toBe('live');
+    expect(client.stats.resyncs).toBe(0);
+    expect(client.stats.staleDropped).toBe(2);
+    expect(client.book.hasOrder('old1')).toBe(false);
+    s.msg(open(41, 'new'));
+    expect(client.book.lastSequence).toBe(41);
+    expect(client.book.hasOrder('new')).toBe(true);
+  });
+
   it('resyncs on a gap between snapshot and buffer', async () => {
     await bootstrap([open(13, 'late')]);
     expect(client.state).toBe('waiting');
