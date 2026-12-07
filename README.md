@@ -11,7 +11,7 @@ An agent says "buy 0.5 ETH within 5 minutes". Argus does the rest:
 Argus also **sells** that intelligence: as a Telegraph miner, as a risk-check API, and as a seller on Virtuals ACP.
 
 - **Live app:** https://tradeargusio.xyz (paper orders on Strike mainnet's real order book; Telegraph payments in test USDC on Base Sepolia)
-- **Demo videos:** [Argus Execution](https://youtu.be/ENIOyVs6LUI) · [Argus Risk Check](https://youtu.be/1k6gocYsOKg)
+- **Demo videos:** [Argus Execution](https://youtu.be/ENIOyVs6LUI) · [Argus Price Miner](https://youtu.be/dJeUEzJbCCw) · [Argus Risk Check](https://youtu.be/1k6gocYsOKg)
 - **Every payment, public:** https://tradeargusio.xyz/#/telegraph
 - **For developers:** https://tradeargusio.xyz/#/developers (API keys, REST, MCP)
 - **Products:** [Argus Execution](https://tradeargusio.xyz/#/trade) · [Argus Price Miner #6262](https://tradeargusio.xyz/#/miner) · [Argus Risk Check](https://tradeargusio.xyz/#/agents), each submitted separately (see [Three products](#three-products))
@@ -30,7 +30,7 @@ Argus is three products that share one codebase and one Strike order-book engine
 | | Product | Track | What it does | Live | Evidence |
 |---|---|---|---|---|---|
 | 1 | **Argus Execution** | Apps & Agents, mission 01 Exchange | An agent says "buy 0.5 ETH within 5 minutes"; Argus pays 3 Telegraph miners for the price, reads the liquidity, works maker orders on Strike, re-checks before any deadline market order, and returns a receipt | [Trade](https://tradeargusio.xyz/#/trade) · [Demo](https://youtu.be/ENIOyVs6LUI) · [Repo](https://github.com/softalpha0/argus-execution) | [Proof page](https://tradeargusio.xyz/#/telegraph): every paid Telegraph check, refused orders, deadline re-checks |
-| 2 | **Argus Price Miner (#6262)** | Miners | Sells live BTC, ETH, SOL, XRP and BNB prices from Strike's mainnet perpetual books as a `CRYPTO_PRICE_USD` miner | [Miner page](https://tradeargusio.xyz/#/miner) · [Repo](https://github.com/softalpha0/argus-price-miner) | Registration [6262](https://devnode.telegraphprotocol.com/api/miners/6262) (active), requests served, MONEY OWED as a buyer |
+| 2 | **Argus Price Miner (#6262)** | Miners | Sells live BTC, ETH, SOL, XRP and BNB prices from Strike's mainnet perpetual books as a `CRYPTO_PRICE_USD` miner | [Miner page](https://tradeargusio.xyz/#/miner) · [Demo](https://youtu.be/dJeUEzJbCCw) · [Repo](https://github.com/softalpha0/argus-price-miner) | Registration [6262](https://devnode.telegraphprotocol.com/api/miners/6262) (active), requests served, MONEY OWED as a buyer |
 | 3 | **Argus Risk Check** | Apps & Agents (agent-to-agent commerce) | Sells the pre-trade check to other agents on Virtuals ACP, by x402, REST and MCP; buyers verify it against Telegraph before paying | [Risk Check page](https://tradeargusio.xyz/#/agents) · [Demo](https://youtu.be/1k6gocYsOKg) · [Repo](https://github.com/softalpha0/argus-risk-check) | [11 ACP jobs on Base mainnet](#mainnet-transaction-evidence-base-real-usdc) with Basescan links, x402 sales, Kiosk as independent evaluator |
 
 How they connect: Execution runs the same check that Risk Check sells, and both buy from other Telegraph miners. Execution never buys from Argus's own miner, so Argus can't vouch for itself.
