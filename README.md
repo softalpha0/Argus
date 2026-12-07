@@ -11,6 +11,7 @@ An agent says "buy 0.5 ETH within 5 minutes". Argus does the rest:
 Argus also **sells** that intelligence: as a Telegraph miner, as a risk-check API, and as a seller on Virtuals ACP.
 
 - **Live app:** https://tradeargusio.xyz (paper orders on Strike mainnet's real order book; Telegraph payments in test USDC on Base Sepolia)
+- **Demo videos:** [Argus Execution](https://youtu.be/ENIOyVs6LUI) · [Argus Risk Check](https://youtu.be/1k6gocYsOKg)
 - **Every payment, public:** https://tradeargusio.xyz/#/telegraph
 - **For developers:** https://tradeargusio.xyz/#/developers (API keys, REST, MCP)
 - **Products:** [Argus Execution](https://tradeargusio.xyz/#/trade) · [Argus Price Miner #6262](https://tradeargusio.xyz/#/miner) · [Argus Risk Check](https://tradeargusio.xyz/#/agents), each submitted separately (see [Three products](#three-products))
@@ -28,9 +29,9 @@ Argus is three products that share one codebase and one Strike order-book engine
 
 | | Product | Track | What it does | Live | Evidence |
 |---|---|---|---|---|---|
-| 1 | **Argus Execution** | Apps & Agents, mission 01 Exchange | An agent says "buy 0.5 ETH within 5 minutes"; Argus pays 3 Telegraph miners for the price, reads the liquidity, works maker orders on Strike, re-checks before any deadline market order, and returns a receipt | [Trade](https://tradeargusio.xyz/#/trade) | [Proof page](https://tradeargusio.xyz/#/telegraph): every paid Telegraph check, refused orders, deadline re-checks |
+| 1 | **Argus Execution** | Apps & Agents, mission 01 Exchange | An agent says "buy 0.5 ETH within 5 minutes"; Argus pays 3 Telegraph miners for the price, reads the liquidity, works maker orders on Strike, re-checks before any deadline market order, and returns a receipt | [Trade](https://tradeargusio.xyz/#/trade) · [Demo](https://youtu.be/ENIOyVs6LUI) | [Proof page](https://tradeargusio.xyz/#/telegraph): every paid Telegraph check, refused orders, deadline re-checks |
 | 2 | **Argus Price Miner (#6262)** | Miners | Sells live BTC, ETH, SOL, XRP and BNB prices from Strike's mainnet perpetual books as a `CRYPTO_PRICE_USD` miner | [Miner page](https://tradeargusio.xyz/#/miner) | Registration [6262](https://devnode.telegraphprotocol.com/api/miners/6262) (active), requests served, MONEY OWED as a buyer |
-| 3 | **Argus Risk Check** | Apps & Agents (agent-to-agent commerce) | Sells the pre-trade check to other agents on Virtuals ACP, by x402, REST and MCP; buyers verify it against Telegraph before paying | [Risk Check page](https://tradeargusio.xyz/#/agents) | [11 ACP jobs on Base mainnet](#mainnet-transaction-evidence-base-real-usdc) with Basescan links, x402 sales, Kiosk as independent evaluator |
+| 3 | **Argus Risk Check** | Apps & Agents (agent-to-agent commerce) | Sells the pre-trade check to other agents on Virtuals ACP, by x402, REST and MCP; buyers verify it against Telegraph before paying | [Risk Check page](https://tradeargusio.xyz/#/agents) · [Demo](https://youtu.be/1k6gocYsOKg) | [11 ACP jobs on Base mainnet](#mainnet-transaction-evidence-base-real-usdc) with Basescan links, x402 sales, Kiosk as independent evaluator |
 
 How they connect: Execution runs the same check that Risk Check sells, and both buy from other Telegraph miners. Execution never buys from Argus's own miner, so Argus can't vouch for itself.
 
@@ -138,7 +139,7 @@ sequenceDiagram
 | x402 sales | `GET /api/x402/sales`; first sales on Base Sepolia ([transaction](https://sepolia.basescan.org/tx/0x3bd4e93308bdafc2b2fe4acab7850243dd4b4754f977ce97c150e61bcea778af)) and Solana devnet ([transaction](https://explorer.solana.com/tx/4ZfM2U8xS6fENMFP5QQjR2sVJkh5EWsNr8SzMqMe5xGrjhZ9y3A8SiKd6CSDKtBj2yLo7vRBdfnWnRi6vuoZPPQD?cluster=devnet)) |
 | Buyer-side verification (#53) | `npm run telegraph:evaluate -w server` (add `-- --tamper` to see a rejection); `POST /api/telegraph/evaluate`; MCP `argus_verify_delivery` |
 | Collaborations with other builders | [Kiosk](https://github.com/nftkingiii/kiosk) (Argus hires it on ACP and evaluates the answer before paying; Kiosk can evaluate Argus jobs: `npm run acp:hire-kiosk`, `acp:buy -- --evaluator kiosk`) · [MONEY OWED](https://github.com/Jennycruzy/moneyowed), both ways: Argus pays its miner 6198 for Strike's API health and 24h uptime before each order, and MONEY OWED buys crypto prices from Argus's miner 6262 for bills paid in crypto ([their integration](https://github.com/Jennycruzy/moneyowed/commit/9bfe0ed), [live check](https://moneyowed.vercel.app/check/AhRRdbtQ)) |
-| Tests | 262 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
+| Tests | 265 server tests (`npm test`), typecheck clean (`npm run typecheck`) |
 
 Real runs on 30 Nov 2026 (paper orders on Strike mainnet):
 - Three miners agreed within 0.11 bps of Strike, and the order started.
