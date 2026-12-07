@@ -31,7 +31,7 @@ Argus is three products that share one codebase and one Strike order-book engine
 |---|---|---|---|---|---|
 | 1 | **Argus Execution** | Apps & Agents, mission 01 Exchange | An agent says "buy 0.5 ETH within 5 minutes"; Argus pays 3 Telegraph miners for the price, reads the liquidity, works maker orders on Strike, re-checks before any deadline market order, and returns a receipt | [Trade](https://tradeargusio.xyz/#/trade) · [Demo](https://youtu.be/ENIOyVs6LUI) | [Proof page](https://tradeargusio.xyz/#/telegraph): every paid Telegraph check, refused orders, deadline re-checks |
 | 2 | **Argus Price Miner (#6262)** | Miners | Sells live BTC, ETH, SOL, XRP and BNB prices from Strike's mainnet perpetual books as a `CRYPTO_PRICE_USD` miner | [Miner page](https://tradeargusio.xyz/#/miner) | Registration [6262](https://devnode.telegraphprotocol.com/api/miners/6262) (active), requests served, MONEY OWED as a buyer |
-| 3 | **Argus Risk Check** | Apps & Agents (agent-to-agent commerce) | Sells the pre-trade check to other agents on Virtuals ACP, by x402, REST and MCP; buyers verify it against Telegraph before paying | [Risk Check page](https://tradeargusio.xyz/#/agents) · [Demo](https://youtu.be/1k6gocYsOKg) | [11 ACP jobs on Base mainnet](#mainnet-transaction-evidence-base-real-usdc) with Basescan links, x402 sales, Kiosk as independent evaluator |
+| 3 | **Argus Risk Check** | Apps & Agents (agent-to-agent commerce) | Sells the pre-trade check to other agents on Virtuals ACP, by x402, REST and MCP; buyers verify it against Telegraph before paying | [Risk Check page](https://tradeargusio.xyz/#/agents) · [Demo](https://youtu.be/1k6gocYsOKg) · [Repo](https://github.com/softalpha0/argus-risk-check) | [11 ACP jobs on Base mainnet](#mainnet-transaction-evidence-base-real-usdc) with Basescan links, x402 sales, Kiosk as independent evaluator |
 
 How they connect: Execution runs the same check that Risk Check sells, and both buy from other Telegraph miners. Execution never buys from Argus's own miner, so Argus can't vouch for itself.
 
@@ -312,7 +312,7 @@ Agreed with MONEY OWED's builder on 2–3 Dec 2026. `TELEGRAPH_VENUE_HEALTH_MINE
 
 ## Product 3: Argus Risk Check (sold to agents)
 
-Page: https://tradeargusio.xyz/#/agents. Use cases #50, #53, #55, #56 and #57.
+Page: https://tradeargusio.xyz/#/agents. Its own repo (submitted separately): https://github.com/softalpha0/argus-risk-check. Use cases #50, #53, #55, #56 and #57.
 
 ### What it checks
 
