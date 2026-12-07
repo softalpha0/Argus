@@ -24,13 +24,15 @@ export interface Contact {
 
 export const REPO_BRANCH_URL = 'https://github.com/softalpha0/Argus/tree/telegraph-s2';
 export const REPO_URL = 'https://github.com/softalpha0/Argus';
+/** The miner's own repo (each hackathon entry needs its own repository; this one opens on the miner's code). */
+export const MINER_REPO_URL = 'https://github.com/softalpha0/argus-price-miner';
 
 /** The answers for the Argus Price Miner entry (everything except the signature and contact). */
 export function minerAnswers(o: { demoUrl?: string; githubUrl?: string } = {}) {
   const site = 'https://tradeargusio.xyz';
   return {
     projectName: 'Argus Price Miner',
-    githubUrl: o.githubUrl ?? REPO_URL, // the API takes only https://github.com/owner/repo; the branch is named in howToRun
+    githubUrl: o.githubUrl ?? MINER_REPO_URL, // the API takes only https://github.com/owner/repo
     accessUrl: `${site}/#/miner`,
     liveUrl: `${site}/telegraph/miner/health`,
     ...(o.demoUrl ? { demoUrl: o.demoUrl } : {}),
@@ -38,7 +40,7 @@ export function minerAnswers(o: { demoUrl?: string; githubUrl?: string } = {}) {
       'https://devnode.telegraphprotocol.com/api/miners/6262',
       `${site}/telegraph/miner.yaml`,
       `${site}/api/telegraph/summary`,
-      `${REPO_BRANCH_URL}#product-2-argus-price-miner-6262`,
+      MINER_REPO_URL,
     ],
     missions: ['exchange'],
     details: { pairs: 'CRYPTO_PRICE_USD' as unknown },
@@ -46,7 +48,7 @@ export function minerAnswers(o: { demoUrl?: string; githubUrl?: string } = {}) {
       "Argus Price Miner (registration 6262) is a Telegraph miner for CRYPTO_PRICE_USD. It sells the live USD price of BTC, ETH, SOL, XRP and BNB read from Strike Finance's mainnet perpetual order books: the mid of the best bid and ask, with the spread, the time, a confidence score and a plain-language explanation. It's a derivatives-venue source, different from the spot-exchange miners on the network. A one-sided, crossed or stale book is refused, never guessed. Built by the team behind Argus, the execution layer for AI trading agents, which runs its own live Strike L3 book.",
     howToRun: [
       'Use it: any Telegraph client can buy an answer for $0.01 (x402, Base Sepolia): POST https://devnode.telegraphprotocol.com/engine/v1/ask/6262 with {"intent":"CRYPTO_PRICE_USD","params":{"symbol":"BTC"}}.',
-      'From the repo: git clone -b telegraph-s2 https://github.com/softalpha0/Argus, npm install, put a test wallet key in .env as TELEGRAPH_PRIVATE_KEY (Base Sepolia USDC from faucet.circle.com), then npm run telegraph:ask -w server -- BTC --miner 6262.',
+      'From the repo: git clone https://github.com/softalpha0/argus-price-miner, npm install, put a test wallet key in .env as TELEGRAPH_PRIVATE_KEY (Base Sepolia USDC from faucet.circle.com), then npm run telegraph:ask -w server -- BTC --miner 6262.',
       'Run your own copy: npm run dev starts the server; the miner endpoint is GET /telegraph/miner/price?symbol=BTC with the X-API-Key header (TELEGRAPH_MINER_API_KEY). The YAML is telegraph/miner.yaml.',
       `Live status and counters: ${site}/#/miner.`,
     ].join('\n'),
