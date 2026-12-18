@@ -29,6 +29,7 @@ import type { Idempotency } from './api/idempotency.js';
 import { registerTelegraph } from './api/telegraph.js';
 import type { TelegraphLedger } from './telegraph/Ledger.js';
 import { MinerStats, StrikePriceMiner, registerMiner } from './telegraph/miner.js';
+import { PoolLiquidityMiner, registerPoolLiquidityMiner } from './telegraph/poolLiquidity.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -55,6 +56,9 @@ export interface AppDeps {
   telegraphLedger?: TelegraphLedger;
   /** Requests Argus's Telegraph miner served (persisted). */
   minerStats?: MinerStats;
+  liquidityMinerStats?: MinerStats;
+  /** Injected in tests so no real RPC is called. */
+  poolLiquidityMiner?: PoolLiquidityMiner;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -154,6 +158,21 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
       /* not shipped */
     }
     registerMiner(app, miner, { apiKey: config.telegraphMiner.apiKey, yaml, stats: opts.minerStats ?? null, logger: app.log as never });
+  }
+
+  if (config.liquidityMiner.enabled) {
+    let yaml: string | null = null;
+    try {
+      yaml = fs.readFileSync(path.resolve(here, '../../telegraph/miner-liquidity.yaml'), 'utf8');
+    } catch {
+      /* not shipped */
+    }
+    registerPoolLiquidityMiner(app, opts.poolLiquidityMiner ?? new PoolLiquidityMiner(), {
+      apiKey: config.liquidityMiner.apiKey,
+      yaml,
+      stats: opts.liquidityMinerStats ?? null,
+      logger: app.log as never,
+    });
   }
 
   // ERC-8004 agent card: only the public address of the paying wallet is derived, never the key itself.

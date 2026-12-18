@@ -173,11 +173,27 @@ export class MinerStats {
   }
 }
 
-const sameKey = (a: string, b: string) => {
+export const sameKey = (a: string, b: string) => {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
 };
+
+/** A small per-caller token bucket: `rate` requests a second, bursts up to twice that. */
+export function makeRateLimiter(rate: number, now: () => number = Date.now): (who: string) => boolean {
+  const buckets = new Map<string, { tokens: number; at: number }>();
+  return (who: string) => {
+    const t = now();
+    const b = buckets.get(who) ?? { tokens: rate * 2, at: t };
+    b.tokens = Math.min(rate * 2, b.tokens + ((t - b.at) / 1000) * rate);
+    b.at = t;
+    if (buckets.size > 5000) buckets.clear();
+    buckets.set(who, b);
+    if (b.tokens < 1) return false;
+    b.tokens -= 1;
+    return true;
+  };
+}
 
 /**
  * GET /telegraph/miner/price?symbol=BTC (the endpoint Telegraph calls, with X-API-Key), GET /telegraph/miner/health,
@@ -189,19 +205,7 @@ export function registerMiner(
   opts: { apiKey: string | null; yaml: string | null; stats?: MinerStats | null; logger: Logger; ratePerSec?: number; now?: () => number },
 ): void {
   const now = opts.now ?? Date.now;
-  const rate = opts.ratePerSec ?? 10;
-  const buckets = new Map<string, { tokens: number; at: number }>();
-  const allow = (who: string) => {
-    const t = now();
-    const b = buckets.get(who) ?? { tokens: rate * 2, at: t };
-    b.tokens = Math.min(rate * 2, b.tokens + ((t - b.at) / 1000) * rate);
-    b.at = t;
-    if (buckets.size > 5000) buckets.clear();
-    buckets.set(who, b);
-    if (b.tokens < 1) return false;
-    b.tokens -= 1;
-    return true;
-  };
+  const allow = makeRateLimiter(opts.ratePerSec ?? 10, now);
 
   app.get<{ Querystring: { symbol?: string } }>('/telegraph/miner/price', async (req, reply) => {
     if (opts.apiKey) {

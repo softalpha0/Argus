@@ -1,0 +1,65 @@
+version: "1"
+kind: miner
+id: 7311043
+slug: argus-pool-liquidity
+protocol: generic
+name: Argus On-Chain Pool Liquidity
+description: Total liquidity in US dollars of a DEX pool on Ethereum, Base or Arbitrum, read from the chain itself by Argus (the execution layer for AI trading agents). Each answer reads the token balances the pool contract holds at a pinned block, prices them with Chainlink's on-chain USD feeds, and confirms the balances on a second, independent public RPC at the same block. No aggregator website is used. Reads Uniswap v2/v3, SushiSwap, PancakeSwap v3, Aerodrome (incl. Slipstream) and Curve-style pools, by address or by name such as "WETH/USDC 0.05% Uniswap v3".
+base_url: https://tradeargusio.xyz
+auth:
+  type: header
+  header_name: X-API-Key
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#on-chain-pool-liquidity-miner
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 5
+cache_ttl_sec: 15
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: pool must be at most 120 characters
+    param: pool
+    property: length
+    value_num: 120
+    operator: lte
+endpoints:
+  - path: /pool-liquidity
+    external_path: /telegraph/miner/pool-liquidity
+    method: GET
+    description: Total liquidity (reserves) in US dollars of one DEX pool on Ethereum, Base or Arbitrum, from the token balances the pool contract holds at a pinned block, priced with Chainlink on-chain feeds and confirmed on a second RPC. Returns liquidity_usd, the pool address, DEX, fee tier, each token's balance, price and value, the block number, confidence and explanation. A pool given by name resolves to the deepest matching pool and lists the others. Chains other than Ethereum, Base and Arbitrum, and tokens that can't be priced on-chain, are refused with a reason.
+    intents: [LIQUIDITY_DEPTH_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: pool
+            type: string
+            intents: ["*"]
+            description: "Pool contract address (0x...), or a name such as WETH/USDC, ETH-USDC 0.05% Uniswap v3, or WETH/USDC Aerodrome."
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "Chain of the pool: ethereum, base or arbitrum (chain ids 1, 8453 and 42161 also work)."
+intent_mapping:
+  LIQUIDITY_DEPTH_VERIFY_GENERAL:
+    endpoint: /pool-liquidity
+    input:
+      pool:
+        from: pool
+        how: "The pool's contract address if given, otherwise its name (token pair, plus fee tier and DEX if stated)."
+      chain:
+        from: chain
+        how: "Lowercase chain name: ethereum, base or arbitrum."
+    output:
+      liquidity_usd:
+        path: liquidity_usd
+        unit: US dollars
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - LIQUIDITY_DEPTH_VERIFY_GENERAL

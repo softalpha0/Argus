@@ -35,6 +35,11 @@ async function main() {
     minerStats = new MinerStats(db, scoped(config.env, 'telegraph-miner'), logger.child({ mod: 'telegraph-miner' }));
     await minerStats.init();
   }
+  let liquidityMinerStats: MinerStats | undefined;
+  if (config.liquidityMiner.enabled) {
+    liquidityMinerStats = new MinerStats(db, scoped(config.env, 'telegraph-liquidity-miner'), logger.child({ mod: 'telegraph-liquidity-miner' }));
+    await liquidityMinerStats.init();
+  }
   let telegraphLedger: TelegraphLedger | undefined;
   if (config.telegraph.mode !== 'off') {
     telegraphLedger = new TelegraphLedger(db, scoped(config.env, 'telegraph-checks'), logger.child({ mod: 'telegraph-ledger' }));
@@ -52,7 +57,7 @@ async function main() {
     x402Sales = new X402SalesLedger(db, scoped(config.env, 'x402-sales'), logger.child({ mod: 'x402-sales' }));
     await x402Sales.init();
   }
-  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, telegraphLedger, minerStats, x402Sales });
+  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, telegraphLedger, minerStats, liquidityMinerStats, x402Sales });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
 
