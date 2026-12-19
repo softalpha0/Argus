@@ -1,6 +1,6 @@
 {
   "intent": "LIQUIDITY_DEPTH_VERIFY_GENERAL",
-  "built_at": "2026-12-18T10:45:57.515Z",
+  "built_at": "2026-12-19T08:03:49.140Z",
   "rows": 32,
   "method": "truth read on-chain by server/src/telegraph/poolLiquidity.ts: pool token balances at a pinned block, Chainlink USD prices, balances confirmed on a second RPC",
   "survey": null,
@@ -10,26 +10,26 @@
       "pool": "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640",
       "dex": "Uniswap v3",
       "fee_bps": 5,
-      "block": 26656720,
-      "liquidity_usd": 53924810.02,
-      "confirmed_by_second_rpc": true
+      "block": 26663086,
+      "liquidity_usd": 58651552.72,
+      "confirmed_by_second_rpc": false
     },
     {
       "chain": "Ethereum",
       "pool": "0x8ad599c3A0ff1De082011EFDDc58f1908eb6e6D8",
       "dex": "Uniswap v3",
       "fee_bps": 30,
-      "block": 26656720,
-      "liquidity_usd": 68788412.49,
-      "confirmed_by_second_rpc": true
+      "block": 26663088,
+      "liquidity_usd": 72812025.99,
+      "confirmed_by_second_rpc": false
     },
     {
       "chain": "Ethereum",
       "pool": "0xE0554a476A092703abdB3Ef35c80e0D76d32939F",
       "dex": "Uniswap v3",
       "fee_bps": 1,
-      "block": 26656720,
-      "liquidity_usd": 2904354.62,
+      "block": 26663088,
+      "liquidity_usd": 3110381.7,
       "confirmed_by_second_rpc": true
     },
     {
@@ -37,8 +37,8 @@
       "pool": "0x7BeA39867e4169DBe237d55C8242a8f2fcDcc387",
       "dex": "Uniswap v3",
       "fee_bps": 100,
-      "block": 26656720,
-      "liquidity_usd": 619473.48,
+      "block": 26663088,
+      "liquidity_usd": 658634.62,
       "confirmed_by_second_rpc": true
     },
     {
@@ -46,8 +46,8 @@
       "pool": "0xB4e16d0168e52d35CaCD2c6185b44281Ec28C9Dc",
       "dex": "Uniswap v2",
       "fee_bps": null,
-      "block": 26656721,
-      "liquidity_usd": 15525191.4,
+      "block": 26663088,
+      "liquidity_usd": 16286618.98,
       "confirmed_by_second_rpc": true
     },
     {
@@ -55,8 +55,8 @@
       "pool": "0x397FF1542f962076d0BFE58eA045FfA2d347ACa0",
       "dex": "SushiSwap v2",
       "fee_bps": null,
-      "block": 26656721,
-      "liquidity_usd": 202420.35,
+      "block": 26663088,
+      "liquidity_usd": 212406.09,
       "confirmed_by_second_rpc": true
     },
     {
@@ -64,8 +64,8 @@
       "pool": "0x11b815efB8f581194ae79006d24E0d814B7697F6",
       "dex": "Uniswap v3",
       "fee_bps": 5,
-      "block": 26656721,
-      "liquidity_usd": 12469977.65,
+      "block": 26663088,
+      "liquidity_usd": 8079889.69,
       "confirmed_by_second_rpc": true
     },
     {
@@ -73,8 +73,8 @@
       "pool": "0x4585FE77225b41b697C938B018E2Ac67Ac5a20c0",
       "dex": "Uniswap v3",
       "fee_bps": 5,
-      "block": 26656721,
-      "liquidity_usd": 20131714.64,
+      "block": 26663088,
+      "liquidity_usd": 25449271.52,
       "confirmed_by_second_rpc": true
     },
     {
@@ -82,8 +82,8 @@
       "pool": "0xCBCdF9626bC03E24f779434178A73a0B4bad62eD",
       "dex": "Uniswap v3",
       "fee_bps": 30,
-      "block": 26656721,
-      "liquidity_usd": 24529788.8,
+      "block": 26663088,
+      "liquidity_usd": 26761453.87,
       "confirmed_by_second_rpc": true
     },
     {
@@ -91,8 +91,8 @@
       "pool": "0x99ac8cA7087fA4A2A1FB6357269965A2014ABc35",
       "dex": "Uniswap v3",
       "fee_bps": 30,
-      "block": 26656721,
-      "liquidity_usd": 14048602.59,
+      "block": 26663089,
+      "liquidity_usd": 14107960.48,
       "confirmed_by_second_rpc": true
     },
     {
@@ -100,8 +100,8 @@
       "pool": "0x5777d92f208679DB4b9778590Fa3CAB3aC9e2168",
       "dex": "Uniswap v3",
       "fee_bps": 1,
-      "block": 26656721,
-      "liquidity_usd": 864158.39,
+      "block": 26663088,
+      "liquidity_usd": 885326.19,
       "confirmed_by_second_rpc": true
     },
     {
@@ -109,8 +109,8 @@
       "pool": "0x3416cF6C708Da44DB2624D63ea0AAef7113527C6",
       "dex": "Uniswap v3",
       "fee_bps": 1,
-      "block": 26656721,
-      "liquidity_usd": 33219773.74,
+      "block": 26663088,
+      "liquidity_usd": 33191896.56,
       "confirmed_by_second_rpc": true
     },
     {
@@ -118,8 +118,8 @@
       "pool": "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7",
       "dex": "Curve-style",
       "fee_bps": null,
-      "block": 26656721,
-      "liquidity_usd": 160878190.74,
+      "block": 26663088,
+      "liquidity_usd": 160856422.74,
       "confirmed_by_second_rpc": true
     },
     {
@@ -127,8 +127,8 @@
       "pool": "0xA43fe16908251ee70EF74718545e4FE6C5cCEc9f",
       "dex": "Uniswap v2",
       "fee_bps": null,
-      "block": 26656721,
-      "liquidity_usd": 22149988.38,
+      "block": 26663088,
+      "liquidity_usd": 24686071.04,
       "confirmed_by_second_rpc": true
     },
     {
@@ -136,8 +136,8 @@
       "pool": "0x11950d141EcB863F01007AdD7D1A342041227b58",
       "dex": "Uniswap v3",
       "fee_bps": 30,
-      "block": 26656721,
-      "liquidity_usd": 2253191.77,
+      "block": 26663088,
+      "liquidity_usd": 2537237.45,
       "confirmed_by_second_rpc": true
     },
     {
@@ -145,8 +145,8 @@
       "pool": "0xd0b53D9277642d899DF5C87A3966A349A798F224",
       "dex": "Uniswap v3",
       "fee_bps": 5,
-      "block": 72001862,
-      "liquidity_usd": 4320328.19,
+      "block": 72385224,
+      "liquidity_usd": 4768039.13,
       "confirmed_by_second_rpc": true
     },
     {
@@ -154,8 +154,8 @@
       "pool": "0x6c561B446416E1A00E8E93E221854d6eA4171372",
       "dex": "Uniswap v3",
       "fee_bps": 30,
-      "block": 72001877,
-      "liquidity_usd": 68504067.12,
+      "block": 72385238,
+      "liquidity_usd": 71407492.08,
       "confirmed_by_second_rpc": true
     },
     {
@@ -163,17 +163,17 @@
       "pool": "0xcDAC0d6c6C59727a65F871236188350531885C43",
       "dex": "Aerodrome",
       "fee_bps": null,
-      "block": 72001867,
-      "liquidity_usd": 361147.56,
+      "block": 72385229,
+      "liquidity_usd": 378925.9,
       "confirmed_by_second_rpc": true
     },
     {
       "chain": "Base",
       "pool": "0xb2cc224c1c9feE385f8ad6a55b4d94E92359DC59",
       "dex": "Aerodrome Slipstream",
-      "fee_bps": 4.95,
-      "block": 72001871,
-      "liquidity_usd": 1749707.46,
+      "fee_bps": 1.69,
+      "block": 72385232,
+      "liquidity_usd": 1903666.71,
       "confirmed_by_second_rpc": true
     },
     {
@@ -181,8 +181,8 @@
       "pool": "0x88A43bbDF9D098eEC7bCEda4e2494615dfD9bB9C",
       "dex": "Uniswap v2",
       "fee_bps": null,
-      "block": 72001874,
-      "liquidity_usd": 1034331.91,
+      "block": 72385235,
+      "liquidity_usd": 1085485.5,
       "confirmed_by_second_rpc": true
     },
     {
@@ -190,17 +190,17 @@
       "pool": "0xfBB6Eed8e7aa03B138556eeDaF5D271A5E1e43ef",
       "dex": "Uniswap v3",
       "fee_bps": 5,
-      "block": 72001881,
-      "liquidity_usd": 4018085.62,
+      "block": 72385242,
+      "liquidity_usd": 4397706.44,
       "confirmed_by_second_rpc": true
     },
     {
       "chain": "Base",
       "pool": "0x70aCDF2Ad0bf2402C957154f944c19Ef4e1cbAE1",
       "dex": "Aerodrome Slipstream",
-      "fee_bps": 25.65,
-      "block": 72001884,
-      "liquidity_usd": 1233924.33,
+      "fee_bps": 25,
+      "block": 72385244,
+      "liquidity_usd": 1323412.06,
       "confirmed_by_second_rpc": true
     },
     {
@@ -208,8 +208,8 @@
       "pool": "0xC6962004f452bE9203591991D15f6b388e09E8D0",
       "dex": "Uniswap v3",
       "fee_bps": 5,
-      "block": 534443017,
-      "liquidity_usd": 17837584.86,
+      "block": 534715221,
+      "liquidity_usd": 19477246.29,
       "confirmed_by_second_rpc": true
     },
     {
@@ -217,8 +217,8 @@
       "pool": "0xc473e2aEE3441BF9240Be85eb122aBB059A3B57c",
       "dex": "Uniswap v3",
       "fee_bps": 30,
-      "block": 534443019,
-      "liquidity_usd": 2427426.87,
+      "block": 534715223,
+      "liquidity_usd": 2652793.9,
       "confirmed_by_second_rpc": true
     },
     {
@@ -226,8 +226,8 @@
       "pool": "0x641C00A822e8b671738d32a431a4Fb6074E5c79d",
       "dex": "Uniswap v3",
       "fee_bps": 5,
-      "block": 534443021,
-      "liquidity_usd": 3333422.46,
+      "block": 534715225,
+      "liquidity_usd": 3645087.63,
       "confirmed_by_second_rpc": true
     },
     {
@@ -235,8 +235,8 @@
       "pool": "0x2f5e87C9312fa29aed5c179E456625D79015299c",
       "dex": "Uniswap v3",
       "fee_bps": 5,
-      "block": 534443022,
-      "liquidity_usd": 13242193.71,
+      "block": 534715227,
+      "liquidity_usd": 13075100.63,
       "confirmed_by_second_rpc": true
     },
     {
@@ -244,8 +244,8 @@
       "pool": "0xC31E54c7a869B9FcBEcc14363CF510d1c41fa443",
       "dex": "Uniswap v3",
       "fee_bps": 5,
-      "block": 534443025,
-      "liquidity_usd": 507037.29,
+      "block": 534715229,
+      "liquidity_usd": 542827.68,
       "confirmed_by_second_rpc": true
     },
     {
@@ -253,8 +253,8 @@
       "pool": "0xbE3aD6a5669Dc0B8b12FeBC03608860C31E2eef6",
       "dex": "Uniswap v3",
       "fee_bps": 1,
-      "block": 534443029,
-      "liquidity_usd": 663994.9,
+      "block": 534715231,
+      "liquidity_usd": 663452.75,
       "confirmed_by_second_rpc": true
     }
   ]
