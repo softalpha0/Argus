@@ -112,6 +112,7 @@ const minerWith = (primary: Answers, second: Answers | null = primary) =>
   new PoolLiquidityMiner({
     now: () => NOW,
     rpcs: () => [fakeRpc('https://rpc-a.example', primary), ...(second ? [fakeRpc('https://rpc-b.example', second)] : [])],
+    index: null,
   });
 const ok = (r: { status: number; body: unknown }) => {
   expect(r.status).toBe(200);
@@ -224,7 +225,7 @@ describe('PoolLiquidityMiner', () => {
 
   it('caches an answer for a few seconds', async () => {
     const rpc = fakeRpc('https://rpc-a.example', chainState());
-    const m = new PoolLiquidityMiner({ now: () => NOW, rpcs: () => [rpc] });
+    const m = new PoolLiquidityMiner({ now: () => NOW, rpcs: () => [rpc], index: null });
     await m.quote(V3_POOL, 'ethereum');
     const n = rpc.calls.length;
     await m.quote(V3_POOL.toLowerCase(), 'Ethereum');

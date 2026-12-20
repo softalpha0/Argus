@@ -425,6 +425,19 @@ On 30 Nov the endpoint's answers were within 15 to 24 bps of CoinGecko spot for 
 
 **Hackathon entry.** Miners are entered through Telegraph's signed submission API, not the website form. `npm run hackathon:miner -w server` opens a local page with one Sign button for the wallet that registered miner 6262 (MetaMask signs the exact message), checks the signature locally against that wallet, and sends the entry (`-- --dry-run` shows every answer first; `-- --edit ID` updates it). No private key is used. **Submitted on 6 Dec 2026** (Track MINER, item 6262, entry `747bb9a5-bae8-4e82-aee2-665d2015ffeb`).
 
+## On-chain pool liquidity miner
+
+Season II Part 2, mission #189 (Exchange). A second Telegraph miner, for `LIQUIDITY_DEPTH_VERIFY_GENERAL`: the total liquidity in US dollars of one DEX pool. YAML: [`telegraph/miner-liquidity.yaml`](telegraph/miner-liquidity.yaml), served at `/telegraph/miner-liquidity.yaml`. Code: `server/src/telegraph/poolLiquidity.ts` and `server/src/telegraph/poolIndex.ts`.
+
+- **Endpoint:** `GET /telegraph/miner/pool-liquidity?pool=…&chain=…` with the header `X-API-Key`. `pool` is a pool address or a name such as `WETH/USDC 0.05% Uniswap v3` or `Aerodrome DEGEN/WETH`.
+- **On-chain first (Ethereum, Base, Arbitrum):** Argus finds the pool through the DEX factories (Uniswap v2/v3, SushiSwap, PancakeSwap v3, Aerodrome and Slipstream, Curve-style), reads the token balances the pool contract holds at a pinned block, prices them with Chainlink's on-chain USD feeds, and confirms the balances on a second, independent RPC at the same block. Confidence up to 1. If the two RPCs disagree, it refuses instead of answering.
+- **Pool index fallback:** for Solana, Avalanche, BNB Chain, Polygon and OP Mainnet, and for tokens with no on-chain price feed (such as DEGEN, BRETT or LDO), the answer comes from the DexScreener pool index. Token symbols are first resolved to addresses with CoinGecko's token lists, so a look-alike token that copies a symbol (and often fakes its liquidity) is never picked. These answers name their source and carry confidence 0.8.
+- **Refusals:** a pool that can't be found on the named DEX, or a chain neither method covers, gets a 4xx with the reason. Never a guess.
+
+**Registration.** Registration `6498` (19 Dec 2026) was rejected on 20 Dec: Telegraph's three test questions were `Aerodrome DEGEN/WETH` on Base, `WETH/LDO Uniswap V2` on Ethereum and a Solana Orca pool, and the first version only knew a fixed list of tokens on three chains, so it refused all three. The pool index fallback was added for exactly that; the same three questions now return the right pools (Aerodrome DEGEN/WETH `0x2C49…aBf3`, the Uniswap v2 LDO/WETH pair `0x454F…7B13`, and the Orca JupSOL/JitoSOL pool). Status: `GET https://devnode.telegraphprotocol.com/api/miners/6498`.
+
+**Evaluation pool material.** `telegraph/eval/liquidity-depth-verify.jsonl` holds 32 preference pairs for this intent (16 Ethereum, 8 Base, 6 Arbitrum, 2 wrong-chain cases), each with the truth read on-chain by this miner and a confidently wrong answer of the kinds miners actually give (24h volume, ±2% depth, a whole-DEX TVL, one token's side, cents read as dollars). Built by `npm run telegraph:eval-material -w server`. Uploaded on 20 Dec 2026: 32 stored, 0 refused.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

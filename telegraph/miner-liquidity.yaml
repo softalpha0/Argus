@@ -4,7 +4,7 @@ id: 7311043
 slug: argus-pool-liquidity
 protocol: generic
 name: Argus On-Chain Pool Liquidity
-description: Total liquidity in US dollars of a DEX pool on Ethereum, Base or Arbitrum, read from the chain itself by Argus (the execution layer for AI trading agents). Each answer reads the token balances the pool contract holds at a pinned block, prices them with Chainlink's on-chain USD feeds, and confirms the balances on a second, independent public RPC at the same block. No aggregator website is used. Reads Uniswap v2/v3, SushiSwap, PancakeSwap v3, Aerodrome (incl. Slipstream) and Curve-style pools, by address or by name such as "WETH/USDC 0.05% Uniswap v3".
+description: Total liquidity in US dollars of a DEX pool, by address or by name such as "WETH/USDC 0.05% Uniswap v3" or "Aerodrome DEGEN/WETH", from Argus (the execution layer for AI trading agents). On Ethereum, Base and Arbitrum it reads the pool from the chain itself - the token balances the pool contract holds at a pinned block, priced with Chainlink's on-chain USD feeds and confirmed on a second, independent RPC (confidence up to 1). For other chains (Solana, Avalanche, BNB Chain, Polygon, OP Mainnet) and for tokens without an on-chain price feed, it falls back to the DexScreener pool index, with token symbols resolved through CoinGecko's token lists so look-alike scam tokens are never picked; those answers name their source and carry confidence 0.8. A pool that can't be found is refused with the reason, never guessed.
 base_url: https://tradeargusio.xyz
 auth:
   type: header
@@ -28,7 +28,7 @@ endpoints:
   - path: /pool-liquidity
     external_path: /telegraph/miner/pool-liquidity
     method: GET
-    description: Total liquidity (reserves) in US dollars of one DEX pool on Ethereum, Base or Arbitrum, from the token balances the pool contract holds at a pinned block, priced with Chainlink on-chain feeds and confirmed on a second RPC. Returns liquidity_usd, the pool address, DEX, fee tier, each token's balance, price and value, the block number, confidence and explanation. A pool given by name resolves to the deepest matching pool and lists the others. Chains other than Ethereum, Base and Arbitrum, and tokens that can't be priced on-chain, are refused with a reason.
+    description: Total liquidity (reserves) in US dollars of one DEX pool. On Ethereum, Base and Arbitrum it is read on-chain (token balances at a pinned block, Chainlink prices, confirmed on a second RPC); on Solana, Avalanche, BNB Chain, Polygon and OP Mainnet, and for tokens with no on-chain price feed, it comes from the DexScreener pool index (confidence 0.8, source named). Returns liquidity_usd, the pool address, DEX, the tokens, confidence and an explanation of how the figure was obtained. A pool given by name resolves to the deepest matching pool on the named DEX and lists the others. Pools that can't be found are refused with a reason.
     intents: [LIQUIDITY_DEPTH_VERIFY_GENERAL]
     params:
       query:
@@ -36,21 +36,21 @@ endpoints:
           - name: pool
             type: string
             intents: ["*"]
-            description: "Pool contract address (0x...), or a name such as WETH/USDC, ETH-USDC 0.05% Uniswap v3, or WETH/USDC Aerodrome."
+            description: "Pool address (0x... on EVM chains, base58 on Solana), or a name such as WETH/USDC, ETH-USDC 0.05% Uniswap v3, Aerodrome DEGEN/WETH or SOL/USDC Raydium."
           - name: chain
             type: string
             intents: ["*"]
-            description: "Chain of the pool: ethereum, base or arbitrum (chain ids 1, 8453 and 42161 also work)."
+            description: "Chain of the pool: ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism (chain ids such as 1, 8453, 42161 and 43114 also work)."
 intent_mapping:
   LIQUIDITY_DEPTH_VERIFY_GENERAL:
     endpoint: /pool-liquidity
     input:
       pool:
         from: pool
-        how: "The pool's contract address if given, otherwise its name (token pair, plus fee tier and DEX if stated)."
+        how: "The pool's address if given, otherwise its name: the token pair, plus the DEX, version and fee tier if stated."
       chain:
         from: chain
-        how: "Lowercase chain name: ethereum, base or arbitrum."
+        how: "Lowercase chain name: ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism."
     output:
       liquidity_usd:
         path: liquidity_usd

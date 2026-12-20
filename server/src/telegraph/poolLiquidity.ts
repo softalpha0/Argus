@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import { createPublicClient, http, parseAbi, type Abi, type Address } from 'viem';
 import { arbitrum, base, mainnet } from 'viem/chains';
 import { makeRateLimiter, sameKey, type MinerStats } from './miner.js';
+import { PoolIndex, type IndexedAnswer } from './poolIndex.js';
 
 /**
  * Argus as a Telegraph miner for LIQUIDITY_DEPTH_VERIFY_GENERAL: the total liquidity (reserves) in US dollars of a
@@ -532,7 +533,8 @@ export interface LiquidityAnswer {
   other_matches?: { pool: Address; dex: string; fee_bps: number | null; liquidity_usd: number }[];
 }
 
-type Result = { status: number; body: LiquidityAnswer | { error: string } };
+/** `final` marks a refusal that must stand (the chain gave conflicting data), so no other source is tried. */
+type Result = { status: number; body: LiquidityAnswer | IndexedAnswer | { error: string }; final?: true };
 
 /** Fee in basis points -> "0.05%". */
 const pct = (bps: number | null) => (bps === null ? '' : ` ${Number((bps / 100).toPrecision(4))}%`);
@@ -545,8 +547,11 @@ export class PoolLiquidityMiner {
   private readonly rpcsFor: (chain: ChainSettings['key']) => ChainRpc[];
   private cache = new Map<string, { at: number; result: Result }>();
 
-  constructor(opts: { rpcs?: (chain: ChainSettings['key']) => ChainRpc[]; now?: () => number; cacheMs?: number } = {}) {
+  private readonly index: PoolIndex | null;
+
+  constructor(opts: { rpcs?: (chain: ChainSettings['key']) => ChainRpc[]; now?: () => number; cacheMs?: number; index?: PoolIndex | null } = {}) {
     this.now = opts.now ?? Date.now;
+    this.index = opts.index === undefined ? new PoolIndex({ now: this.now }) : opts.index;
     this.rpcsFor = opts.rpcs ?? ((c) => CHAINS[c].rpcs.map((u) => viemRpc(c, u)));
     this.cacheMs = opts.cacheMs ?? 15_000;
   }
@@ -554,23 +559,35 @@ export class PoolLiquidityMiner {
   private readonly cacheMs: number;
 
   async quote(poolRaw: unknown, chainRaw: unknown): Promise<Result> {
-    const chainKey = normalizeChain(chainRaw);
-    if (!chainKey) {
-      return { status: 400, body: { error: `Argus reads pools on Ethereum, Base and Arbitrum; "${String(chainRaw ?? '')}" is not one of them` } };
-    }
     const pool = typeof poolRaw === 'string' ? poolRaw.trim() : '';
     if (!pool) return { status: 400, body: { error: 'pool is required: a pool address (0x…) or a name such as "WETH/USDC 0.05% Uniswap v3"' } };
     if (pool.length > 120) return { status: 400, body: { error: 'pool must be at most 120 characters' } };
-    if (POOL_ID_RE.test(pool)) {
-      return { status: 422, body: { error: 'That is a 32-byte pool id (Uniswap v4 or Balancer). Argus reads pools that are their own contracts (Uniswap v2/v3, Aerodrome, Curve-style); v4 and Balancer pools are not supported yet' } };
-    }
-    const key = `${chainKey}:${pool.toLowerCase()}`;
+    const chainKey = normalizeChain(chainRaw);
+    const key = `${chainKey ?? String(chainRaw ?? '').trim().toLowerCase()}:${pool.toLowerCase()}`;
     const hit = this.cache.get(key);
     if (hit && this.now() - hit.at < this.cacheMs) return hit.result;
-    const result = await this.measure(chainKey, pool);
+    let result: Result;
+    if (!chainKey) {
+      result = await this.fromIndex(pool, chainRaw, `Argus reads pools on-chain on Ethereum, Base and Arbitrum; "${String(chainRaw ?? '')}" is not one of them.`, null);
+    } else if (POOL_ID_RE.test(pool)) {
+      const refusal: Result = { status: 422, body: { error: 'That is a 32-byte pool id (Uniswap v4 or Balancer). Argus reads pools that are their own contracts (Uniswap v2/v3, Aerodrome, Curve-style) on-chain; v4 and Balancer pools are not supported yet' } };
+      result = await this.fromIndex(pool, chainRaw, 'The pool is a Uniswap v4 or Balancer pool id, which Argus does not read on-chain.', refusal);
+    } else {
+      const onChain = await this.measure(chainKey, pool);
+      result = onChain.status === 200 || onChain.final ? onChain : await this.fromIndex(pool, chainRaw, `Argus's own on-chain read could not answer: ${(onChain.body as { error: string }).error}.`, onChain);
+    }
     if (result.status === 200) this.cache.set(key, { at: this.now(), result });
     if (this.cache.size > 500) this.cache.clear();
     return result;
+  }
+
+  /** The index fallback; when it can't answer either, the on-chain refusal (if any) is the clearer reason. */
+  private async fromIndex(pool: string, chainRaw: unknown, why: string, onChain: Result | null): Promise<Result> {
+    if (!this.index) return onChain ?? { status: 400, body: { error: `Argus reads pools on Ethereum, Base and Arbitrum; "${String(chainRaw ?? '')}" is not one of them` } };
+    const r = await this.index.quote(pool, chainRaw, why);
+    if (r.ok) return { status: 200, body: r.answer };
+    if (!onChain) return { status: r.status, body: { error: r.error } };
+    return { status: onChain.status, body: { error: `${(onChain.body as { error: string }).error}. The pool index could not answer either: ${r.error}` } };
   }
 
   private async measure(chainKey: ChainSettings['key'], pool: string): Promise<Result> {
@@ -638,7 +655,7 @@ export class PoolLiquidityMiner {
           confirmed = true;
           secondNote = `the balances match exactly on a second, independent RPC (${new URL(second.url).host}) at the same block`;
         } else {
-          return { status: 503, body: { error: `Two ${chain.name} RPCs disagree on this pool's balances at block ${block}; not reporting a figure that can't be confirmed` } };
+          return { status: 503, final: true, body: { error: `Two ${chain.name} RPCs disagree on this pool's balances at block ${block}; not reporting a figure that can't be confirmed` } };
         }
       } else secondNote = 'the second RPC did not answer, so the balances were read from one RPC only';
     }
