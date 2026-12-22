@@ -24,6 +24,29 @@ limitations:
     property: length
     value_num: 120
     operator: lte
+input_schema:
+  type: object
+  required: [asset]
+  properties:
+    asset:
+      type: string
+      maxLength: 120
+      description: "Company, token or market: an ASX company name or code (Woolworths Group, WOW.AX), a brand (Bunnings), a token (ETH) or a company listed elsewhere (Apple)."
+output_schema:
+  type: object
+  properties:
+    asset: { type: string }
+    kind: { type: string, enum: [asx, equity, crypto] }
+    ticker: { type: string }
+    company: { type: string }
+    exchange: { type: string }
+    market_cap_usd: { type: number }
+    volume_24h_usd: { type: number }
+    metrics: { type: string }
+    as_of: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
 endpoints:
   - path: /asx-financial
     external_path: /telegraph/miner/asx-financial
