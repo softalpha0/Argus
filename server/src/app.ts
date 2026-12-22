@@ -30,6 +30,7 @@ import { registerTelegraph } from './api/telegraph.js';
 import type { TelegraphLedger } from './telegraph/Ledger.js';
 import { MinerStats, StrikePriceMiner, registerMiner } from './telegraph/miner.js';
 import { PoolLiquidityMiner, registerPoolLiquidityMiner } from './telegraph/poolLiquidity.js';
+import { AsxFinancialMiner, registerAsxFinancialMiner } from './telegraph/asxFinancial.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -59,6 +60,8 @@ export interface AppDeps {
   liquidityMinerStats?: MinerStats;
   /** Injected in tests so no real RPC is called. */
   poolLiquidityMiner?: PoolLiquidityMiner;
+  asxMinerStats?: MinerStats;
+  asxMiner?: AsxFinancialMiner;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -171,6 +174,21 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
       apiKey: config.liquidityMiner.apiKey,
       yaml,
       stats: opts.liquidityMinerStats ?? null,
+      logger: app.log as never,
+    });
+  }
+
+  if (config.asxMiner.enabled) {
+    let yaml: string | null = null;
+    try {
+      yaml = fs.readFileSync(path.resolve(here, '../../telegraph/miner-asx.yaml'), 'utf8');
+    } catch {
+      /* not shipped */
+    }
+    registerAsxFinancialMiner(app, opts.asxMiner ?? new AsxFinancialMiner(), {
+      apiKey: config.asxMiner.apiKey,
+      yaml,
+      stats: opts.asxMinerStats ?? null,
       logger: app.log as never,
     });
   }

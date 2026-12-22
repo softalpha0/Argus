@@ -68,6 +68,8 @@ export interface Config {
   telegraphMiner: { enabled: boolean; apiKey: string | null; restUrl: string };
   /** Argus's second miner: on-chain DEX pool liquidity (LIQUIDITY_DEPTH_VERIFY_GENERAL) on Ethereum, Base and Arbitrum. */
   liquidityMiner: { enabled: boolean; apiKey: string | null };
+  /** Argus's third miner: FINANCIAL_DATA_GENERAL for ASX-listed companies. */
+  asxMiner: { enabled: boolean; apiKey: string | null };
   /** The risk check sold per request over x402 (Base Sepolia and/or Solana devnet), or null when off. */
   x402Sell: X402SellSettings | null;
 }
@@ -255,6 +257,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       enabled: !['0', 'false', 'no', 'off'].includes((env.TELEGRAPH_LIQUIDITY_MINER ?? '').trim().toLowerCase()),
       // Its own key once Telegraph installs one for this registration; until then the price miner's key.
       apiKey: env.TELEGRAPH_LIQUIDITY_MINER_API_KEY?.trim() || env.TELEGRAPH_MINER_API_KEY?.trim() || null,
+    },
+    asxMiner: {
+      enabled: !['0', 'false', 'no', 'off'].includes((env.TELEGRAPH_ASX_MINER ?? '').trim().toLowerCase()),
+      // Its own key once Telegraph installs one for this registration; until then the price miner's key.
+      apiKey: env.TELEGRAPH_ASX_MINER_API_KEY?.trim() || env.TELEGRAPH_MINER_API_KEY?.trim() || null,
     },
   };
 }

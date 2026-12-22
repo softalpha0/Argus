@@ -434,9 +434,35 @@ Season II Part 2, mission #189 (Exchange). A second Telegraph miner, for `LIQUID
 - **Pool index fallback:** for Solana, Avalanche, BNB Chain, Polygon and OP Mainnet, and for tokens with no on-chain price feed (such as DEGEN, BRETT or LDO), the answer comes from the DexScreener pool index. Token symbols are first resolved to addresses with CoinGecko's token lists, so a look-alike token that copies a symbol (and often fakes its liquidity) is never picked. These answers name their source and carry confidence 0.8.
 - **Refusals:** a pool that can't be found on the named DEX, or a chain neither method covers, gets a 4xx with the reason. Never a guess.
 
-**Registration.** Registration `6498` (19 Dec 2026) was rejected on 20 Dec: Telegraph's three test questions were `Aerodrome DEGEN/WETH` on Base, `WETH/LDO Uniswap V2` on Ethereum and a Solana Orca pool, and the first version only knew a fixed list of tokens on three chains, so it refused all three. The pool index fallback was added for exactly that; the same three questions now return the right pools (Aerodrome DEGEN/WETH `0x2C49…aBf3`, the Uniswap v2 LDO/WETH pair `0x454F…7B13`, and the Orca JupSOL/JitoSOL pool). Status: `GET https://devnode.telegraphprotocol.com/api/miners/6498`.
+**Registration.** Registration `6498` (19 Dec 2026) was rejected on 20 Dec: Telegraph's three test questions were `Aerodrome DEGEN/WETH` on Base, `WETH/LDO Uniswap V2` on Ethereum and a Solana Orca pool, and the first version only knew a fixed list of tokens on three chains, so it refused all three. The pool index fallback was added for exactly that; the same three questions now return the right pools (Aerodrome DEGEN/WETH `0x2C49…aBf3`, the Uniswap v2 LDO/WETH pair `0x454F…7B13`, and the Orca JupSOL/JitoSOL pool). It was re-registered as `6666` on 20 Dec, which passed validation on 22 Dec (3 asked, 3 answered, 3 passed) and is live and routable. Status: `GET https://devnode.telegraphprotocol.com/api/miners/6666`.
 
 **Evaluation pool material.** `telegraph/eval/liquidity-depth-verify.jsonl` holds 32 preference pairs for this intent (16 Ethereum, 8 Base, 6 Arbitrum, 2 wrong-chain cases), each with the truth read on-chain by this miner and a confidently wrong answer of the kinds miners actually give (24h volume, ±2% depth, a whole-DEX TVL, one token's side, cents read as dollars). Built by `npm run telegraph:eval-material -w server`. Uploaded on 20 Dec 2026: 32 stored, 0 refused.
+
+## ASX market data miner
+
+Season II Part 2, mission #189 (Exchange), built for the "Follow the Money" part of Telegraph Cascade. A third Telegraph miner, for `FINANCIAL_DATA_GENERAL`, specialised in companies listed on the Australian Securities Exchange. YAML: [`telegraph/miner-asx.yaml`](telegraph/miner-asx.yaml), served at `/telegraph/miner-asx.yaml`. Code: `server/src/telegraph/asxFinancial.ts`.
+
+- **Endpoint:** `GET /telegraph/miner/asx-financial?asset=…` with the header `X-API-Key`. `asset` is a company name or ASX code: `Woolworths Group`, `NAB`, `WOW.AX`, `ASX: QAN`.
+- **Graded figures:** `market_cap_usd` and `volume_24h_usd`, from the ASX's own market data (asx.com.au), converted at the live AUD/USD rate.
+- **`metrics`:**
+  - the share-price change over 1, 5 and 20 trading days, next to the S&P/ASX 200 over the same days;
+  - the largest one-day fall of the last 30 trading days, with its date;
+  - recent price-sensitive or cyber-incident ASX announcements, with dates.
+
+  It reports moves, never their cause.
+- **Brands:** a well-known unlisted brand is answered for its listed owner, and the answer says so: Bunnings, Kmart and Officeworks for Wesfarmers, Big W for Woolworths, Optus for Singtel.
+- **Off the ASX:** top-100 tokens come from CoinGecko, and shares listed elsewhere from Yahoo Finance (price times the shares on issue in the latest report). The company name must match the question. These answers carry confidence 0.8 and name their source.
+- **Refusals:** an asset none of these sources can find gets a 404 with the reason, and a missing exchange rate a 503. Never a guess.
+
+Example (22 Dec 2026): `Woolworths Group`
+- market cap A$44.10B (US$28.68B at AUD/USD 0.6504);
+- down 14.71% over 20 trading days while the ASX 200 rose 1.88%;
+- largest one-day fall -4.72% on 14 Dec;
+- ASX announcement "Further update on criminal cyber incidents" on 16 Dec.
+
+`Bunnings` answers for Wesfarmers, which filed "Wesfarmers cyber security update" on 10 and 14 Dec.
+
+**Registration.** Not registered yet.
 
 ## Run it yourself
 

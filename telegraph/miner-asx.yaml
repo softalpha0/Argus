@@ -1,0 +1,67 @@
+version: "1"
+kind: miner
+id: 7311051
+slug: argus-asx-financial
+protocol: generic
+name: Argus ASX Market Data
+description: "Market cap and trading volume in US dollars for companies listed on the Australian Securities Exchange, from the ASX's own market data (asx.com.au) converted at the live AUD/USD rate, by Argus (the execution layer for AI trading agents). Each answer also reports how the share price moved over 1, 5 and 20 trading days next to the S&P/ASX 200 over the same days, the largest one-day fall of the last 30 trading days, and the company's recent price-sensitive or cyber-incident ASX announcements, with dates. It reports the moves, never their cause. Well-known unlisted brands are answered for their listed owner and say so (Bunnings, Kmart and Officeworks for Wesfarmers; Optus for Singtel). Assets off the ASX are still answered, with the source named and confidence 0.8: top-100 tokens from CoinGecko, and shares listed elsewhere from Yahoo Finance (price times the shares on issue in the latest report). Anything it can't find is refused with the reason, never guessed."
+base_url: https://tradeargusio.xyz
+auth:
+  type: header
+  header_name: X-API-Key
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#asx-market-data-miner
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 5
+cache_ttl_sec: 60
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: asset must be at most 120 characters
+    param: asset
+    property: length
+    value_num: 120
+    operator: lte
+endpoints:
+  - path: /asx-financial
+    external_path: /telegraph/miner/asx-financial
+    method: GET
+    description: "Market cap and 24h trading volume in US dollars for an ASX-listed company, by name or ASX code (e.g. \"Woolworths Group\", \"WOW\", \"WOW.AX\"), from the ASX's market data at the live AUD/USD rate. metrics adds the share-price moves over 1, 5 and 20 trading days against the S&P/ASX 200, the largest one-day fall of the last 30 trading days, and recent price-sensitive or cyber-incident ASX announcements. Top-100 tokens (CoinGecko) and shares listed outside the ASX (Yahoo Finance) are answered too, with confidence 0.8 and the source named. Returns confidence and an explanation of where each figure came from."
+    intents: [FINANCIAL_DATA_GENERAL]
+    params:
+      query:
+        required:
+          - name: asset
+            type: string
+            intents: ["*"]
+            description: "Company, token or market: an ASX company name or code such as Woolworths Group, NAB or WOW.AX; a brand such as Bunnings (answered for its listed owner); a token such as ETH; or a company listed elsewhere such as Apple."
+intent_mapping:
+  FINANCIAL_DATA_GENERAL:
+    endpoint: /asx-financial
+    input:
+      asset:
+        from: asset
+        how: "The company, ticker, token or market named in the question, as written (e.g. Woolworths Group, WOW.AX, Bunnings, ETH)."
+    output:
+      asset:
+        path: asset
+      market_cap_usd:
+        path: market_cap_usd
+        unit: US dollars
+      volume_24h_usd:
+        path: volume_24h_usd
+        unit: US dollars
+      metrics:
+        path: metrics
+      as_of:
+        path: as_of
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - FINANCIAL_DATA_GENERAL
