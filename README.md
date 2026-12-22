@@ -462,7 +462,7 @@ Example (22 Dec 2026): `Woolworths Group`
 
 `Bunnings` answers for Wesfarmers, which filed "Wesfarmers cyber security update" on 10 and 14 Dec.
 
-**Registration.** Not registered yet.
+**Registration.** Registered on 22 Dec 2026 as `6894` (slug `argus-asx-financial`), waiting for Telegraph's validation. Status: `GET https://devnode.telegraphprotocol.com/api/miners/6894`.
 
 ## Run it yourself
 
