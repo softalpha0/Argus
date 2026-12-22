@@ -436,6 +436,12 @@ Season II Part 2, mission #189 (Exchange). A second Telegraph miner, for `LIQUID
 
 **Registration.** Registration `6498` (19 Dec 2026) was rejected on 20 Dec: Telegraph's three test questions were `Aerodrome DEGEN/WETH` on Base, `WETH/LDO Uniswap V2` on Ethereum and a Solana Orca pool, and the first version only knew a fixed list of tokens on three chains, so it refused all three. The pool index fallback was added for exactly that; the same three questions now return the right pools (Aerodrome DEGEN/WETH `0x2C49…aBf3`, the Uniswap v2 LDO/WETH pair `0x454F…7B13`, and the Orca JupSOL/JitoSOL pool). It was re-registered as `6666` on 20 Dec, which passed validation on 22 Dec (3 asked, 3 answered, 3 passed) and is live and routable. Status: `GET https://devnode.telegraphprotocol.com/api/miners/6666`.
 
+**Paid sale (evidence).** On 22 Dec 2026 a paid Telegraph ask went straight to miner `6666` through the Telegraph MCP (`telegraph_ask_miner`), for `WETH/LDO Uniswap V2` on Ethereum.
+- Answer: the Uniswap v2 pair `0x454F…7B13` holds $6,962.45 (17,359 LDO + 2.3642 WETH), with confidence 0.8. LDO has no on-chain price feed in the miner, so the figure came from the DexScreener index, and the answer says so.
+- Cost: $0.01 (10,000 µUSDC, escrow rail, epoch 249).
+- Receipt `0x093c230f29e33951c8235aeefb0bf6feaaa13c840f276cbf38c61b8111dc3499`
+- Signal `0x4888022d180ff57882461c15520fa72b846bd940ce065de9f1191359c71812ab`, which anyone can look up at `GET https://devnode.telegraphprotocol.com/engine/v1/signal/{signal_hash}`.
+
 **Evaluation pool material.** `telegraph/eval/liquidity-depth-verify.jsonl` holds 32 preference pairs for this intent (16 Ethereum, 8 Base, 6 Arbitrum, 2 wrong-chain cases), each with the truth read on-chain by this miner and a confidently wrong answer of the kinds miners actually give (24h volume, ±2% depth, a whole-DEX TVL, one token's side, cents read as dollars). Built by `npm run telegraph:eval-material -w server`. Uploaded on 20 Dec 2026: 32 stored, 0 refused.
 
 ## ASX market data miner
