@@ -468,7 +468,7 @@ Example (22 Dec 2026): `Woolworths Group`
 
 `Bunnings` answers for Wesfarmers, which filed "Wesfarmers cyber security update" on 10 and 14 Dec.
 
-**Registration.** Registered on 22 Dec 2026 as `6894` (slug `argus-asx-financial`), waiting for Telegraph's validation. Status: `GET https://devnode.telegraphprotocol.com/api/miners/6894`.
+**Registration.** The first registration (`6894`, 22 Dec 2026) was rejected: it couldn't answer questions written as "Apple (AAPL)". That's fixed, and the miner was registered again on 23 Dec 2026 as `7063` (slug `argus-asx-market-data`, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`), waiting for Telegraph's validation. Status: `GET https://devnode.telegraphprotocol.com/api/miners/7063`.
 
 ## Run it yourself
 
