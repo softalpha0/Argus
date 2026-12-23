@@ -30,8 +30,8 @@ function fakeFetch(routes: Record<string, { status?: number; body: unknown }>, c
 }
 
 const ASX = {
-  '/companies/WOW/header': { body: { data: { symbol: 'WOW', displayName: 'WOOLWORTHS GROUP LIMITED', priceLast: 36, marketCap: 44_000_000_000, volume: 2_000_000 } } },
-  '/companies/WES/header': { body: { data: { symbol: 'WES', displayName: 'WESFARMERS LIMITED', priceLast: 74, marketCap: 84_000_000_000, volume: 900_000 } } },
+  '/companies/WOW/header': { body: { data: { symbol: 'WOW', displayName: 'WOOLWORTHS GROUP LIMITED', securityType: 1, priceLast: 36, marketCap: 44_000_000_000, volume: 2_000_000 } } },
+  '/companies/WES/header': { body: { data: { symbol: 'WES', displayName: 'WESFARMERS LIMITED', securityType: 1, priceLast: 74, marketCap: 84_000_000_000, volume: 900_000 } } },
   '/companies/ZZZ/header': { status: 400, body: { error: { code: 400, message: 'Bad Request: Symbol not found' } } },
   '/companies/WOW/announcements': {
     body: {
@@ -46,13 +46,14 @@ const ASX = {
     },
   },
   '/companies/WES/announcements': { body: { data: { items: [] } } },
-  'search/predictive?searchText=woolworths': { body: { data: { items: [{ symbol: 'WOW', issueType: 'CS', securityType: 1 }] } } },
+  'search/predictive?searchText=woolworths': { body: { data: { items: [{ symbol: 'WOW', displayName: 'WOOLWORTHS GROUP LIMITED', issueType: 'CS', securityType: 1 }] } } },
   'search/predictive?searchText=': { body: { data: {} } },
   '/AUDUSD=X': { body: { chart: { result: [{ meta: { regularMarketPrice: 0.65 } }] } } },
   '/WOW.AX?': { body: chart(wowCloses) },
   '/WES.AX?': { body: chart(idxCloses.map(() => 74)) },
   '/%5EAXJO?': { body: chart(idxCloses) },
-  'coingecko.com/api/v3/search?query=': { body: { coins: [] } },
+  'coingecko.com/api/v3/coins/markets': { body: [] },
+  'coinpaprika.com/v1/tickers': { body: [] },
 };
 
 const miner = (routes: Record<string, { status?: number; body: unknown }> = ASX, calls?: string[]) =>
@@ -124,8 +125,12 @@ describe('AsxFinancialMiner: assets off the ASX', () => {
   it('answers a major token from CoinGecko', async () => {
     const routes = {
       ...ASX,
-      'coingecko.com/api/v3/search?query=eth': { body: { coins: [{ id: 'ethereum', symbol: 'ETH', name: 'Ethereum', market_cap_rank: 2 }, { id: 'ethereum-classic', symbol: 'ETC', name: 'Ethereum Classic', market_cap_rank: 71 }] } },
-      'coins/markets?vs_currency=usd&ids=ethereum': { body: [{ market_cap: 180e9, total_volume: 8e9, current_price: 1467, price_change_percentage_24h_in_currency: -1.6 }] },
+      'coingecko.com/api/v3/coins/markets': {
+        body: [
+          { id: 'ethereum', symbol: 'eth', name: 'Ethereum', market_cap_rank: 2, market_cap: 180e9, total_volume: 8e9, current_price: 1467, price_change_percentage_24h_in_currency: -1.6 },
+          { id: 'ethereum-classic', symbol: 'etc', name: 'Ethereum Classic', market_cap_rank: 71, market_cap: 2e9, total_volume: 1e8, current_price: 13 },
+        ],
+      },
     };
     const b = (await miner(routes).quote('ETH')).body as Record<string, any>;
     expect(b.kind).toBe('crypto');
@@ -160,6 +165,53 @@ describe('AsxFinancialMiner: assets off the ASX', () => {
   it('an explicit ASX code never falls back elsewhere', async () => {
     const r = await miner().quote('ZZZ.AX');
     expect(r.status).toBe(404);
+  });
+});
+
+describe('AsxFinancialMiner: labelled and ambiguous input', () => {
+  const yahooApple = {
+    'v1/finance/search?q=AAPL': {
+      body: { quotes: [
+        { symbol: 'AAPY.AS', quoteType: 'EQUITY', longname: 'Apple (AAPL) Tracker ETP', exchDisp: 'Amsterdam' },
+        { symbol: 'AAPL', quoteType: 'EQUITY', longname: 'Apple Inc.', exchDisp: 'NASDAQ' },
+      ] },
+    },
+    '/AAPL?': { body: { chart: { result: [{ meta: { currency: 'USD', regularMarketPrice: 200, regularMarketVolume: 1_000_000, longName: 'Apple Inc.' }, timestamp: [], indicators: { quote: [{ close: [] }] } }] } } },
+    'timeseries/AAPL?': { body: { timeseries: { result: [{ quarterlyOrdinarySharesNumber: [{ asOfDate: '2026-09-30', reportedValue: { raw: 15e9 } }] }] } } },
+    'timeseries/AAPY.AS?': { body: { timeseries: { result: [] } } },
+    '/AAPY.AS?': { body: { chart: { result: [{ meta: { currency: 'EUR', regularMarketPrice: 5 } }] } } },
+    '/companies/AAPL/header': { status: 400, body: {} },
+  };
+
+  it('reads "Name (TICKER)" by the ticker and prefers the exact listing over a tracker', async () => {
+    const r = await miner({ ...ASX, ...yahooApple }).quote('Apple (AAPL)');
+    expect(r.status).toBe(200);
+    const b = r.body as Record<string, any>;
+    expect(b.ticker).toBe('AAPL');
+    expect(b.market_cap_usd).toBe(3_000_000_000_000);
+    expect(b.asset_query).toBe('Apple (AAPL)');
+  });
+
+  it('does not take an ASX company that only shares a prefix with the code asked', async () => {
+    const routes = {
+      ...ASX,
+      '/companies/META/header': { status: 400, body: {} },
+      'search/predictive?searchText=META': { body: { data: { items: [{ symbol: 'MBK', displayName: 'METAL BANK LIMITED', issueType: 'CS', securityType: 1 }] } } },
+    };
+    const r = await miner(routes).quote('META');
+    expect(r.status).toBe(404);
+  });
+
+  it('answers crypto from CoinPaprika when CoinGecko is rate-limited', async () => {
+    const routes = {
+      ...ASX,
+      'coingecko.com/api/v3/coins/markets': { status: 429, body: {} },
+      'coinpaprika.com/v1/tickers': { body: [{ id: 'sol-solana', symbol: 'SOL', name: 'Solana', rank: 6, last_updated: '2026-12-23T00:00:00Z', quotes: { USD: { price: 120, market_cap: 60e9, volume_24h: 3e9, percent_change_24h: 1.5 } } }] },
+    };
+    const b = (await miner(routes).quote('Solana')).body as Record<string, any>;
+    expect(b.kind).toBe('crypto');
+    expect(b.market_cap_usd).toBe(60e9);
+    expect(b.sources[0].name).toBe('CoinPaprika');
   });
 });
 

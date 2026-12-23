@@ -14,6 +14,23 @@ export const ASX_MINER_INTENT = 'FINANCIAL_DATA_GENERAL';
 
 const ASX_API = 'https://asx.api.markitdigital.com/asx-research/1.0';
 const COINGECKO = 'https://api.coingecko.com/api/v3';
+const COINPAPRIKA = 'https://api.coinpaprika.com/v1';
+
+interface Coin {
+  id: string;
+  symbol: string;
+  name: string;
+  rank: number;
+  price: number;
+  cap: number;
+  vol: number;
+  ch24: number | null;
+  ch7: number | null;
+  ch30: number | null;
+  asOf: string | null;
+  source: 'CoinGecko' | 'CoinPaprika';
+  url: string;
+}
 const YAHOO_SEARCH = 'https://query1.finance.yahoo.com/v1/finance/search';
 const YAHOO_FUND = 'https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries';
 const YAHOO = 'https://query1.finance.yahoo.com/v8/finance/chart';
@@ -118,6 +135,8 @@ export class AsxFinancialMiner {
   private readonly retryMs: number;
   private readonly cache = new Map<string, { at: number; r: Result }>();
   private fx: { at: number; rate: number } | null = null;
+  private coins: { at: number; list: Coin[] } | null = null;
+  private yq: { at: number; cookie: string; crumb: string } | null = null;
 
   constructor(opts: { fetch?: Fetch; now?: () => number; cacheMs?: number; retryMs?: number } = {}) {
     this.retryMs = opts.retryMs ?? 1500;
@@ -135,7 +154,7 @@ export class AsxFinancialMiner {
     if (hit && this.now() - hit.at < this.cacheMs) return hit.r;
     let r: Result;
     try {
-      r = { status: 200, body: await this.route(asset) };
+      r = { status: 200, body: await this.routeLabelled(asset) };
     } catch (e) {
       if (e instanceof NotFound) r = { status: 404, body: { error: e.message } };
       else if (e instanceof Upstream) r = { status: 503, body: { error: e.message } };
@@ -173,6 +192,40 @@ export class AsxFinancialMiner {
   }
 
   /**
+   * "Apple (AAPL)", "Woolworths Group (WOW)", "Bitcoin (BTC)": the code in brackets is the most precise part, so try it
+   * first and fall back to the name. Plain input goes straight to route().
+   */
+  private async routeLabelled(asset: string): Promise<AsxAnswer> {
+    const m = /^(.+?)\s*\(\s*(?:asx\s*:\s*)?([A-Za-z0-9][A-Za-z0-9.\-]{0,11})\s*\)\s*$/i.exec(asset.trim());
+    if (!m) return this.route(asset);
+    const [, name, code] = m as unknown as [string, string, string];
+    const key = name.toLowerCase().replace(/\b(ltd|limited|group|holdings|corporation|corp|plc|inc|co|company|the)\b\.?/g, ' ').split(/[^a-z0-9]+/).filter(Boolean)[0] ?? '';
+    const named = (r: AsxAnswer) => !key || `${r.company} ${r.asset}`.toLowerCase().includes(key);
+    const tag = (r: AsxAnswer) => ((r.asset_query = asset), r);
+    let firstErr: unknown = null;
+    // 1. The code through the normal route, if what it finds carries the name ("Commonwealth Bank (CBA)", "Bitcoin (BTC)").
+    try {
+      const r = await this.route(code);
+      if (named(r)) return tag(r);
+    } catch (e) {
+      firstErr = e;
+    }
+    // 2. The code as an exact ticker on Yahoo Finance ("Toyota Motor (TM)", where TM on the ASX is another company).
+    try {
+      const r = await this.equity(code, code.toUpperCase());
+      if (r) return tag(r);
+    } catch (e) {
+      firstErr ??= e;
+    }
+    // 3. The name alone.
+    try {
+      return tag(await this.route(name));
+    } catch (e) {
+      throw firstErr instanceof Upstream && !(e instanceof Upstream) ? firstErr : e;
+    }
+  }
+
+  /**
    * ASX first; a major token named exactly (by symbol or name) goes to CoinGecko unless the input says ASX (".AX" or
    * "ASX:"); anything not on the ASX falls back to Yahoo Finance for other listed shares.
    */
@@ -204,40 +257,66 @@ export class AsxFinancialMiner {
     }
   }
 
-  /** A CoinGecko coin whose symbol or name is exactly the input, among the top 100 by market cap. */
-  private async majorCoin(asset: string): Promise<{ id: string; symbol: string; name: string } | null> {
-    const q = asset.trim().toLowerCase().replace(/\s+(token|coin)$/, '');
-    if (!q || q.length > 40) return null;
-    const r = await this.json(`${COINGECKO}/search?query=${encodeURIComponent(q)}`);
-    const coins = (r.body as { coins?: { id: string; symbol: string; name: string; market_cap_rank: number | null }[] })?.coins ?? [];
-    const hit = coins
-      .filter((c) => c.market_cap_rank !== null && c.market_cap_rank <= 100)
-      .filter((c) => c.symbol.toLowerCase() === q || c.name.toLowerCase() === q || c.id === q)
-      .sort((a, b) => a.market_cap_rank! - b.market_cap_rank!)[0];
-    return hit ? { id: hit.id, symbol: hit.symbol.toUpperCase(), name: hit.name } : null;
+  /**
+   * The top coins by market cap, one list for every crypto question (so a burst of questions is one upstream call).
+   * CoinGecko first; CoinPaprika when CoinGecko is rate-limited or down. Cached 2 minutes.
+   */
+  private async topCoins(): Promise<Coin[]> {
+    if (this.coins && this.now() - this.coins.at < 120_000) return this.coins.list;
+    let list: Coin[] = [];
+    const g = await this.json(`${COINGECKO}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1&price_change_percentage=24h,7d,30d`).catch(() => null);
+    if (g?.status === 200 && Array.isArray(g.body)) {
+      list = (g.body as Record<string, any>[])
+        .filter((c) => typeof c.market_cap === 'number' && c.market_cap > 0)
+        .map((c) => ({
+          id: String(c.id), symbol: String(c.symbol).toUpperCase(), name: String(c.name), rank: Number(c.market_cap_rank ?? 9999),
+          price: Number(c.current_price), cap: Number(c.market_cap), vol: Number(c.total_volume ?? 0),
+          ch24: c.price_change_percentage_24h_in_currency ?? null, ch7: c.price_change_percentage_7d_in_currency ?? null, ch30: c.price_change_percentage_30d_in_currency ?? null,
+          asOf: c.last_updated ?? null, source: 'CoinGecko', url: `https://www.coingecko.com/en/coins/${c.id}`,
+        }));
+    }
+    if (!list.length) {
+      const p = await this.json(`${COINPAPRIKA}/tickers?limit=250`).catch(() => null);
+      if (p?.status === 200 && Array.isArray(p.body)) {
+        list = (p.body as Record<string, any>[])
+          .filter((c) => c.quotes?.USD?.market_cap > 0)
+          .map((c) => {
+            const u = c.quotes.USD;
+            return {
+              id: String(c.id), symbol: String(c.symbol).toUpperCase(), name: String(c.name), rank: Number(c.rank ?? 9999),
+              price: Number(u.price), cap: Number(u.market_cap), vol: Number(u.volume_24h ?? 0),
+              ch24: u.percent_change_24h ?? null, ch7: u.percent_change_7d ?? null, ch30: u.percent_change_30d ?? null,
+              asOf: c.last_updated ?? null, source: 'CoinPaprika', url: `https://coinpaprika.com/coin/${c.id}/`,
+            };
+          });
+      }
+    }
+    if (!list.length) throw new Upstream('Crypto market data unavailable (CoinGecko and CoinPaprika both failed)');
+    this.coins = { at: this.now(), list };
+    return list;
   }
 
-  private async crypto(asset: string, coin: { id: string; symbol: string; name: string }): Promise<AsxAnswer> {
-    const r = await this.json(`${COINGECKO}/coins/markets?vs_currency=usd&ids=${encodeURIComponent(coin.id)}&price_change_percentage=24h,7d,30d`);
-    const m = (r.body as {
-      market_cap?: number;
-      total_volume?: number;
-      current_price?: number;
-      price_change_percentage_24h_in_currency?: number;
-      price_change_percentage_7d_in_currency?: number;
-      price_change_percentage_30d_in_currency?: number;
-      last_updated?: string;
-    }[])?.[0];
-    if (r.status !== 200 || !m || !(typeof m.market_cap === 'number' && m.market_cap > 0)) throw new Upstream(`CoinGecko market data unavailable for ${coin.name}`);
-    const ch = (x?: number) => (typeof x === 'number' ? round(x, 2) : null);
+  /** A coin whose symbol, name or id is exactly the input, among the top 100 by market cap. */
+  private async majorCoin(asset: string): Promise<Coin | null> {
+    const q = asset.trim().toLowerCase().replace(/\s+(token|coin)$/, '');
+    if (!q || q.length > 40) return null;
+    const hit = (await this.topCoins())
+      .filter((c) => c.rank <= 100)
+      .filter((c) => c.symbol.toLowerCase() === q || c.name.toLowerCase() === q || c.id === q)
+      .sort((a, b) => a.rank - b.rank)[0];
+    return hit ?? null;
+  }
+
+  private crypto(asset: string, coin: Coin): AsxAnswer {
+    const ch = (x: unknown) => (typeof x === 'number' ? round(x, 2) : null);
     const moves: Move[] = [
-      { days: 1, stock_pct: ch(m.price_change_percentage_24h_in_currency), asx200_pct: null, relative_pct: null, from: null, to: null },
-      { days: 7, stock_pct: ch(m.price_change_percentage_7d_in_currency), asx200_pct: null, relative_pct: null, from: null, to: null },
-      { days: 30, stock_pct: ch(m.price_change_percentage_30d_in_currency), asx200_pct: null, relative_pct: null, from: null, to: null },
+      { days: 1, stock_pct: ch(coin.ch24), asx200_pct: null, relative_pct: null, from: null, to: null },
+      { days: 7, stock_pct: ch(coin.ch7), asx200_pct: null, relative_pct: null, from: null, to: null },
+      { days: 30, stock_pct: ch(coin.ch30), asx200_pct: null, relative_pct: null, from: null, to: null },
     ];
     const ambiguous = /^[a-z0-9]{3,4}$/i.test(asset.trim()) ? ` "${asset.trim()}" read as the token; add ".AX" for an ASX share with the same code.` : '';
     const metrics =
-      `${coin.name} (${coin.symbol}) US$${m.current_price}. Market cap US$${big(m.market_cap)}, 24h volume US$${big(m.total_volume ?? 0)} (CoinGecko). ` +
+      `${coin.name} (${coin.symbol}) US$${coin.price}. Market cap US$${big(coin.cap)}, 24h volume US$${big(coin.vol)} (${coin.source}). ` +
       `Price change: 24h ${fmtPct(moves[0]!.stock_pct)}, 7d ${fmtPct(moves[1]!.stock_pct)}, 30d ${fmtPct(moves[2]!.stock_pct)}.${ambiguous}`;
     return {
       asset: `${coin.name} (${coin.symbol})`,
@@ -245,18 +324,18 @@ export class AsxFinancialMiner {
       kind: 'crypto',
       ticker: coin.symbol,
       company: coin.name,
-      exchange: 'crypto (CoinGecko aggregate)',
-      market_cap_usd: round(m.market_cap, 2),
-      volume_24h_usd: round(m.total_volume ?? 0, 2),
-      price_usd: m.current_price,
+      exchange: `crypto (${coin.source} aggregate)`,
+      market_cap_usd: round(coin.cap, 2),
+      volume_24h_usd: round(coin.vol, 2),
+      price_usd: coin.price,
       moves,
       largest_daily_fall: null,
       announcements: [],
       metrics,
-      as_of: m.last_updated ?? new Date(this.now()).toISOString(),
-      sources: [{ name: 'CoinGecko', url: `https://www.coingecko.com/en/coins/${coin.id}` }],
+      as_of: coin.asOf ?? new Date(this.now()).toISOString(),
+      sources: [{ name: coin.source, url: coin.url }],
       confidence: 0.8,
-      explanation: `${coin.name} is a token, not an ASX share: market cap and 24h volume are CoinGecko's aggregate across exchanges.`,
+      explanation: `${coin.name} is a token, not an ASX share: market cap and 24h volume are ${coin.source}'s aggregate across exchanges.`,
     };
   }
 
@@ -270,33 +349,38 @@ export class AsxFinancialMiner {
       .replace(/\b(ltd|limited|group|holdings|corporation|corp|plc|inc|co|company|the)\b\.?/g, ' ')
       .split(/[^a-z0-9]+/)
       .filter(Boolean);
-    const q = ((s.body as { quotes?: { symbol: string; quoteType?: string; longname?: string; shortname?: string; exchDisp?: string }[] })?.quotes ?? []).find((x) => {
+    const cands = ((s.body as { quotes?: { symbol: string; quoteType?: string; longname?: string; shortname?: string; exchDisp?: string }[] })?.quotes ?? []).filter((x) => {
       if (x.quoteType !== 'EQUITY') return false;
       if (symbol) return x.symbol === symbol;
+      if (x.symbol.toUpperCase() === asset.trim().toUpperCase()) return true;
       const base = x.symbol.split('.')[0]!.toLowerCase();
       if (words.length === 1 && base === words[0]) return true;
       const name = `${x.longname ?? ''} ${x.shortname ?? ''}`.toLowerCase();
       return words.length > 0 && words.every((w) => name.includes(w));
     });
-    if (!q) return null;
+    if (!cands.length) return null;
+    const want = (symbol ?? asset.trim()).toUpperCase();
+    // The exact ticker first, then home-market listings (no exchange suffix) before depositary receipts like ZBRK.NE.
+    const score = (x: { symbol: string; exchDisp?: string }) =>
+      (x.symbol.toUpperCase() === want ? 4 : 0) + (/^(NYSE|NASDAQ)/i.test(x.exchDisp ?? '') ? 2 : 0) - (/OTC|Other OTC|Pink/i.test(x.exchDisp ?? '') ? 1 : 0) - (/\.(NE|BK|MX|SN|BA)$/.test(x.symbol) ? 1 : 0);
+    cands.sort((a, b) => score(b) - score(a));
+    // Some hits are funds or trackers (e.g. an ETP named after the share) with no shares on issue: try the next match.
+    let lastErr: Upstream | null = null;
+    for (const q of cands.slice(0, 4)) {
+      try {
+        return await this.equityQuote(asset, q);
+      } catch (e) {
+        if (!(e instanceof Upstream)) throw e;
+        lastErr = e;
+      }
+    }
+    throw lastErr!;
+  }
+
+  private async equityQuote(asset: string, q: { symbol: string; longname?: string; shortname?: string; exchDisp?: string }): Promise<AsxAnswer> {
     const c = await this.json(`${YAHOO}/${encodeURIComponent(q.symbol)}?range=3mo&interval=1d`);
     const meta = (c.body as { chart?: { result?: { meta?: { currency?: string; regularMarketPrice?: number; regularMarketVolume?: number; longName?: string } }[] } })?.chart?.result?.[0]?.meta;
     if (c.status !== 200 || !meta?.regularMarketPrice || !meta.currency) throw new Upstream(`Yahoo Finance price unavailable for ${q.symbol}`);
-    const f = await this.json(
-      `${YAHOO_FUND}/${encodeURIComponent(q.symbol)}?type=quarterlyOrdinarySharesNumber,annualOrdinarySharesNumber&period1=${Math.floor(this.now() / 1000) - 2 * 365 * 86400}&period2=${Math.floor(this.now() / 1000)}`,
-    );
-    const series = (f.body as { timeseries?: { result?: Record<string, unknown>[] } })?.timeseries?.result ?? [];
-    let shares: { n: number; asOf: string } | null = null;
-    for (const r of series) {
-      for (const k of ['quarterlyOrdinarySharesNumber', 'annualOrdinarySharesNumber']) {
-        const pts = (r[k] as { asOfDate: string; reportedValue?: { raw?: number } }[] | undefined) ?? [];
-        for (const p of pts) {
-          const n = p?.reportedValue?.raw;
-          if (typeof n === 'number' && n > 0 && (!shares || p.asOfDate > shares.asOf)) shares = { n, asOf: p.asOfDate };
-        }
-      }
-    }
-    if (!shares) throw new Upstream(`No reported share count for ${q.symbol}, so its market cap can't be computed`);
     // Pence-quoted London shares (GBp) and other minor units.
     const minor: Record<string, [string, number]> = { GBp: ['GBP', 100], ZAc: ['ZAR', 100], ILA: ['ILS', 100] };
     const [cur, div] = minor[meta.currency] ?? [meta.currency.toUpperCase(), 1];
@@ -315,7 +399,29 @@ export class AsxFinancialMiner {
         : { days: n, stock_pct: null, asx200_pct: null, relative_pct: null, from: null, to: null },
     );
     const name = meta.longName ?? q.longname ?? q.shortname ?? q.symbol;
-    const capUsd = round(price * shares.n * fx, 2);
+    // Yahoo's own market cap first: it counts share classes and ADR ratios right (Toyota's US ADR is 10 shares, Berkshire
+    // has two classes). Without it, last price x the latest reported ordinary shares.
+    const yc = await this.yahooCap(q.symbol);
+    let capUsd: number;
+    let capHow: string;
+    let explanation: string;
+    if (yc) {
+      const [ycur, ydiv] = minor[yc.currency] ?? [yc.currency.toUpperCase(), 1];
+      capUsd = round((yc.cap / ydiv) * (ycur === cur ? fx : ycur === 'USD' ? 1 : NaN), 2);
+      capHow = `Market cap about US$${big(capUsd)} (Yahoo Finance)`;
+      explanation = `Not ASX-listed, so this comes from Yahoo Finance: its market cap and today's volume for ${q.symbol}${cur !== 'USD' ? `, converted at ${cur}/USD ${fx}` : ''}.`;
+    } else {
+      capUsd = NaN;
+      capHow = '';
+      explanation = '';
+    }
+    if (!Number.isFinite(capUsd) || !(capUsd > 0)) {
+      const shares = await this.sharesOnIssue(q.symbol);
+      if (!shares) throw new Upstream(`No market cap or reported share count for ${q.symbol}, so its market cap can't be given`);
+      capUsd = round(price * shares.n * fx, 2);
+      capHow = `Market cap about US$${big(capUsd)}: price x ${big(shares.n)} shares on issue (reported ${shares.asOf})`;
+      explanation = `Not ASX-listed, so this comes from Yahoo Finance: last price times the shares on issue in the latest report (${shares.asOf}); the share count can lag buybacks or issues since then.`;
+    }
     const volUsd = round((meta.regularMarketVolume ?? 0) * price * fx, 2);
     return {
       asset: `${name} (${q.symbol})`,
@@ -331,14 +437,64 @@ export class AsxFinancialMiner {
       largest_daily_fall: null,
       announcements: [],
       metrics:
-        `${name} (${q.symbol}, ${q.exchDisp ?? 'listed'}) ${price} ${cur}. Market cap about US$${big(capUsd)}: price x ${big(shares.n)} shares on issue (reported ${shares.asOf})` +
+        `${name} (${q.symbol}, ${q.exchDisp ?? 'listed'}) ${price} ${cur}. ${capHow}` +
         `${cur !== 'USD' ? ` at ${cur}/USD ${fx}` : ''}. Volume today US$${big(volUsd)}. ` +
         `Price change: ${moves.filter((m) => m.stock_pct !== null).map((m) => `${m.days}d ${fmtPct(m.stock_pct)}`).join(', ') || 'n/a'}. Not an ASX share.`,
       as_of: new Date(this.now()).toISOString(),
-      sources: [{ name: 'Yahoo Finance price, volume and reported shares on issue', url: `https://finance.yahoo.com/quote/${q.symbol}` }],
+      sources: [{ name: 'Yahoo Finance', url: `https://finance.yahoo.com/quote/${q.symbol}` }],
       confidence: 0.8,
-      explanation: `Not ASX-listed, so this comes from Yahoo Finance: last price times the shares on issue in the latest report (${shares.asOf}); the share count can lag buybacks or issues since then.`,
+      explanation,
     };
+  }
+
+  private async sharesOnIssue(symbol: string): Promise<{ n: number; asOf: string } | null> {
+    const q = { symbol };
+    const f = await this.json(
+      `${YAHOO_FUND}/${encodeURIComponent(q.symbol)}?type=quarterlyOrdinarySharesNumber,annualOrdinarySharesNumber&period1=${Math.floor(this.now() / 1000) - 2 * 365 * 86400}&period2=${Math.floor(this.now() / 1000)}`,
+    );
+    const series = (f.body as { timeseries?: { result?: Record<string, unknown>[] } })?.timeseries?.result ?? [];
+    let shares: { n: number; asOf: string } | null = null;
+    for (const r of series) {
+      for (const k of ['quarterlyOrdinarySharesNumber', 'annualOrdinarySharesNumber']) {
+        const pts = (r[k] as { asOfDate: string; reportedValue?: { raw?: number } }[] | undefined) ?? [];
+        for (const p of pts) {
+          const n = p?.reportedValue?.raw;
+          if (typeof n === 'number' && n > 0 && (!shares || p.asOfDate > shares.asOf)) shares = { n, asOf: p.asOfDate };
+        }
+      }
+    }
+    return shares;
+  }
+
+  /** Yahoo's quote endpoint needs a session cookie and crumb; get one, keep it 30 minutes, and give up quietly if refused. */
+  private async yahooCap(symbol: string): Promise<{ cap: number; currency: string } | null> {
+    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
+    try {
+      if (!this.yq || this.now() - this.yq.at > 30 * 60_000) {
+        this.yq = null;
+        const r = await this.fetch('https://fc.yahoo.com/', { headers: { 'user-agent': ua }, redirect: 'manual', signal: AbortSignal.timeout(6000) });
+        const set = (r.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
+        const cookie = set.map((c) => c.split(';')[0]).join('; ');
+        if (!cookie) return null;
+        const c = await this.fetch('https://query2.finance.yahoo.com/v1/test/getcrumb', { headers: { 'user-agent': ua, cookie }, signal: AbortSignal.timeout(6000) });
+        const crumb = (await c.text()).trim();
+        if (c.status !== 200 || !crumb || crumb.length > 40 || /[<\s]/.test(crumb)) return null;
+        this.yq = { at: this.now(), cookie, crumb };
+      }
+      const r = await this.fetch(`https://query2.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(symbol)}&crumb=${encodeURIComponent(this.yq.crumb)}`, {
+        headers: { 'user-agent': ua, cookie: this.yq.cookie },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (r.status === 401 || r.status === 403) {
+        this.yq = null;
+        return null;
+      }
+      const q = ((await r.json()) as { quoteResponse?: { result?: { symbol?: string; marketCap?: number; currency?: string }[] } })?.quoteResponse?.result?.[0];
+      if (q?.symbol === symbol && typeof q.marketCap === 'number' && q.marketCap > 0 && q.currency) return { cap: q.marketCap, currency: q.currency };
+    } catch {
+      /* fall back to shares on issue */
+    }
+    return null;
   }
 
   /** ASX code for a name or ticker, plus the listed parent when the input is a brand. */
@@ -346,15 +502,23 @@ export class AsxFinancialMiner {
     const cleaned = asset.replace(/^asx\s*[:\-]\s*/i, '').replace(/\.ax$/i, '').trim();
     const brand = BRAND_PARENTS[cleaned.toLowerCase()];
     if (brand) return { ticker: brand, parentOf: asset };
+    const saysAsx = /\.ax$/i.test(asset.trim()) || /^asx\s*[:\-]/i.test(asset.trim());
     if (/^[A-Za-z0-9]{3,4}$/.test(cleaned)) {
       const h = await this.json(`${ASX_API}/companies/${cleaned.toUpperCase()}/header`);
-      if (h.status === 200 && (h.body as { data?: { symbol?: string } })?.data?.symbol) return { ticker: cleaned.toUpperCase() };
+      const d = (h.body as { data?: { symbol?: string; securityType?: number } })?.data;
+      // A bare code is an ASX answer only for an ordinary share; an ETF or fund with the same code needs ".AX".
+      if (h.status === 200 && d?.symbol && (saysAsx || d.securityType === 1)) return { ticker: cleaned.toUpperCase() };
+      if (!saysAsx) throw new NotFound(`"${asset}" is not an ASX-listed company code.`);
     }
     const name = cleaned.replace(/\b(ltd|limited|group|holdings|corporation|corp|plc|inc)\b\.?/gi, ' ').replace(/\s+/g, ' ').trim() || cleaned;
     const s = await this.json(`${ASX_API}/search/predictive?searchText=${encodeURIComponent(name)}`);
     if (s.status >= 500 || s.status === 0) throw new Upstream(`ASX search unavailable (HTTP ${s.status})`);
-    const items = ((s.body as { data?: { items?: { symbol: string; issueType?: string; securityType?: number }[] } })?.data?.items ?? []).filter(
-      (i) => i.issueType === 'CS' || i.securityType === 1,
+    // The search matches prefixes ("META" finds Metal Bank), so keep only the exact code or a name holding every word asked.
+    const words = name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const items = ((s.body as { data?: { items?: { symbol: string; displayName?: string; issueType?: string; securityType?: number }[] } })?.data?.items ?? []).filter(
+      (i) =>
+        (i.issueType === 'CS' || i.securityType === 1) &&
+        (i.symbol.toUpperCase() === cleaned.toUpperCase() || (words.length > 0 && words.every((w) => new RegExp(`\\b${w}\\b`).test((i.displayName ?? '').toLowerCase())))),
     );
     if (!items.length) throw new NotFound(`"${asset}" is not an ASX-listed company (no match on asx.com.au).`);
     return { ticker: items[0]!.symbol };
