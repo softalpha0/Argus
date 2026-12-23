@@ -16,6 +16,43 @@ const ASX_API = 'https://asx.api.markitdigital.com/asx-research/1.0';
 const COINGECKO = 'https://api.coingecko.com/api/v3';
 const COINPAPRIKA = 'https://api.coinpaprika.com/v1';
 
+interface YQuote {
+  symbol?: string;
+  currency?: string;
+  marketCap?: number;
+  trailingPE?: number;
+  forwardPE?: number;
+  epsTrailingTwelveMonths?: number;
+  priceToBook?: number;
+  trailingAnnualDividendYield?: number;
+  fiftyTwoWeekLow?: number;
+  fiftyTwoWeekHigh?: number;
+  averageDailyVolume3Month?: number;
+}
+
+interface Fundamentals {
+  revenue?: { value: number; asOf: string; growthPct: number | null };
+  netIncome?: { value: number; asOf: string };
+}
+
+const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+
+/** "P/E 39.4 trailing, 23.4 forward; EPS 0.93; price/book 9.3; ..." from Yahoo's quote and reported financials, in the quote's currency. */
+function ratiosText(q: YQuote | null, f: Fundamentals, cur: string): string {
+  const parts: string[] = [];
+  if (q) {
+    const pe = [num(q.trailingPE) && q.trailingPE > 0 ? `${round(q.trailingPE, 1)} trailing` : num(q.epsTrailingTwelveMonths) && q.epsTrailingTwelveMonths < 0 ? 'n/a trailing (loss-making)' : null, num(q.forwardPE) ? `${round(q.forwardPE, 1)} forward` : null].filter(Boolean);
+    if (pe.length) parts.push(`P/E ${pe.join(', ')}`);
+    if (num(q.epsTrailingTwelveMonths)) parts.push(`EPS (12 months) ${cur} ${q.epsTrailingTwelveMonths}`);
+    if (num(q.priceToBook)) parts.push(`price/book ${round(q.priceToBook, 2)}`);
+    if (num(q.trailingAnnualDividendYield)) parts.push(`dividend yield ${round(q.trailingAnnualDividendYield * 100, 2)}%`);
+    if (num(q.fiftyTwoWeekLow) && num(q.fiftyTwoWeekHigh)) parts.push(`52-week range ${cur} ${q.fiftyTwoWeekLow}-${q.fiftyTwoWeekHigh}`);
+  }
+  if (f.revenue) parts.push(`revenue ${cur} ${big(f.revenue.value)} (year to ${f.revenue.asOf}${f.revenue.growthPct !== null ? `, ${fmtPct(f.revenue.growthPct)} on the year before` : ''})`);
+  if (f.netIncome) parts.push(`net income ${cur} ${big(f.netIncome.value)} (year to ${f.netIncome.asOf})`);
+  return parts.length ? `${parts.join('; ')}.` : '';
+}
+
 interface Coin {
   id: string;
   symbol: string;
@@ -28,6 +65,10 @@ interface Coin {
   ch7: number | null;
   ch30: number | null;
   asOf: string | null;
+  fdv: number | null;
+  circulating: number | null;
+  maxSupply: number | null;
+  fromAthPct: number | null;
   source: 'CoinGecko' | 'CoinPaprika';
   url: string;
 }
@@ -126,7 +167,10 @@ const round = (x: number, dp: number) => Math.round(x * 10 ** dp) / 10 ** dp;
 const pct = (a: number, b: number) => round((a / b - 1) * 100, 2);
 const fmtPct = (x: number | null) => (x === null ? 'n/a' : `${x > 0 ? '+' : ''}${x.toFixed(2)}%`);
 const sydDate = (t: number) => new Date(t * 1000).toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
-const big = (x: number) => (x >= 1e9 ? `${(x / 1e9).toFixed(2)}B` : x >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : x.toFixed(0));
+const big = (x: number): string => {
+  if (x < 0) return `-${big(-x)}`;
+  return x >= 1e12 ? `${(x / 1e12).toFixed(2)}T` : x >= 1e9 ? `${(x / 1e9).toFixed(2)}B` : x >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : x.toFixed(0);
+};
 
 export class AsxFinancialMiner {
   private readonly fetch: Fetch;
@@ -272,7 +316,9 @@ export class AsxFinancialMiner {
           id: String(c.id), symbol: String(c.symbol).toUpperCase(), name: String(c.name), rank: Number(c.market_cap_rank ?? 9999),
           price: Number(c.current_price), cap: Number(c.market_cap), vol: Number(c.total_volume ?? 0),
           ch24: c.price_change_percentage_24h_in_currency ?? null, ch7: c.price_change_percentage_7d_in_currency ?? null, ch30: c.price_change_percentage_30d_in_currency ?? null,
-          asOf: c.last_updated ?? null, source: 'CoinGecko', url: `https://www.coingecko.com/en/coins/${c.id}`,
+          asOf: c.last_updated ?? null, source: 'CoinGecko',
+          fdv: num(c.fully_diluted_valuation) ? c.fully_diluted_valuation : null, circulating: num(c.circulating_supply) ? c.circulating_supply : null,
+          maxSupply: num(c.max_supply) ? c.max_supply : null, fromAthPct: num(c.ath_change_percentage) ? c.ath_change_percentage : null, url: `https://www.coingecko.com/en/coins/${c.id}`,
         }));
     }
     if (!list.length) {
@@ -286,7 +332,9 @@ export class AsxFinancialMiner {
               id: String(c.id), symbol: String(c.symbol).toUpperCase(), name: String(c.name), rank: Number(c.rank ?? 9999),
               price: Number(u.price), cap: Number(u.market_cap), vol: Number(u.volume_24h ?? 0),
               ch24: u.percent_change_24h ?? null, ch7: u.percent_change_7d ?? null, ch30: u.percent_change_30d ?? null,
-              asOf: c.last_updated ?? null, source: 'CoinPaprika', url: `https://coinpaprika.com/coin/${c.id}/`,
+              asOf: c.last_updated ?? null, source: 'CoinPaprika',
+              fdv: null, circulating: num(c.circulating_supply) ? c.circulating_supply : null,
+              maxSupply: num(c.max_supply) && c.max_supply > 0 ? c.max_supply : null, fromAthPct: num(u.percent_from_price_ath) ? u.percent_from_price_ath : null, url: `https://coinpaprika.com/coin/${c.id}/`,
             };
           });
       }
@@ -317,7 +365,13 @@ export class AsxFinancialMiner {
     const ambiguous = /^[a-z0-9]{3,4}$/i.test(asset.trim()) ? ` "${asset.trim()}" read as the token; add ".AX" for an ASX share with the same code.` : '';
     const metrics =
       `${coin.name} (${coin.symbol}) US$${coin.price}. Market cap US$${big(coin.cap)}, 24h volume US$${big(coin.vol)} (${coin.source}). ` +
-      `Price change: 24h ${fmtPct(moves[0]!.stock_pct)}, 7d ${fmtPct(moves[1]!.stock_pct)}, 30d ${fmtPct(moves[2]!.stock_pct)}.${ambiguous}`;
+      `Price change: 24h ${fmtPct(moves[0]!.stock_pct)}, 7d ${fmtPct(moves[1]!.stock_pct)}, 30d ${fmtPct(moves[2]!.stock_pct)}. ` +
+      [
+        coin.fdv ? `Fully diluted valuation US$${big(coin.fdv)}` : null,
+        coin.circulating ? `circulating supply ${big(coin.circulating)} ${coin.symbol}${coin.maxSupply ? ` of ${big(coin.maxSupply)} max` : ''}` : null,
+        coin.cap && coin.vol ? `volume/market cap ${round((coin.vol / coin.cap) * 100, 2)}%` : null,
+        coin.fromAthPct !== null ? `${fmtPct(round(coin.fromAthPct, 2))} from its all-time high` : null,
+      ].filter(Boolean).join('; ') + `.${ambiguous}`;
     return {
       asset: `${coin.name} (${coin.symbol})`,
       asset_query: asset,
@@ -401,7 +455,8 @@ export class AsxFinancialMiner {
     const name = meta.longName ?? q.longname ?? q.shortname ?? q.symbol;
     // Yahoo's own market cap first: it counts share classes and ADR ratios right (Toyota's US ADR is 10 shares, Berkshire
     // has two classes). Without it, last price x the latest reported ordinary shares.
-    const yc = await this.yahooCap(q.symbol);
+    const yq = await this.yahooQuote(q.symbol);
+    const yc = yq && typeof yq.marketCap === 'number' && yq.marketCap > 0 && yq.currency ? { cap: yq.marketCap, currency: yq.currency } : null;
     let capUsd: number;
     let capHow: string;
     let explanation: string;
@@ -409,7 +464,7 @@ export class AsxFinancialMiner {
       const [ycur, ydiv] = minor[yc.currency] ?? [yc.currency.toUpperCase(), 1];
       capUsd = round((yc.cap / ydiv) * (ycur === cur ? fx : ycur === 'USD' ? 1 : NaN), 2);
       capHow = `Market cap about US$${big(capUsd)} (Yahoo Finance)`;
-      explanation = `Not ASX-listed, so this comes from Yahoo Finance: its market cap and today's volume for ${q.symbol}${cur !== 'USD' ? `, converted at ${cur}/USD ${fx}` : ''}.`;
+      explanation = `From Yahoo Finance: market cap, today's volume, valuation ratios and reported financials for ${q.symbol}${cur !== 'USD' ? `, converted to US dollars at ${cur}/USD ${fx}` : ''}.`;
     } else {
       capUsd = NaN;
       capHow = '';
@@ -420,7 +475,7 @@ export class AsxFinancialMiner {
       if (!shares) throw new Upstream(`No market cap or reported share count for ${q.symbol}, so its market cap can't be given`);
       capUsd = round(price * shares.n * fx, 2);
       capHow = `Market cap about US$${big(capUsd)}: price x ${big(shares.n)} shares on issue (reported ${shares.asOf})`;
-      explanation = `Not ASX-listed, so this comes from Yahoo Finance: last price times the shares on issue in the latest report (${shares.asOf}); the share count can lag buybacks or issues since then.`;
+      explanation = `From Yahoo Finance: last price times the shares on issue in the latest report (${shares.asOf}); the share count can lag buybacks or issues since then.`;
     }
     const volUsd = round((meta.regularMarketVolume ?? 0) * price * fx, 2);
     return {
@@ -439,7 +494,8 @@ export class AsxFinancialMiner {
       metrics:
         `${name} (${q.symbol}, ${q.exchDisp ?? 'listed'}) ${price} ${cur}. ${capHow}` +
         `${cur !== 'USD' ? ` at ${cur}/USD ${fx}` : ''}. Volume today US$${big(volUsd)}. ` +
-        `Price change: ${moves.filter((m) => m.stock_pct !== null).map((m) => `${m.days}d ${fmtPct(m.stock_pct)}`).join(', ') || 'n/a'}. Not an ASX share.`,
+        `Price change: ${moves.filter((m) => m.stock_pct !== null).map((m) => `${m.days}d ${fmtPct(m.stock_pct)}`).join(', ') || 'n/a'}. ` +
+        ratiosText(yq, await this.fundamentals(q.symbol), cur),
       as_of: new Date(this.now()).toISOString(),
       sources: [{ name: 'Yahoo Finance', url: `https://finance.yahoo.com/quote/${q.symbol}` }],
       confidence: 0.8,
@@ -466,8 +522,32 @@ export class AsxFinancialMiner {
     return shares;
   }
 
+  /** Latest annual revenue (with growth on the year before) and net income, from Yahoo's reported financials. */
+  private async fundamentals(symbol: string): Promise<Fundamentals> {
+    const now = Math.floor(this.now() / 1000);
+    const r = await this.json(
+      `${YAHOO_FUND}/${encodeURIComponent(symbol)}?type=annualTotalRevenue,annualOperatingRevenue,annualNetIncome&period1=${now - 4 * 365 * 86400}&period2=${now}`,
+    ).catch(() => null);
+    const series = (r?.body as { timeseries?: { result?: Record<string, unknown>[] } })?.timeseries?.result ?? [];
+    const pts = (k: string) =>
+      series
+        .flatMap((x) => ((x[k] as { asOfDate: string; reportedValue?: { raw?: number } }[] | undefined) ?? []))
+        .filter((p) => p && num(p.reportedValue?.raw))
+        .map((p) => ({ asOf: p.asOfDate, v: p.reportedValue!.raw! }))
+        .sort((a, b) => a.asOf.localeCompare(b.asOf));
+    const out: Fundamentals = {};
+    const rev = pts('annualTotalRevenue').length ? pts('annualTotalRevenue') : pts('annualOperatingRevenue');
+    const last = rev[rev.length - 1];
+    const prev = rev[rev.length - 2];
+    if (last && last.v > 0) out.revenue = { value: last.v, asOf: last.asOf, growthPct: prev && prev.v > 0 ? pct(last.v, prev.v) : null };
+    const ni = pts('annualNetIncome');
+    const n = ni[ni.length - 1];
+    if (n) out.netIncome = { value: n.v, asOf: n.asOf };
+    return out;
+  }
+
   /** Yahoo's quote endpoint needs a session cookie and crumb; get one, keep it 30 minutes, and give up quietly if refused. */
-  private async yahooCap(symbol: string): Promise<{ cap: number; currency: string } | null> {
+  private async yahooQuote(symbol: string): Promise<YQuote | null> {
     const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
     try {
       if (!this.yq || this.now() - this.yq.at > 30 * 60_000) {
@@ -489,8 +569,8 @@ export class AsxFinancialMiner {
         this.yq = null;
         return null;
       }
-      const q = ((await r.json()) as { quoteResponse?: { result?: { symbol?: string; marketCap?: number; currency?: string }[] } })?.quoteResponse?.result?.[0];
-      if (q?.symbol === symbol && typeof q.marketCap === 'number' && q.marketCap > 0 && q.currency) return { cap: q.marketCap, currency: q.currency };
+      const q = ((await r.json()) as { quoteResponse?: { result?: YQuote[] } })?.quoteResponse?.result?.[0];
+      if (q?.symbol === symbol) return q;
     } catch {
       /* fall back to shares on issue */
     }
@@ -556,12 +636,14 @@ export class AsxFinancialMiner {
 
   private async build(asset: string): Promise<AsxAnswer> {
     const { ticker, parentOf } = await this.resolve(asset);
-    const [header, fx, stock, index, ann] = await Promise.all([
+    const [header, fx, stock, index, ann, yq, fund] = await Promise.all([
       this.json(`${ASX_API}/companies/${ticker}/header`),
       this.audUsd(),
       this.bars(`${ticker}.AX`).catch(() => [] as Bar[]),
       this.bars('^AXJO').catch(() => [] as Bar[]),
       this.json(`${ASX_API}/companies/${ticker}/announcements?count=50`).catch(() => ({ status: 0, body: null })),
+      this.yahooQuote(`${ticker}.AX`),
+      this.fundamentals(`${ticker}.AX`),
     ]);
     if (header.status === 400) throw new NotFound(`ASX code ${ticker} not found on asx.com.au`);
     const h = (header.body as { data?: { displayName?: string; priceLast?: number; marketCap?: number; volume?: number } })?.data;
@@ -610,6 +692,7 @@ export class AsxFinancialMiner {
     const parts = [
       `${company} (ASX: ${ticker}) last A$${h.priceLast}. Market cap A$${big(h.marketCap)} = US$${big(capUsd)} at AUD/USD ${fx}.`,
       `Volume today ${volume.toLocaleString('en-US')} shares (US$${big(volUsd)}).`,
+      ratiosText(yq, fund, 'A$').replace(/A\$ /g, 'A$'),
       moveText ? `Share price vs S&P/ASX 200 (same trading days): ${moveText}.` : 'Price history unavailable right now.',
       fall ? `Largest one-day fall in the last 30 trading days: ${fmtPct(fall.pct)} on ${fall.date}.` : '',
       items.length

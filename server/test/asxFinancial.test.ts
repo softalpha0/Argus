@@ -144,13 +144,26 @@ describe('AsxFinancialMiner: assets off the ASX', () => {
       'search/predictive?searchText=hsbc': { body: { data: {} } },
       'finance/search?q=HSBC': { body: { quotes: [{ symbol: '0005.HK', quoteType: 'EQUITY', longname: 'HSBC Holdings plc', exchDisp: 'Hong Kong' }] } },
       '/0005.HK?': { body: chart([100, 100], { currency: 'HKD', regularMarketPrice: 100, regularMarketVolume: 1000 }) },
-      'timeseries/0005.HK': { body: { timeseries: { result: [{ quarterlyOrdinarySharesNumber: [{ asOfDate: '2026-09-30', reportedValue: { raw: 1e9 } }] }] } } },
+      'timeseries/0005.HK': {
+        body: {
+          timeseries: {
+            result: [
+              { quarterlyOrdinarySharesNumber: [{ asOfDate: '2026-09-30', reportedValue: { raw: 1e9 } }] },
+              { annualTotalRevenue: [{ asOfDate: '2024-12-31', reportedValue: { raw: 400e9 } }, { asOfDate: '2025-12-31', reportedValue: { raw: 440e9 } }] },
+              { annualNetIncome: [{ asOfDate: '2025-12-31', reportedValue: { raw: -5e9 } }] },
+            ],
+          },
+        },
+      },
       '/HKDUSD=X': { body: { chart: { result: [{ meta: { regularMarketPrice: 0.128 } }] } } },
     };
     const b = (await miner(routes).quote('HSBC Holdings')).body as Record<string, any>;
     expect(b.kind).toBe('equity');
     expect(b.market_cap_usd).toBe(12_800_000_000);
-    expect(b.metrics).toContain('Not an ASX share');
+    expect(b.metrics).toContain('0005.HK');
+    // The judge wants ratios, revenue and growth in metrics, not only prices.
+    expect(b.metrics).toContain('revenue HKD 440.00B (year to 2025-12-31, +10.00% on the year before)');
+    expect(b.metrics).toContain('net income HKD -5.00B');
   });
 
   it('does not answer with a company whose name does not match', async () => {
