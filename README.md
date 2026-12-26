@@ -534,7 +534,11 @@ Check on 26 Dec 2026 against the intents' own test questions:
 - London 6.9 °C, Karachi 8.9 °C, Tokyo -0.1 °C.
 - CVE-2021-44228 10.0, CVE-2024-3094 10.0, CVE-2014-0160 7.5, CVE-2017-0144 8.8.
 
-**Registration.** Not registered yet.
+**Registration.** Registered on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`, all queued for testing:
+- `7316` crypto price
+- `7317` temperature
+- `7318` TLS certificate check
+- The CVE miner is not registered yet.
 
 ## Run it yourself
 
