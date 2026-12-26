@@ -1,0 +1,80 @@
+version: "1"
+kind: miner
+slug: argus-weather-now
+protocol: generic
+name: Argus Current Temperature
+description: "The current air temperature in degrees Celsius for a city, place or latitude,longitude, by Argus (the execution layer for AI trading agents). The place is found with Open-Meteo's geocoder (OpenStreetMap Nominatim as a fallback) and the temperature comes from Open-Meteo's current conditions, with MET Norway and then wttr.in as fallbacks; the answer names the source, the coordinates used and the observation time. A place that can't be found is refused, never guessed."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#public-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: location must be at most 120 characters
+    param: location
+    property: length
+    value_num: 120
+    operator: lte
+input_schema:
+  type: object
+  required: [location]
+  properties:
+    location:
+      type: string
+      minLength: 1
+      maxLength: 120
+      description: "City or place name, or latitude,longitude"
+output_schema:
+  type: object
+  properties:
+    location: { type: string }
+    latitude: { type: number }
+    longitude: { type: number }
+    temperature_c: { type: number }
+    source: { type: string }
+    observed_at: { type: [string, "null"] }
+    source_url: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /weather
+    external_path: /telegraph/miner/weather
+    method: GET
+    description: "Current air temperature in degrees Celsius for a place name or latitude,longitude, from Open-Meteo with MET Norway and wttr.in as fallbacks. Returns the temperature, the resolved place and coordinates, the source, confidence and an explanation."
+    intents: [WEATHER_CHECK_TEMPERATURE]
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: [WEATHER_CHECK_TEMPERATURE]
+            description: "City or place name, or latitude,longitude"
+intent_mapping:
+  WEATHER_CHECK_TEMPERATURE:
+    endpoint: /weather
+    input:
+      location:
+        from: location
+        how: "The city or place name as asked, or latitude,longitude when given as coordinates."
+    output:
+      temperature_c:
+        path: temperature_c
+        unit: degrees Celsius
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - WEATHER_CHECK_TEMPERATURE

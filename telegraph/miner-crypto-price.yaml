@@ -1,0 +1,77 @@
+version: "1"
+kind: miner
+slug: argus-crypto-spot
+protocol: generic
+name: Argus Crypto Spot Price
+description: "The current price in US dollars of a crypto token (BTC, ETH, SOL, BNB, XRP and others), live from Yahoo Finance, by Argus (the execution layer for AI trading agents). If Yahoo is down, CoinPaprika's USD price is used instead, with confidence 0.9 and the source named. A symbol outside the top 300 tokens is refused with the reason, never guessed."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#public-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: symbol must be at most 20 characters
+    param: symbol
+    property: length
+    value_num: 20
+    operator: lte
+input_schema:
+  type: object
+  required: [symbol]
+  properties:
+    symbol:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: "Asset symbol, e.g. BTC"
+output_schema:
+  type: object
+  properties:
+    symbol: { type: string }
+    price_usd: { type: number }
+    currency: { type: string }
+    source: { type: string }
+    source_url: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /crypto-price
+    external_path: /telegraph/miner/crypto-price
+    method: GET
+    description: "Current USD price of one crypto token by symbol (BTC, ETH, SOL, BNB, XRP...), from Yahoo Finance with CoinPaprika as a fallback. Returns the price, the source, confidence and an explanation."
+    intents: [CRYPTO_PRICE_USD]
+    params:
+      query:
+        required:
+          - name: symbol
+            type: string
+            intents: [CRYPTO_PRICE_USD]
+            description: "Asset symbol, e.g. BTC"
+intent_mapping:
+  CRYPTO_PRICE_USD:
+    endpoint: /crypto-price
+    input:
+      symbol:
+        from: symbol
+    output:
+      price_usd:
+        path: price_usd
+        unit: US dollars
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - CRYPTO_PRICE_USD

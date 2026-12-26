@@ -1,0 +1,82 @@
+version: "1"
+kind: miner
+slug: argus-cve-cvss
+protocol: generic
+name: Argus CVE Severity Score
+description: "The CVSS v3 base score of a CVE, from the NIST National Vulnerability Database (NVD's own score first, then the CNA's), by Argus (the execution layer for AI trading agents). If the NVD is unavailable or has no v3 score, the score in the CVE record is used via CIRCL Vulnerability-Lookup, with confidence 0.9 and the source named. Also returns the severity, vector, publication date and description. An unknown CVE is refused, never guessed."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#public-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: cve_id must be at most 30 characters
+    param: cve_id
+    property: length
+    value_num: 30
+    operator: lte
+input_schema:
+  type: object
+  required: [cve_id]
+  properties:
+    cve_id:
+      type: string
+      minLength: 1
+      maxLength: 30
+      description: "CVE identifier, e.g. CVE-2021-44228"
+output_schema:
+  type: object
+  properties:
+    cve_id: { type: string }
+    cvss_score: { type: number }
+    cvss_version: { type: string }
+    severity: { type: [string, "null"] }
+    vector: { type: [string, "null"] }
+    scored_by: { type: [string, "null"] }
+    published: { type: [string, "null"] }
+    description: { type: [string, "null"] }
+    source: { type: string }
+    source_url: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /cve
+    external_path: /telegraph/miner/cve
+    method: GET
+    description: "CVSS v3 base score of one CVE (e.g. CVE-2021-44228) from the NVD, with CIRCL as a fallback. Returns the score, severity, vector, who scored it, confidence and an explanation."
+    intents: [CVE_LOOKUP_CVSS]
+    params:
+      query:
+        required:
+          - name: cve_id
+            type: string
+            intents: [CVE_LOOKUP_CVSS]
+            description: "CVE identifier, e.g. CVE-2021-44228"
+intent_mapping:
+  CVE_LOOKUP_CVSS:
+    endpoint: /cve
+    input:
+      cve_id:
+        from: cve_id
+    output:
+      cvss_score:
+        path: cvss_score
+        unit: points out of 10
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - CVE_LOOKUP_CVSS

@@ -1,0 +1,77 @@
+version: "1"
+kind: miner
+slug: argus-tls-cert-check
+protocol: generic
+name: Argus TLS Certificate Check
+description: "Whether the TLS certificate a host serves on port 443 is currently valid and trusted, from a live TLS handshake checked against the Mozilla root store (Node.js), by Argus (the execution layer for AI trading agents). It is valid only if it chains to a trusted root, matches the hostname and is in date; otherwise the answer gives the reason (expired, self-signed, wrong host, untrusted chain). Also returns the issuer, subject and expiry. Private and internal addresses are refused."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#public-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: host must be at most 253 characters
+    param: host
+    property: length
+    value_num: 253
+    operator: lte
+input_schema:
+  type: object
+  required: [host]
+  properties:
+    host:
+      type: string
+      minLength: 1
+      maxLength: 253
+      description: "Hostname, e.g. github.com"
+output_schema:
+  type: object
+  properties:
+    host: { type: string }
+    certificate_valid: { type: boolean }
+    error_code: { type: [string, "null"] }
+    issuer: { type: [string, "null"] }
+    subject: { type: [string, "null"] }
+    valid_to: { type: [string, "null"] }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /tls-cert
+    external_path: /telegraph/miner/tls-cert
+    method: GET
+    description: "Live TLS check of a hostname on port 443: certificate_valid is true only if the certificate chains to a trusted root, matches the host and is in date. Returns the reason when it isn't, plus issuer, subject, expiry, confidence and an explanation."
+    intents: [SSL_VERIFICATION_CERT]
+    params:
+      query:
+        required:
+          - name: host
+            type: string
+            intents: [SSL_VERIFICATION_CERT]
+            description: "Hostname, e.g. github.com"
+intent_mapping:
+  SSL_VERIFICATION_CERT:
+    endpoint: /tls-cert
+    input:
+      host:
+        from: host
+    output:
+      certificate_valid:
+        path: certificate_valid
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - SSL_VERIFICATION_CERT

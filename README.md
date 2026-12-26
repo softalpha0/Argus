@@ -513,6 +513,29 @@ Check on 26 Dec 2026 against the intents' own test questions:
 - `7314` currency converter: queued for testing.
 - `7315` USD/CAD: queued for testing.
 
+## Public data miners
+
+Four more exact-answer miners, keyless, on the same server, each with its own YAML served at `https://tradeargusio.xyz/telegraph/<file>`:
+
+| Intent | Endpoint | YAML | Answer and sources |
+|---|---|---|---|
+| `CRYPTO_PRICE_USD` | `GET /telegraph/miner/crypto-price?symbol=BTC` | [`miner-crypto-price.yaml`](telegraph/miner-crypto-price.yaml) | `price_usd` from Yahoo Finance, CoinPaprika as fallback |
+| `WEATHER_CHECK_TEMPERATURE` | `GET /telegraph/miner/weather?location=London` | [`miner-weather.yaml`](telegraph/miner-weather.yaml) | `temperature_c` from Open-Meteo, then MET Norway, then wttr.in |
+| `SSL_VERIFICATION_CERT` | `GET /telegraph/miner/tls-cert?host=github.com` | [`miner-tls-cert.yaml`](telegraph/miner-tls-cert.yaml) | `certificate_valid` from a live TLS handshake checked against the Mozilla root store |
+| `CVE_LOOKUP_CVSS` | `GET /telegraph/miner/cve?cve_id=CVE-2021-44228` | [`miner-cve.yaml`](telegraph/miner-cve.yaml) | `cvss_score`, NVD's own CVSS v3 score, then the CVE record via CIRCL |
+
+- **Weather places** are found with Open-Meteo's geocoder, with OpenStreetMap Nominatim as a fallback. `latitude,longitude` also works.
+- **Certificates:** a certificate counts as valid only if it chains to a trusted root, matches the host and is in date. Otherwise the answer gives the reason, such as `CERT_HAS_EXPIRED` or `DEPTH_ZERO_SELF_SIGNED_CERT`. Hosts that resolve to private or internal addresses are refused.
+- **Fallbacks:** answers from a fallback source carry lower confidence and name the source.
+- **Refusals:** an unknown symbol, place or CVE gets a 404. Never a guess.
+
+Check on 26 Dec 2026 against the intents' own test questions:
+- BTC US$49,251.83, ETH 1,575.82, SOL 59.96, BNB 466.10, XRP 0.8029.
+- London 6.9 °C, Karachi 8.9 °C, Tokyo -0.1 °C.
+- CVE-2021-44228 10.0, CVE-2024-3094 10.0, CVE-2014-0160 7.5, CVE-2017-0144 8.8.
+
+**Registration.** Not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

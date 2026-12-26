@@ -33,6 +33,7 @@ import { PoolLiquidityMiner, registerPoolLiquidityMiner } from './telegraph/pool
 import { AsxFinancialMiner, registerAsxFinancialMiner } from './telegraph/asxFinancial.js';
 import { AsxPriceMiner, registerAsxPriceMiner } from './telegraph/asxPrice.js';
 import { MarketQuotes, loadMarketQuoteYamls, registerMarketQuoteMiners } from './telegraph/marketQuotes.js';
+import { PublicIntel, loadPublicIntelYamls, registerPublicIntelMiners } from './telegraph/publicIntel.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -66,6 +67,7 @@ export interface AppDeps {
   asxMiner?: AsxFinancialMiner;
   asxPriceMiner?: AsxPriceMiner;
   marketQuotes?: MarketQuotes;
+  publicIntel?: PublicIntel;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -208,6 +210,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     // US share prices and currency rates for the exact-answer intents (same public-data, keyless setup).
     registerMarketQuoteMiners(app, opts.marketQuotes ?? new MarketQuotes(), {
       yamls: loadMarketQuoteYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    // Crypto price, weather, TLS certificate and CVE score: more exact-answer intents, keyless.
+    registerPublicIntelMiners(app, opts.publicIntel ?? new PublicIntel(), {
+      yamls: loadPublicIntelYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
   }
