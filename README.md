@@ -481,7 +481,7 @@ A fourth miner, for `STOCK_PRICE_ASX_EQUITY`, the ASX share price intent another
 
 Example (26 Dec 2026): BHP A$58.66, CBA A$161.10, CSL A$199.85, NAB A$35.87, WBC A$33.90, the same figures as an independent ASX truth source for this intent.
 
-**Registration.** Registered on 26 Dec 2026 as `7308` (slug `argus-asx-share-price`, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`). It passed Telegraph's graded test the same minute: 4 asked, 4 answered, 4 passed. Status: `GET https://devnode.telegraphprotocol.com/api/miners/7308`.
+**Registration.** Registered on 26 Dec 2026 as `7308` (slug `argus-asx-share-price`, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`). It passed Telegraph's graded test the same minute (4 asked, 4 answered, 4 passed) and is live. Status: `GET https://devnode.telegraphprotocol.com/api/miners/7308`.
 
 ## Market quote miners
 
@@ -507,9 +507,9 @@ Check on 26 Dec 2026 against the intents' own test questions:
 - Every currency figure was within 0.1% of open.er-api.com's rate.
 
 **Registration.** Registered on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`. Status: `GET https://devnode.telegraphprotocol.com/api/miners/<id>`.
-- `7311` US stock price: passed (2 asked, 2 answered, 2 passed).
+- `7311` US stock price: passed (2 asked, 2 answered, 2 passed), live.
 - `7312` USD/EUR: queued for testing.
-- `7313` USD/SEK: passed (1 of 1).
+- `7313` USD/SEK: passed (1 of 1), live.
 - `7314` currency converter: queued for testing.
 - USD/CAD: not registered yet.
 
