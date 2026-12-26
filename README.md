@@ -448,7 +448,7 @@ Season II Part 2, mission #189 (Exchange). A second Telegraph miner, for `LIQUID
 
 Season II Part 2, mission #189 (Exchange), built for the "Follow the Money" part of Telegraph Cascade. A third Telegraph miner, for `FINANCIAL_DATA_GENERAL`, specialised in companies listed on the Australian Securities Exchange. YAML: [`telegraph/miner-asx.yaml`](telegraph/miner-asx.yaml), served at `/telegraph/miner-asx.yaml`. Code: `server/src/telegraph/asxFinancial.ts`.
 
-- **Endpoint:** `GET /telegraph/miner/asx-financial?asset=…` with the header `X-API-Key`. `asset` is a company name or ASX code: `Woolworths Group`, `NAB`, `WOW.AX`, `ASX: QAN`.
+- **Endpoint:** `GET /telegraph/miner/asx-financial?asset=…`, no API key (it reads public data only). `asset` is a company name or ASX code: `Woolworths Group`, `NAB`, `WOW.AX`, `ASX: QAN`.
 - **Graded figures:** `market_cap_usd` and `volume_24h_usd`, from the ASX's own market data (asx.com.au), converted at the live AUD/USD rate.
 - **`metrics`:**
   - the share-price change over 1, 5 and 20 trading days, next to the S&P/ASX 200 over the same days;
@@ -468,7 +468,20 @@ Example (22 Dec 2026): `Woolworths Group`
 
 `Bunnings` answers for Wesfarmers, which filed "Wesfarmers cyber security update" on 10 and 14 Dec.
 
-**Registration.** The first registration (`6894`, 22 Dec 2026) was rejected: it couldn't answer questions written as "Apple (AAPL)". That's fixed, and the miner was registered again on 23 Dec 2026 as `7063` (slug `argus-asx-market-data`, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`), waiting for Telegraph's validation. Status: `GET https://devnode.telegraphprotocol.com/api/miners/7063`.
+**Registration.** The first registration (`6894`, 22 Dec 2026) was rejected: it couldn't answer questions written as "Apple (AAPL)". That's fixed, and the miner was registered again on 23 Dec 2026 as `7063` (slug `argus-asx-market-data`, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`). On 24 Dec it answered 4 of 5 test questions, with market caps matching Yahoo Finance, but none was graded as passing. After an edit on 25 Dec it answered 0 of 5, most likely because the edit dropped its API key, so it is now keyless. At the time, no miner had passed `FINANCIAL_DATA_GENERAL`'s graded test since 22 Dec; we've asked the Telegraph team about it. Status: `GET https://devnode.telegraphprotocol.com/api/miners/7063`.
+
+## ASX share price miner
+
+A fourth miner, for `STOCK_PRICE_ASX_EQUITY`, the ASX share price intent another Season II builder registered on 23 Dec 2026. It is a separate YAML on the same server: [`telegraph/miner-asx-price.yaml`](telegraph/miner-asx-price.yaml), served at `https://tradeargusio.xyz/telegraph/miner-asx-price.yaml`.
+
+- **Endpoint:** `GET /telegraph/miner/asx-price?ticker=BHP` (POST with `{"ticker":"BHP"}` also works), no API key. `ASX:BHP` and `BHP.AX` are accepted.
+- **Scored figure:** `price_aud`, the last traded price from the ASX's own quote service (asx.com.au), delayed about 20 minutes. If that is down, Yahoo Finance's AUD quote for `CODE.AX` is used, with confidence 0.9 and the source named.
+- **Also returned:** bid, ask, the day's change, the company name, the source URL and the fetch time.
+- **Refusals:** an unknown code gets a 404, a malformed ticker a 400, and both sources down a 503. Never a guess.
+
+Example (26 Dec 2026): BHP A$58.66, CBA A$161.10, CSL A$199.85, NAB A$35.87, WBC A$33.90, the same figures as an independent ASX truth source for this intent.
+
+**Registration.** Not registered yet.
 
 ## Run it yourself
 

@@ -1,0 +1,81 @@
+version: "1"
+kind: miner
+slug: argus-asx-share-price
+protocol: generic
+name: Argus ASX Share Price
+description: "The current share price of an ASX-listed security in Australian dollars: the last traded price from the ASX's own quote service (the one behind asx.com.au), delayed about 20 minutes, by Argus (the execution layer for AI trading agents). If the ASX quote is down, Yahoo Finance's quote for CODE.AX is used instead, with confidence 0.9 and the source named. Every answer gives the source URL, bid and ask, and the time it was fetched. An unknown code is refused with the reason, never guessed. ASX market data is used with the Telegraph team's go-ahead (Discord, 22 Dec 2026)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#asx-share-price-miner
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 5
+cache_ttl_sec: 60
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: ticker must be at most 20 characters
+    param: ticker
+    property: length
+    value_num: 20
+    operator: lte
+input_schema:
+  type: object
+  required: [ticker]
+  properties:
+    ticker:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: "ASX code, e.g. BHP (ASX:BHP and BHP.AX also accepted)"
+output_schema:
+  type: object
+  properties:
+    ticker: { type: string }
+    company: { type: [string, "null"] }
+    price_aud: { type: number }
+    currency: { type: string, enum: [AUD] }
+    price_source: { type: string, enum: [asx, yahoo] }
+    bid_aud: { type: [number, "null"] }
+    ask_aud: { type: [number, "null"] }
+    change_pct: { type: [number, "null"] }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source_url: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /asx-price
+    external_path: /telegraph/miner/asx-price
+    method: GET
+    description: "Last traded price in Australian dollars of one ASX code (BHP, CBA, CSL, NAB, WBC...), from the ASX's own quote service, with Yahoo Finance as a fallback. Returns the price, bid and ask, the source used, confidence and an explanation."
+    intents: [STOCK_PRICE_ASX_EQUITY]
+    params:
+      query:
+        required:
+          - name: ticker
+            type: string
+            intents: [STOCK_PRICE_ASX_EQUITY]
+            description: "ASX code, e.g. BHP (ASX:BHP and BHP.AX also accepted)"
+intent_mapping:
+  STOCK_PRICE_ASX_EQUITY:
+    endpoint: /asx-price
+    input:
+      ticker:
+        from: ticker
+    output:
+      price_aud:
+        path: price_aud
+        unit: Australian dollars
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - STOCK_PRICE_ASX_EQUITY

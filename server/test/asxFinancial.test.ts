@@ -229,7 +229,15 @@ describe('AsxFinancialMiner: labelled and ambiguous input', () => {
 });
 
 describe('registerAsxFinancialMiner', () => {
-  it('requires the API key and serves the YAML', async () => {
+  it('answers without a key when none is set (the live setup)', async () => {
+    const app = Fastify();
+    registerAsxFinancialMiner(app, miner(), { apiKey: null, yaml: null, logger: pino({ level: 'silent' }) });
+    const r = await app.inject({ url: '/telegraph/miner/asx-financial?asset=WOW' });
+    expect(r.statusCode).toBe(200);
+    expect((await app.inject({ url: '/telegraph/miner/asx-financial/health' })).json().auth).toBe('none');
+  });
+
+  it('requires the API key when one is set, and serves the YAML', async () => {
     const app = Fastify();
     registerAsxFinancialMiner(app, miner(), { apiKey: 'k', yaml: 'version: "1"\n', logger: pino({ level: 'silent' }) });
     const url = '/telegraph/miner/asx-financial?asset=WOW';

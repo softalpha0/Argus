@@ -31,6 +31,7 @@ import type { TelegraphLedger } from './telegraph/Ledger.js';
 import { MinerStats, StrikePriceMiner, registerMiner } from './telegraph/miner.js';
 import { PoolLiquidityMiner, registerPoolLiquidityMiner } from './telegraph/poolLiquidity.js';
 import { AsxFinancialMiner, registerAsxFinancialMiner } from './telegraph/asxFinancial.js';
+import { AsxPriceMiner, registerAsxPriceMiner } from './telegraph/asxPrice.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -62,6 +63,7 @@ export interface AppDeps {
   poolLiquidityMiner?: PoolLiquidityMiner;
   asxMinerStats?: MinerStats;
   asxMiner?: AsxFinancialMiner;
+  asxPriceMiner?: AsxPriceMiner;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -185,12 +187,22 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     } catch {
       /* not shipped */
     }
+    // Keyless, like the miners that pass validation: it only reads public market data, and a key
+    // lost in a registration edit left Telegraph unable to call it.
     registerAsxFinancialMiner(app, opts.asxMiner ?? new AsxFinancialMiner(), {
-      apiKey: config.asxMiner.apiKey,
+      apiKey: null,
       yaml,
       stats: opts.asxMinerStats ?? null,
       logger: app.log as never,
     });
+
+    let priceYaml: string | null = null;
+    try {
+      priceYaml = fs.readFileSync(path.resolve(here, '../../telegraph/miner-asx-price.yaml'), 'utf8');
+    } catch {
+      /* not shipped */
+    }
+    registerAsxPriceMiner(app, opts.asxPriceMiner ?? new AsxPriceMiner(), { yaml: priceYaml, logger: app.log as never });
   }
 
   // ERC-8004 agent card: only the public address of the paying wallet is derived, never the key itself.
