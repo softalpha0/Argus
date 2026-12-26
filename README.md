@@ -483,6 +483,31 @@ Example (26 Dec 2026): BHP A$58.66, CBA A$161.10, CSL A$199.85, NAB A$35.87, WBC
 
 **Registration.** Not registered yet.
 
+## Market quote miners
+
+Five more miners, for the exact-answer intents where an answer passes if it's within a set margin of the reference. They run on the same server with no API key, and each has its own YAML:
+
+| Intent | Endpoint | YAML | Answer |
+|---|---|---|---|
+| `STOCK_PRICE_US_EQUITY` | `GET /telegraph/miner/us-stock-price?ticker=AAPL` | [`miner-us-stock-price.yaml`](telegraph/miner-us-stock-price.yaml) | `price_usd`, the last regular-session price (Yahoo Finance) |
+| `FX_NOW_EUR` | `GET /telegraph/miner/fx-rate?currency=EUR` | [`miner-fx-eur.yaml`](telegraph/miner-fx-eur.yaml) | `rate`, euros per US dollar |
+| `FX_NOW_CAD` | `GET /telegraph/miner/fx-rate?currency=CAD` | [`miner-fx-cad.yaml`](telegraph/miner-fx-cad.yaml) | `rate`, Canadian dollars per US dollar |
+| `FX_NOW_SEK` | `GET /telegraph/miner/fx-rate?currency=SEK` | [`miner-fx-sek.yaml`](telegraph/miner-fx-sek.yaml) | `rate`, kronor per US dollar |
+| `CURRENCY_EXCHANGE_CONVERT` | `GET /telegraph/miner/convert?from_currency=USD&to_currency=EUR&amount=100` | [`miner-fx-convert.yaml`](telegraph/miner-fx-convert.yaml) | `converted_amount` |
+
+- Each YAML is served at `https://tradeargusio.xyz/telegraph/<file>`.
+- **Sources:** share prices and currency rates come from Yahoo Finance. If Yahoo is down, currency rates fall back to open.er-api.com's daily reference rates, with confidence 0.9 and the source named.
+- **Conversions** between two non-USD currencies are crossed through USD.
+- **Refusals:** an unknown ticker or currency gets a 404, bad input a 400, and both sources down a 503. Never a guess.
+
+Check on 26 Dec 2026 against the intents' own test questions:
+- AAPL US$345.67, MSFT 466.63, GOOGL 292.91, AMZN 274.21, NVDA 141.83.
+- USD/EUR 0.9342, USD/CAD 1.4341, USD/SEK 10.4963.
+- 100 USD = 93.42 EUR, 78.15 GBP, 16,180 JPY.
+- Every currency figure was within 0.1% of open.er-api.com's rate.
+
+**Registration.** Not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

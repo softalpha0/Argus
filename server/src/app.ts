@@ -32,6 +32,7 @@ import { MinerStats, StrikePriceMiner, registerMiner } from './telegraph/miner.j
 import { PoolLiquidityMiner, registerPoolLiquidityMiner } from './telegraph/poolLiquidity.js';
 import { AsxFinancialMiner, registerAsxFinancialMiner } from './telegraph/asxFinancial.js';
 import { AsxPriceMiner, registerAsxPriceMiner } from './telegraph/asxPrice.js';
+import { MarketQuotes, loadMarketQuoteYamls, registerMarketQuoteMiners } from './telegraph/marketQuotes.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -64,6 +65,7 @@ export interface AppDeps {
   asxMinerStats?: MinerStats;
   asxMiner?: AsxFinancialMiner;
   asxPriceMiner?: AsxPriceMiner;
+  marketQuotes?: MarketQuotes;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -203,6 +205,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
       /* not shipped */
     }
     registerAsxPriceMiner(app, opts.asxPriceMiner ?? new AsxPriceMiner(), { yaml: priceYaml, logger: app.log as never });
+    // US share prices and currency rates for the exact-answer intents (same public-data, keyless setup).
+    registerMarketQuoteMiners(app, opts.marketQuotes ?? new MarketQuotes(), {
+      yamls: loadMarketQuoteYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
   }
 
   // ERC-8004 agent card: only the public address of the paying wallet is derived, never the key itself.

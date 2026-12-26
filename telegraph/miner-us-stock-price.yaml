@@ -1,0 +1,79 @@
+version: "1"
+kind: miner
+slug: argus-us-stock-price
+protocol: generic
+name: Argus US Stock Price
+description: "The current share price in US dollars of a US-listed stock (AAPL, MSFT, GOOGL, AMZN, NVDA...), the last regular-session price from Yahoo Finance, by Argus (the execution layer for AI trading agents). NASDAQ:AAPL and BRK.B style tickers are accepted. Every answer gives the exchange, the market time and the source URL. A ticker that doesn't exist, or isn't quoted in US dollars, is refused with the reason, never guessed."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#market-quote-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: ticker must be at most 20 characters
+    param: ticker
+    property: length
+    value_num: 20
+    operator: lte
+input_schema:
+  type: object
+  required: [ticker]
+  properties:
+    ticker:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: "US stock ticker, e.g. AAPL"
+output_schema:
+  type: object
+  properties:
+    ticker: { type: string }
+    company: { type: [string, "null"] }
+    exchange: { type: [string, "null"] }
+    price_usd: { type: number }
+    currency: { type: string, enum: [USD] }
+    market_time: { type: [string, "null"] }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source_url: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /us-stock-price
+    external_path: /telegraph/miner/us-stock-price
+    method: GET
+    description: "Last regular-session price in US dollars of one US stock ticker (AAPL, MSFT, GOOGL, AMZN, NVDA...), from Yahoo Finance, with the exchange, market time, confidence and an explanation."
+    intents: [STOCK_PRICE_US_EQUITY]
+    params:
+      query:
+        required:
+          - name: ticker
+            type: string
+            intents: [STOCK_PRICE_US_EQUITY]
+            description: "US stock ticker, e.g. AAPL"
+intent_mapping:
+  STOCK_PRICE_US_EQUITY:
+    endpoint: /us-stock-price
+    input:
+      ticker:
+        from: ticker
+    output:
+      price_usd:
+        path: price_usd
+        unit: US dollars
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - STOCK_PRICE_US_EQUITY

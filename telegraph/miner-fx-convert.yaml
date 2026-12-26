@@ -1,0 +1,99 @@
+version: "1"
+kind: miner
+slug: argus-currency-convert
+protocol: generic
+name: Argus Currency Converter
+description: "Converts an amount between two currencies at the live mid-market rate (for example 100 US dollars into euros, pounds or yen), from Yahoo Finance and crossed through USD when neither side is USD, by Argus (the execution layer for AI trading agents). If Yahoo is down, open.er-api.com's daily reference rates are used instead, with confidence 0.9 and the source named. The amount defaults to 100. Unknown currency codes are refused with the reason, never guessed."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#market-quote-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: currency codes must be three letters
+    param: to_currency
+    property: length
+    value_num: 3
+    operator: lte
+input_schema:
+  type: object
+  required: [from_currency, to_currency]
+  properties:
+    from_currency:
+      type: string
+      minLength: 3
+      maxLength: 3
+      description: "Currency code to convert from, e.g. USD"
+    to_currency:
+      type: string
+      minLength: 3
+      maxLength: 3
+      description: "Currency code to convert into, e.g. EUR"
+    amount:
+      type: number
+      description: "Amount to convert; 100 if not given"
+output_schema:
+  type: object
+  properties:
+    from_currency: { type: string }
+    to_currency: { type: string }
+    amount: { type: number }
+    converted_amount: { type: number }
+    rate: { type: number }
+    source: { type: string, enum: [yahoo, er-api] }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /convert
+    external_path: /telegraph/miner/convert
+    method: GET
+    description: "Converts amount from_currency into to_currency at the live mid-market rate from Yahoo Finance (open.er-api.com as a fallback). Returns converted_amount, the rate used, the source, confidence and an explanation."
+    intents: [CURRENCY_EXCHANGE_CONVERT]
+    params:
+      query:
+        required:
+          - name: from_currency
+            type: string
+            intents: [CURRENCY_EXCHANGE_CONVERT]
+            description: "Currency code to convert from, e.g. USD"
+          - name: to_currency
+            type: string
+            intents: [CURRENCY_EXCHANGE_CONVERT]
+            description: "Currency code to convert into, e.g. EUR"
+        optional:
+          - name: amount
+            type: number
+            intents: [CURRENCY_EXCHANGE_CONVERT]
+            description: "Amount to convert; 100 if not given"
+intent_mapping:
+  CURRENCY_EXCHANGE_CONVERT:
+    endpoint: /convert
+    input:
+      from_currency:
+        from: from_currency
+      to_currency:
+        from: to_currency
+      amount:
+        from: amount
+    output:
+      converted_amount:
+        path: converted_amount
+        unit: "{key}"
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - CURRENCY_EXCHANGE_CONVERT

@@ -1,0 +1,78 @@
+version: "1"
+kind: miner
+slug: argus-fx-usd-cad
+protocol: generic
+name: Argus USD/CAD Rate
+description: "The current USD/CAD mid-market exchange rate: how many Canadian dollars one US dollar buys, live from Yahoo Finance (CAD=X), by Argus (the execution layer for AI trading agents). If Yahoo is down, open.er-api.com's daily reference rate is used instead, with confidence 0.9 and the source named. Every answer also gives the inverse rate and the source URL."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#market-quote-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: currency must be a three-letter code
+    param: currency
+    property: length
+    value_num: 3
+    operator: lte
+input_schema:
+  type: object
+  required: [currency]
+  properties:
+    currency:
+      type: string
+      minLength: 3
+      maxLength: 3
+      description: "Currency code, quoted per US dollar, e.g. CAD"
+output_schema:
+  type: object
+  properties:
+    base: { type: string, enum: [USD] }
+    currency: { type: string }
+    rate: { type: number }
+    inverse: { type: number }
+    source: { type: string, enum: [yahoo, er-api] }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source_url: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /fx-rate
+    external_path: /telegraph/miner/fx-rate
+    method: GET
+    description: "Current USD/CAD mid-market rate: how many Canadian dollars one US dollar buys, from Yahoo Finance, with open.er-api.com as a fallback. Returns the rate, its inverse, the source, confidence and an explanation."
+    intents: [FX_NOW_CAD]
+    params:
+      query:
+        required:
+          - name: currency
+            type: string
+            intents: [FX_NOW_CAD]
+            description: "Currency code, quoted per US dollar, e.g. CAD"
+intent_mapping:
+  FX_NOW_CAD:
+    endpoint: /fx-rate
+    input:
+      currency:
+        from: currency
+    output:
+      rate:
+        path: rate
+        unit: "{key} per USD"
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - FX_NOW_CAD
