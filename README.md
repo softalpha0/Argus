@@ -511,7 +511,7 @@ Check on 26 Dec 2026 against the intents' own test questions:
 - `7312` USD/EUR: queued for testing.
 - `7313` USD/SEK: passed (1 of 1), live.
 - `7314` currency converter: queued for testing.
-- USD/CAD: not registered yet.
+- `7315` USD/CAD: queued for testing.
 
 ## Run it yourself
 
