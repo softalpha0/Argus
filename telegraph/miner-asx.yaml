@@ -4,7 +4,7 @@ id: 7311051
 slug: argus-asx-market-data
 protocol: generic
 name: Argus ASX Market Data
-description: "Market cap and trading volume in US dollars for companies listed on the Australian Securities Exchange, from the ASX's own market data (asx.com.au) converted at the live AUD/USD rate, by Argus (the execution layer for AI trading agents). Each answer also reports how the share price moved over 1, 5 and 20 trading days next to the S&P/ASX 200 over the same days, the largest one-day fall of the last 30 trading days, and the company's recent price-sensitive or cyber-incident ASX announcements, with dates. It reports the moves, never their cause. Well-known unlisted brands are answered for their listed owner and say so (Bunnings, Kmart and Officeworks for Wesfarmers; Optus for Singtel). Assets off the ASX are still answered, with the source named and confidence 0.8: top-100 tokens from CoinGecko, and shares listed elsewhere from Yahoo Finance (price times the shares on issue in the latest report). Anything it can't find is refused with the reason, never guessed."
+description: "Market cap and trading volume in US dollars for companies listed on the Australian Securities Exchange, from the ASX's own market data (asx.com.au) converted at the live AUD/USD rate, by Argus (the execution layer for AI trading agents). Each answer also reports how the share price moved over 1, 5 and 20 trading days next to the S&P/ASX 200 over the same days, the largest one-day fall of the last 30 trading days, and the company's recent price-sensitive or cyber-incident ASX announcements, with dates. It reports the moves, never their cause. Well-known unlisted brands are answered for their listed owner and say so (Bunnings, Kmart and Officeworks for Wesfarmers; Optus for Singtel). Assets off the ASX are still answered, with the source named and confidence 0.8: top-100 tokens from CoinGecko, and shares listed elsewhere from Yahoo Finance (price times the shares on issue in the latest report). When the question names a specific reported figure (cash balance, total assets, revenue or its change between years, net income, debt, equity, EPS), the answer leads with that figure for the fiscal year asked, from the company's reported financial statements. Anything it can't find is refused with the reason, never guessed."
 base_url: https://tradeargusio.xyz
 auth:
   type: none
@@ -31,6 +31,18 @@ input_schema:
       type: string
       maxLength: 120
       description: "Company, token or market: an ASX company name or code (Woolworths Group, WOW.AX), a brand (Bunnings), a token (ETH) or a company listed elsewhere (Apple)."
+    metric:
+      type: string
+      maxLength: 120
+      description: "The specific reported figure asked for, in plain words: cash balance, total assets, total liabilities, total debt, shareholders' equity, revenue, net income, operating income, gross profit, free cash flow, EPS, shares outstanding. Add 'change' when the question compares periods."
+    period:
+      type: string
+      maxLength: 60
+      description: "The fiscal year or years asked about, e.g. 2024, or 2023-2024 for a change between two years."
+    question:
+      type: string
+      maxLength: 600
+      description: "The full question as asked."
 output_schema:
   type: object
   properties:
@@ -59,13 +71,39 @@ endpoints:
             type: string
             intents: ["*"]
             description: "Company, token or market: an ASX company name or code such as Woolworths Group, NAB or WOW.AX; a brand such as Bunnings (answered for its listed owner); a token such as ETH; or a company listed elsewhere such as Apple."
+        optional:
+          - name: metric
+            type: string
+            intents: [FINANCIAL_DATA_GENERAL]
+            description: "The specific reported figure the question asks for, in plain words (cash balance, total assets, revenue, net income, total debt...); add 'change' when it compares periods. Empty when it asks only for price, market cap or volume."
+          - name: period
+            type: string
+            intents: [FINANCIAL_DATA_GENERAL]
+            description: "The fiscal year or years the question asks about, e.g. 2024, or 2023-2024 for a change. Empty for the latest figure."
+          - name: question
+            type: string
+            intents: [FINANCIAL_DATA_GENERAL]
+            description: "The full question as asked, word for word."
 intent_mapping:
   FINANCIAL_DATA_GENERAL:
     endpoint: /asx-financial
+    vars:
+      metric: "The specific reported financial figure the question asks for, in plain words (cash balance, total assets, revenue, net income, total debt, equity, free cash flow, EPS); add 'change' when it compares two periods. Empty when it asks only for price, market cap or volume."
+      period: "The fiscal year or years the question asks about, e.g. 2024, or 2023-2024 for a change between two years. Empty for the latest figure."
+      question: "The full question exactly as asked."
     input:
       asset:
         from: asset
         how: "The company, ticker, token or market named in the question, as written (e.g. Woolworths Group, WOW.AX, Bunnings, ETH)."
+      metric:
+        from: metric
+        how: "Plain words for the figure asked for, e.g. total assets, cash balance, revenue change. Leave empty if none."
+      period:
+        from: period
+        how: "Year or year range, e.g. 2024 or 2023-2024. Leave empty if none."
+      question:
+        from: question
+        how: "The question text, copied word for word."
     output:
       asset:
         path: asset

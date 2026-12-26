@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { makeRateLimiter, sameKey, type MinerStats } from './miner.js';
+import { FinancialFigures, findMetric, type Ask, type Requested } from './financialFigures.js';
 
 /**
  * Argus as a Telegraph miner for FINANCIAL_DATA_GENERAL, for companies listed on the ASX.
@@ -145,6 +146,8 @@ export interface AsxAnswer {
   largest_daily_fall: { date: string; pct: number } | null;
   announcements: AsxAnnouncement[];
   metrics: string;
+  /** The specific reported figure the question asked for, when it named one (cash, total assets, revenue change...). */
+  requested?: Requested | { note: string };
   as_of: string;
   sources: { name: string; url: string }[];
   confidence: number;
@@ -189,16 +192,32 @@ export class AsxFinancialMiner {
     this.cacheMs = opts.cacheMs ?? 60_000;
   }
 
-  async quote(assetRaw: string | undefined): Promise<Result> {
+  async quote(assetRaw: string | undefined, askRaw: Ask = {}): Promise<Result> {
     const asset = (assetRaw ?? '').trim();
     if (!asset) return { status: 400, body: { error: 'asset is required: an ASX-listed company name or ticker, e.g. "Woolworths Group" or "WOW.AX"' } };
     if (asset.length > 120) return { status: 400, body: { error: 'asset must be at most 120 characters' } };
-    const key = asset.toLowerCase();
+    const clip = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+    const ask: Ask = { metric: clip(askRaw.metric, 120), period: clip(askRaw.period, 60), question: clip(askRaw.question, 600) };
+    const wantsFigure = !!findMetric([ask.metric, ask.question].filter(Boolean).join(' '));
+    const key = [asset, ask.metric, ask.period, ask.question].join('|').toLowerCase();
     const hit = this.cache.get(key);
     if (hit && this.now() - hit.at < this.cacheMs) return hit.r;
     let r: Result;
     try {
-      r = { status: 200, body: await this.routeLabelled(asset) };
+      let body = await this.routeLabelled(asset);
+      // A company figure (cash, assets, revenue...) can't belong to a token: "LTC" asked with "revenue" is LTC Properties.
+      if (wantsFigure && body.kind === 'crypto') body = (await this.equity(asset).catch(() => null)) ?? body;
+      if (wantsFigure && body.kind !== 'crypto') {
+        const sym = body.kind === 'asx' ? `${body.ticker}.AX` : body.ticker;
+        const fig = await new FinancialFigures(this.fetch, this.now).answer(sym, body.company, ask).catch(() => null);
+        if (fig) {
+          body.requested = fig;
+          const lead = 'sentence' in fig ? `Asked-for figure: ${fig.sentence}` : fig.note;
+          body.metrics = `${lead} ${body.metrics}`;
+          if ('sentence' in fig) body.sources = [...body.sources, { name: 'Reported financial statements (Yahoo Finance fundamentals)', url: `https://finance.yahoo.com/quote/${sym}/financials` }];
+        }
+      }
+      r = { status: 200, body };
     } catch (e) {
       if (e instanceof NotFound) r = { status: 404, body: { error: e.message } };
       else if (e instanceof Upstream) r = { status: 503, body: { error: e.message } };
@@ -752,17 +771,17 @@ export function registerAsxFinancialMiner(
   const now = opts.now ?? Date.now;
   const allow = makeRateLimiter(opts.ratePerSec ?? 5, now);
 
-  app.get<{ Querystring: { asset?: string } }>('/telegraph/miner/asx-financial', async (req, reply) => {
+  app.get<{ Querystring: { asset?: string; metric?: string; period?: string; question?: string } }>('/telegraph/miner/asx-financial', async (req, reply) => {
     if (opts.apiKey) {
       const got = req.headers['x-api-key'];
       if (typeof got !== 'string' || !sameKey(got, opts.apiKey)) return reply.code(401).send({ error: 'Missing or wrong X-API-Key' });
     }
     if (!allow(req.ip)) return reply.code(429).send({ error: 'Too many requests; slow down' });
-    const r = await miner.quote(req.query.asset);
+    const r = await miner.quote(req.query.asset, { metric: req.query.metric, period: req.query.period, question: req.query.question });
     const ok = r.status === 200;
     opts.stats?.note(ok ? (r.body as AsxAnswer).ticker : null, ok, now());
     opts.logger.info(
-      { asset: req.query.asset, status: r.status, ticker: ok ? (r.body as AsxAnswer).ticker : undefined, market_cap_usd: ok ? (r.body as AsxAnswer).market_cap_usd : undefined },
+      { asset: req.query.asset, metric: req.query.metric, period: req.query.period, question: req.query.question, status: r.status, ticker: ok ? (r.body as AsxAnswer).ticker : undefined, market_cap_usd: ok ? (r.body as AsxAnswer).market_cap_usd : undefined },
       'telegraph asx miner request',
     );
     return reply.code(r.status).send(r.body);
