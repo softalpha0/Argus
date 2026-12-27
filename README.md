@@ -508,7 +508,7 @@ Check on 26 Dec 2026 against the intents' own test questions:
 
 **Registration.** Registered on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`. Status: `GET https://devnode.telegraphprotocol.com/api/miners/<id>`.
 - `7311` US stock price: passed (2 asked, 2 answered, 2 passed), live.
-- `7312` USD/EUR: queued for testing.
+- `7312` USD/EUR: passed.
 - `7313` USD/SEK: passed (1 of 1), live.
 - `7314` currency converter: queued for testing.
 - `7315` USD/CAD: queued for testing.
@@ -534,11 +534,11 @@ Check on 26 Dec 2026 against the intents' own test questions:
 - London 6.9 °C, Karachi 8.9 °C, Tokyo -0.1 °C.
 - CVE-2021-44228 10.0, CVE-2024-3094 10.0, CVE-2014-0160 7.5, CVE-2017-0144 8.8.
 
-**Registration.** Registered on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`, all queued for testing:
+**Registration.** Registered on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`. All four passed Telegraph's test the same hour:
 - `7316` crypto price
 - `7317` temperature
 - `7318` TLS certificate check
-- The CVE miner is not registered yet.
+- `7319` CVE score
 
 ## Run it yourself
 
