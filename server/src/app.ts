@@ -35,6 +35,7 @@ import { AsxPriceMiner, registerAsxPriceMiner } from './telegraph/asxPrice.js';
 import { MarketQuotes, loadMarketQuoteYamls, registerMarketQuoteMiners } from './telegraph/marketQuotes.js';
 import { PublicIntel, loadPublicIntelYamls, registerPublicIntelMiners } from './telegraph/publicIntel.js';
 import { ChainNet, loadChainNetYamls, registerChainNetMiners } from './telegraph/chainNet.js';
+import { ChainData, loadChainDataYamls, registerChainDataMiners } from './telegraph/chainData.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -70,6 +71,7 @@ export interface AppDeps {
   marketQuotes?: MarketQuotes;
   publicIntel?: PublicIntel;
   chainNet?: ChainNet;
+  chainData?: ChainData;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -222,6 +224,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     // Gas price, balance at a block, wallet balance, DNS, email DNS and IP location: read from the source, keyless.
     registerChainNetMiners(app, opts.chainNet ?? new ChainNet(), {
       yamls: loadChainNetYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    // DeFi TVL, token supply, transaction lookup, BTC hashprice, validator balance and unemployment rate.
+    registerChainDataMiners(app, opts.chainData ?? new ChainData(), {
+      yamls: loadChainDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
   }

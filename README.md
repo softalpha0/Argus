@@ -565,6 +565,29 @@ Check on 27 Dec 2026, live:
 - `7324` balance at a block: queued for testing
 - Wallet balance, DNS lookup, email DNS and IP location: not registered yet.
 
+## Chain and economic data miners
+
+Six more keyless miners on the same server, each answering from the primary source. YAMLs are served at `https://tradeargusio.xyz/telegraph/<file>`:
+
+| Intent | Endpoint | YAML | Answer and sources |
+|---|---|---|---|
+| `TVL_LOOKUP_GENERAL` | `GET /telegraph/miner/tvl?protocol=aave` | [`miner-tvl.yaml`](telegraph/miner-tvl.yaml) | `tvl_usd` for a protocol or a chain, from DefiLlama |
+| `TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL` | `GET /telegraph/miner/token-supply?token=USDC on base` | [`miner-token-supply.yaml`](telegraph/miner-token-supply.yaml) | `total_supply` from the contract's `totalSupply()` when a chain is named, otherwise CoinGecko's cross-chain total |
+| `ONCHAIN_TX_LOOKUP_GENERAL` | `GET /telegraph/miner/tx-lookup?tx_hash=0x…&chain=ethereum` | [`miner-tx-lookup.yaml`](telegraph/miner-tx-lookup.yaml) | `block_number`, status, sender, recipient and value, from chain nodes (seven EVM chains), mempool.space and Solana RPC |
+| `MINING_HASHPRICE_VERIFY_GENERAL` | `GET /telegraph/miner/hashprice?block_height=880000` | [`miner-hashprice.yaml`](telegraph/miner-hashprice.yaml) | `hashprice_sats_per_ph_day` = block reward x 144 / hashrate implied by difficulty, from mempool.space |
+| `VALIDATOR_PERFORMANCE_VERIFY_GENERAL` | `GET /telegraph/miner/validator?validator_index=1` | [`miner-validator.yaml`](telegraph/miner-validator.yaml) | `effective_balance` in gwei, plus balance and status, from the beacon state at head |
+| `MACRO_ECONOMIC_INDICATOR_GENERAL` | `GET /telegraph/miner/unemployment?indicator=unemployment rate&country=DE&year=2020` | [`miner-unemployment.yaml`](telegraph/miner-unemployment.yaml) | `rate_pct`, World Bank SL.UEM.TOTL.ZS |
+
+Check on 27 Dec 2026, live:
+- **TVL:** Aave $14.51B, Lido $15.46B, Ethereum (whole chain) $34.06B.
+- **Token supply:** USDC on Ethereum 46.98B, USDC on Base 4.21B, LINK 1B.
+- **Transaction lookup:** an Ethereum transaction resolved to block 17,000,000; Bitcoin's genesis coinbase to block 0.
+- **Bitcoin hashprice:** 57,248.88 sats/PH/day at block 880,000 (790.65 EH/s).
+- **Validator 1:** effective balance 32,000,000,000 gwei, active.
+- **Unemployment:** US 4.198% (2025), Germany 3.881% (2020).
+
+**Registration.** Not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

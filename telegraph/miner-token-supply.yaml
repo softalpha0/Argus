@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: argus-token-supply
+protocol: generic
+name: Argus Token Total Supply
+description: "Current total supply of a token in whole tokens (decimals applied). With a chain (\"USDC on base\", or a contract address) it is read on-chain from the contract's totalSupply() and decimals() on Ethereum, Base, Arbitrum, OP Mainnet, Polygon, BNB Smart Chain or Avalanche; with a symbol alone it is the supply across all chains from CoinGecko, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#chain-and-economic-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 60
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [token]
+  properties:
+    token:
+      type: string
+      minLength: 1
+      maxLength: 100
+      description: "Token symbol or contract address, and its chain, e.g. USDC on ethereum"
+output_schema:
+  type: object
+  properties:
+    token: { type: string }
+    chain: { type: [string, "null"] }
+    contract: { type: string }
+    total_supply: { type: number }
+    decimals: { type: integer }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /token-supply
+    external_path: /telegraph/miner/token-supply
+    method: GET
+    description: "Total supply of the named token in whole tokens: on-chain from the contract when a chain or contract address is given, otherwise CoinGecko's cross-chain total. Returns confidence and an explanation naming the source."
+    intents: [TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: token
+            type: string
+            intents: [TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL]
+            description: "Token symbol or contract address, and its chain, e.g. USDC on ethereum"
+intent_mapping:
+  TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL:
+    endpoint: /token-supply
+    input:
+      token:
+        from: token
+    output:
+      total_supply:
+        path: total_supply
+        unit: "whole tokens"
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL

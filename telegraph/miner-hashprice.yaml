@@ -1,0 +1,72 @@
+version: "1"
+kind: miner
+slug: argus-btc-hashprice
+protocol: generic
+name: Argus Bitcoin Hashprice
+description: "Bitcoin hashprice at a given block height, in satoshis per PH/s per day: the block's reward (subsidy plus fees) times 144 blocks a day, divided by the network hashrate implied by that block's difficulty (difficulty x 2^32 / 600 s). Block data from mempool.space with blockstream.info as a fallback, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#chain-and-economic-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [block_height]
+  properties:
+    block_height:
+      type: integer
+      minimum: 0
+      description: "Bitcoin block height, e.g. 880000"
+output_schema:
+  type: object
+  properties:
+    block_height: { type: integer }
+    hashprice_sats_per_ph_day: { type: number }
+    hashrate_eh_s: { type: number }
+    block_reward_sats: { type: integer }
+    fees_sats: { type: [integer, "null"] }
+    subsidy_sats: { type: integer }
+    difficulty: { type: number }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /hashprice
+    external_path: /telegraph/miner/hashprice
+    method: GET
+    description: "Hashprice at the block height: hashprice_sats_per_ph_day, the implied hashrate in EH/s, the block reward, fees, subsidy and difficulty, with confidence and the formula in the explanation."
+    intents: [MINING_HASHPRICE_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: block_height
+            type: number
+            intents: [MINING_HASHPRICE_VERIFY_GENERAL]
+            description: "Bitcoin block height, e.g. 880000"
+intent_mapping:
+  MINING_HASHPRICE_VERIFY_GENERAL:
+    endpoint: /hashprice
+    input:
+      block_height:
+        from: block_height
+    output:
+      hashprice_sats_per_ph_day:
+        path: hashprice_sats_per_ph_day
+        unit: "sats per PH/s per day"
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - MINING_HASHPRICE_VERIFY_GENERAL

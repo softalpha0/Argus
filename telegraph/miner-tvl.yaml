@@ -1,0 +1,69 @@
+version: "1"
+kind: miner
+slug: argus-defi-tvl
+protocol: generic
+name: Argus DeFi TVL
+description: "Total value locked, in US dollars, for a DeFi protocol (Aave, Lido, Uniswap, EigenLayer...) or a whole chain (Ethereum, Solana...), from DefiLlama's live data, by Argus (the execution layer for AI trading agents). Parent protocols are summed across their versions, as DefiLlama does. Names DefiLlama does not track are refused with the reason."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#chain-and-economic-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 120
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [protocol]
+  properties:
+    protocol:
+      type: string
+      minLength: 1
+      maxLength: 80
+      description: "DeFi protocol, pool or chain, e.g. Aave, Lido or Ethereum"
+output_schema:
+  type: object
+  properties:
+    protocol_or_chain: { type: string }
+    tvl_usd: { type: number }
+    kind: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /tvl
+    external_path: /telegraph/miner/tvl
+    method: GET
+    description: "Live total value locked for the named protocol or chain from DefiLlama: tvl_usd, the protocol or chain matched, confidence and an explanation with the DefiLlama page."
+    intents: [TVL_LOOKUP_GENERAL]
+    params:
+      query:
+        required:
+          - name: protocol
+            type: string
+            intents: [TVL_LOOKUP_GENERAL]
+            description: "DeFi protocol, pool or chain, e.g. Aave, Lido or Ethereum"
+intent_mapping:
+  TVL_LOOKUP_GENERAL:
+    endpoint: /tvl
+    input:
+      protocol:
+        from: protocol
+    output:
+      tvl_usd:
+        path: tvl_usd
+        unit: "USD"
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - TVL_LOOKUP_GENERAL

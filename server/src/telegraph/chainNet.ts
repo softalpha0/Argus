@@ -21,7 +21,7 @@ import { isPublicIp } from './publicIntel.js';
 
 const UA = 'ArgusMiner/1.0 (+https://github.com/softalpha0/Argus)';
 
-interface Chain {
+export interface Chain {
   id: string;
   name: string;
   native: string;
@@ -33,7 +33,7 @@ interface Chain {
   tokens: Record<string, string>;
 }
 
-const CHAINS: Chain[] = [
+export const CHAINS: Chain[] = [
   {
     id: 'ethereum', name: 'Ethereum', native: 'ETH', paprika: 'eth-ethereum',
     rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://cloudflare-eth.com', 'https://eth.merkle.io'],
@@ -155,7 +155,7 @@ export class ChainNet {
   }
 
   /** One JSON-RPC call, tried on each node in turn. Returns the first result and the node that gave it. */
-  private async rpc(nodes: string[], method: string, params: unknown[]): Promise<{ result: string; node: string } | { error: string }> {
+  async rpc(nodes: string[], method: string, params: unknown[]): Promise<{ result: string; node: string } | { error: string }> {
     let last = 'no node answered';
     for (const node of nodes) {
       try {
