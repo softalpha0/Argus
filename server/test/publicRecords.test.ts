@@ -83,13 +83,18 @@ describe('token holders', () => {
     const r = await pr((u) => (u.includes('ethplorer') ? { holdersCount: 15583185, symbol: 'USDT', name: 'Tether USD' } : undefined)).tokenHolders({ token: 'USDT', chain: 'eth' });
     expect(r.body).toMatchObject({ holders_count: 15583185, token_symbol: 'USDT', chain: 'Ethereum', token: '0xdAC17F958D2ee523a2206206994597C13D831ec7' });
   });
-  it('resolves names through CoinGecko and uses Blockscout off Ethereum', async () => {
+  it('resolves names through CoinGecko', async () => {
     const r = await pr((u) =>
       u.includes('/search?') ? { coins: [{ id: 'chainlink', symbol: 'link', name: 'Chainlink', market_cap_rank: 20 }] }
-        : u.includes('/coins/chainlink') ? { platforms: { base: '0x88fb150bdc53a65fe94dea0c9ba0a6daf8c6e196' } }
-          : u.includes('base.blockscout') ? { holders_count: '12345', symbol: 'LINK', name: 'ChainLink Token' } : undefined,
-    ).tokenHolders({ token: 'Chainlink', chain: 'Base' });
-    expect(r.body).toMatchObject({ holders_count: 12345, chain: 'Base' });
+        : u.includes('/coins/chainlink') ? { platforms: { ethereum: '0x514910771af9ca656af840dff83e8264ecf986cb' } }
+          : u.includes('ethplorer') ? { holdersCount: 935733, symbol: 'LINK', name: 'Chainlink' } : undefined,
+    ).tokenHolders({ token: 'Chainlink', chain: 'Ethereum' });
+    expect(r.body).toMatchObject({ holders_count: 935733, token: '0x514910771af9ca656af840dff83e8264ecf986cb' });
+  });
+  it('says plainly that other chains are not served', async () => {
+    const r = await pr(() => undefined).tokenHolders({ token: 'USDC', chain: 'Base' });
+    expect(r.status).toBe(422);
+    expect(String(r.body.error)).toContain('only served for Ethereum');
   });
   it('refuses unknown chains and says when no index answers', async () => {
     expect((await pr(() => undefined).tokenHolders({ token: 'USDT', chain: 'tron' })).status).toBe(400);

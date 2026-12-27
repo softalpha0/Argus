@@ -3,7 +3,7 @@ kind: miner
 slug: argus-token-holders
 protocol: generic
 name: Argus Token Holders
-description: "Number of distinct addresses holding a token, by contract address or name, on Ethereum (Ethplorer) or Base, Arbitrum, Optimism and Polygon (Blockscout), by Argus (the execution layer for AI trading agents). Names are resolved to the contract through CoinGecko."
+description: "Number of distinct addresses holding an Ethereum token, by contract address or name, from Ethplorer's token index, by Argus (the execution layer for AI trading agents). Names are resolved to the contract through CoinGecko. Other chains are refused with the reason, not guessed."
 base_url: https://tradeargusio.xyz
 auth:
   type: none
@@ -28,7 +28,7 @@ input_schema:
       type: string
       minLength: 1
       maxLength: 300
-      description: "Chain of the token, e.g. Ethereum"
+      description: "Chain of the token; only Ethereum is served"
 output_schema:
   type: object
   properties:
@@ -46,7 +46,7 @@ endpoints:
   - path: /token-holders
     external_path: /telegraph/miner/token-holders
     method: GET
-    description: "Number of distinct addresses holding a token, by contract address or name, on Ethereum (Ethplorer) or Base, Arbitrum, Optimism and Polygon (Blockscout), by Argus (the execution layer for AI trading agents). Names are resolved to the contract through CoinGecko."
+    description: "Number of distinct addresses holding an Ethereum token, by contract address or name, from Ethplorer's token index, by Argus (the execution layer for AI trading agents). Names are resolved to the contract through CoinGecko. Other chains are refused with the reason, not guessed."
     intents: [TOKEN_HOLDER_COUNT_GENERAL]
     params:
       query:
@@ -58,7 +58,7 @@ endpoints:
           - name: chain
             type: string
             intents: [TOKEN_HOLDER_COUNT_GENERAL]
-            description: "Chain of the token, e.g. Ethereum"
+            description: "Chain of the token; only Ethereum is served"
 intent_mapping:
   TOKEN_HOLDER_COUNT_GENERAL:
     endpoint: /token-holders

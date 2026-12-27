@@ -10,7 +10,7 @@ import { CHAINS } from './chainNet.js';
  *   WEATHER_FORECAST_VERIFY_GENERAL    GET /telegraph/miner/weather-history?location=London&date=2026-12-20 -> temp_max_c (Open-Meteo archive)
  *   STORM_ALERT_GENERAL                GET /telegraph/miner/storm-risk?location=Miami&window_hours=24      -> risk_score (Open-Meteo hourly gusts, rain, thunder)
  *   REGULATORY_FILING_MONITOR_GENERAL  GET /telegraph/miner/sec-filings?entity=Tesla&period=last 12 months  -> filing_count (SEC EDGAR)
- *   TOKEN_HOLDER_COUNT_GENERAL         GET /telegraph/miner/token-holders?token=USDT&chain=ethereum          -> holders_count (Ethplorer, Blockscout)
+ *   TOKEN_HOLDER_COUNT_GENERAL         GET /telegraph/miner/token-holders?token=USDT&chain=ethereum          -> holders_count (Ethplorer; Ethereum only)
  *   ACADEMIC_SEARCH_GENERAL            GET /telegraph/miner/papers?query=transformer attention               -> paper titles and DOIs (OpenAlex)
  * These intents are graded by a fact-checking model against reference data, so every answer is one plain sentence holding the figures.
  */
@@ -104,7 +104,6 @@ export function abstractText(inv: Record<string, number[]> | null | undefined, w
 }
 
 const CG_PLATFORM: Record<string, string> = { ethereum: 'ethereum', base: 'base', arbitrum: 'arbitrum-one', optimism: 'optimistic-ethereum', polygon: 'polygon-pos', bsc: 'binance-smart-chain', avalanche: 'avalanche' };
-const BLOCKSCOUT: Record<string, string> = { ethereum: 'https://eth.blockscout.com', base: 'https://base.blockscout.com', arbitrum: 'https://arbitrum.blockscout.com', optimism: 'https://optimism.blockscout.com', polygon: 'https://polygon.blockscout.com' };
 const CHAIN_ALIAS: Record<string, string> = { eth: 'ethereum', mainnet: 'ethereum', 'ethereum mainnet': 'ethereum', erc20: 'ethereum', 'erc-20': 'ethereum', arb: 'arbitrum', 'arbitrum one': 'arbitrum', op: 'optimism', 'op mainnet': 'optimism', matic: 'polygon', 'polygon pos': 'polygon', bnb: 'bsc', 'bnb chain': 'bsc', 'bnb smart chain': 'bsc', avax: 'avalanche', 'avalanche c-chain': 'avalanche' };
 
 export class PublicRecords {
@@ -290,7 +289,12 @@ export class PublicRecords {
       };
     }
     // Not a listed company name: a product or concern, searched across the full text of filings.
-    const r = await this.get(`${SEC_FTS}?q=${encodeURIComponent(`"${entity}"`)}&dateRange=custom&startdt=${per.from}&enddt=${per.to}`, { 'user-agent': SEC_UA }).catch(() => null);
+    // EDGAR full-text search sometimes refuses a first request from a cloud host and serves the next one; try three times.
+    let r: { status: number; body: unknown } | null = null;
+    for (let i = 0; i < 3 && !(r?.status === 200 && (r.body as { hits?: unknown })?.hits); i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, 800 * i));
+      r = await this.get(`${SEC_FTS}?q=${encodeURIComponent(`"${entity}"`)}&dateRange=custom&startdt=${per.from}&enddt=${per.to}`, { 'user-agent': SEC_UA }).catch(() => null);
+    }
     const hits = (r?.body as { hits?: { total?: { value: number; relation: string }; hits?: { _id: string; _source: { display_names?: string[]; form?: string; file_date?: string; ciks?: string[] } }[] } })?.hits;
     if (!hits?.total) return err(503, 'SEC EDGAR full-text search is unavailable right now');
     const list = (hits.hits ?? []).map((h) => {
@@ -319,7 +323,9 @@ export class PublicRecords {
     if (!token || token.length > 80) return err(400, 'token is required: a contract address or a token name or symbol');
     chainRaw = CHAIN_ALIAS[chainRaw] ?? chainRaw;
     const chain = CHAINS.find((c) => c.id === chainRaw || c.name.toLowerCase() === chainRaw);
-    if (!chain) return err(400, `Chain "${q.chain}" is not covered; holder counts are given for ${CHAINS.map((c) => c.id).join(', ')}`);
+    if (!chain) return err(400, `Chain "${q.chain}" is not one this miner knows`);
+    // Holder counts need a token indexer. Ethplorer serves Ethereum without a key; the free indexers for other chains block servers.
+    if (chain.id !== 'ethereum') return err(422, `Holder counts are only served for Ethereum tokens; ${chain.name} has no keyless holder index this miner can reach`);
     let address = /^0x[0-9a-fA-F]{40}$/.test(token) ? token : null;
     if (!address) {
       const known = Object.entries(chain.tokens).find(([s]) => s.toLowerCase() === token.toLowerCase());
@@ -358,26 +364,14 @@ export class PublicRecords {
         source = `https://ethplorer.io/address/${address}`;
       }
     }
-    if (holders === null && BLOCKSCOUT[chain.id]) {
-      const r = await this.get(`${BLOCKSCOUT[chain.id]}/api/v2/tokens/${address}`).catch(() => null);
-      const b = r?.body as { holders_count?: string; holders?: string; symbol?: string; name?: string } | null;
-      const n = Number(b?.holders_count ?? b?.holders);
-      if (r?.status === 404) return err(404, `${address} is not a token on ${chain.name}`);
-      if (Number.isFinite(n) && n > 0) {
-        holders = n;
-        symbol = b?.symbol ?? '';
-        name = b?.name ?? '';
-        source = `${BLOCKSCOUT[chain.id]}/token/${address}`;
-      }
-    }
-    if (holders === null) return err(503, `No holder count available for ${address} on ${chain.name} right now (${chain.id === 'ethereum' ? 'Ethplorer and Blockscout' : BLOCKSCOUT[chain.id] ? 'Blockscout' : 'no indexer covers this chain'})`);
+    if (holders === null) return err(503, `Ethplorer has no holder count for ${address} right now`);
     return {
       status: 200,
       body: {
         token: address, chain: chain.name, holders_count: holders, token_symbol: symbol, token_name: name, as_of: this.asOf(),
         answer: `${name || symbol || address} (${symbol}) on ${chain.name}, contract ${address}, is held by ${holders.toLocaleString('en-US')} distinct addresses.`,
         confidence: 0.95,
-        explanation: `Holder count from ${source.includes('ethplorer') ? 'Ethplorer' : 'Blockscout'}'s token index (addresses with a non-zero balance) for ${address} on ${chain.name}.`,
+        explanation: `Holder count from Ethplorer's token index (addresses with a non-zero balance) for ${address} on ${chain.name}.`,
         source,
       },
     };
