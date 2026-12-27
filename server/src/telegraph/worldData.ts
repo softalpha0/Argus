@@ -23,7 +23,7 @@ const METNO = 'https://api.met.no/weatherapi/locationforecast/2.0/compact';
 const OFAC_SDN = 'https://www.treasury.gov/ofac/downloads/sdn.csv';
 const OFAC_ALT = 'https://www.treasury.gov/ofac/downloads/alt.csv';
 const GLEIF = 'https://api.gleif.org/api/v1';
-const ESPN = 'https://site.api.espn.com/apis/site/v2/sports';
+const ESPN_HOSTS = ['https://site.api.espn.com/apis/site/v2/sports', 'https://site.web.api.espn.com/apis/site/v2/sports'];
 
 type Fetch = typeof fetch;
 type Result = { status: number; body: Record<string, unknown> };
@@ -433,10 +433,21 @@ export class WorldData {
     const hit = this.boards.get(k);
     const today = ymd(this.now());
     if (hit && this.now() - hit.at < (date === today ? 30_000 : 3600_000)) return hit.events;
-    const r = await this.get(`${ESPN}/${sport}/${league}/scoreboard?dates=${date}&limit=300`);
-    const events = ((r.body as { events?: Record<string, any>[] })?.events ?? []) as Record<string, any>[];
-    if (r.status === 200) this.boards.set(k, { at: this.now(), events });
-    return events;
+    let last = 'no answer';
+    for (const host of ESPN_HOSTS) {
+      try {
+        const r = await this.get(`${host}/${sport}/${league}/scoreboard?dates=${date}&limit=300`);
+        const events = (r.body as { events?: Record<string, any>[] })?.events;
+        if (r.status === 200 && Array.isArray(events)) {
+          this.boards.set(k, { at: this.now(), events });
+          return events;
+        }
+        last = `HTTP ${r.status}${r.status === 200 ? ' without events' : ''}`;
+      } catch (e) {
+        last = (e as Error).name === 'TimeoutError' ? 'timeout' : (e as Error).message;
+      }
+    }
+    throw new Error(last);
   }
 
   async game(raw: unknown, mode: 'result' | 'score'): Promise<Result> {
@@ -456,8 +467,20 @@ export class WorldData {
     };
     let found: { ev: Record<string, any>; league: string; day: string } | null = null;
     let reached = 0;
+    let failed = 0;
+    let why = '';
     for (const day of days) {
-      const boards = await Promise.all(LEAGUES.map(([s, l]) => this.board(s, l, day).then((ev) => ((reached++), { l, ev })).catch(() => ({ l, ev: [] as Record<string, any>[] }))));
+      const boards = await Promise.all(
+        LEAGUES.map(([s, l]) =>
+          this.board(s, l, day)
+            .then((ev) => (reached++, { l, ev }))
+            .catch((e: Error) => {
+              failed++;
+              why ||= e.message;
+              return { l, ev: [] as Record<string, any>[] };
+            }),
+        ),
+      );
       for (const { l, ev } of boards) {
         for (const e of ev) {
           const comps = e.competitions?.[0]?.competitors ?? [];
@@ -473,7 +496,11 @@ export class WorldData {
       }
       if (found) break;
     }
-    if (!found) return reached ? err(404, `No ${date ? `game on ${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}` : 'game in the last four days'} between those teams in the leagues covered (NFL, NBA, NHL, MLB, WNBA, NCAA football and basketball, Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League, MLS)`) : err(503, 'ESPN scoreboards are unavailable right now');
+    if (!found) {
+      if (!reached) return err(503, `ESPN scoreboards are unavailable right now (${why})`);
+      const partial = failed ? ` (${failed} of ${failed + reached} scoreboards could not be read: ${why})` : '';
+      return err(failed > reached ? 503 : 404, `No ${date ? `game on ${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}` : 'game in the last four days'} between those teams in the leagues covered (NFL, NBA, NHL, MLB, WNBA, NCAA football and basketball, Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League, MLS)${partial}`);
+    }
     const e = found.ev;
     const comps = e.competitions[0].competitors;
     const h = comps.find((c: any) => c.homeAway === 'home');

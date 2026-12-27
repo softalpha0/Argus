@@ -138,6 +138,13 @@ describe('games', () => {
     expect((await wd(board(ev('in', false))).game('Chiefs vs Patriots 2026-12-21', 'result')).status).toBe(409);
     expect((await wd(board(ev('in', false))).game('Chiefs vs Patriots 2026-12-21', 'score')).body).toMatchObject({ status: 'in progress' });
   });
+  it('tries the second ESPN host and reports why scoreboards failed', async () => {
+    const r = await wd((u) => (u.includes('site.api.espn.com') ? { raw: 'blocked', status: 403 } : board(ev('post', true))(u))).game('Patriots at Chiefs 2026-12-21', 'result');
+    expect(r.body).toMatchObject({ winner: 'New England Patriots' });
+    const down = await wd(() => ({ raw: 'blocked', status: 403 })).game('Patriots at Chiefs 2026-12-21', 'result');
+    expect(down.status).toBe(503);
+    expect(down.body.error).toContain('HTTP 403');
+  });
   it('needs two teams and says when there is no game', async () => {
     expect((await wd(board(ev('post', true))).game('Chiefs', 'score')).status).toBe(400);
     expect((await wd(board(ev('post', true))).game('Lakers vs Celtics 2026-12-21', 'score')).status).toBe(404);
