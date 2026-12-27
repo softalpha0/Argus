@@ -561,9 +561,14 @@ Check on 27 Dec 2026, live:
 - **IP location:** 8.8.8.8 is in San Jose, US (37.34, -121.89). Private addresses are refused.
 
 **Registration.** Registering on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`:
-- `7323` gas price: testing
-- `7324` balance at a block: queued for testing
-- Wallet balance, DNS lookup, email DNS and IP location: not registered yet.
+- `7323` gas price
+- `7324` balance at a block
+- `7387` wallet balance
+- `7388` DNS lookup
+- `7389` email DNS
+- `7390` IP location
+
+All six are queued for Telegraph's test.
 
 ## Chain and economic data miners
 
@@ -586,7 +591,12 @@ Check on 27 Dec 2026, live:
 - **Validator 1:** effective balance 32,000,000,000 gwei, active.
 - **Unemployment:** US 4.198% (2025), Germany 3.881% (2020).
 
-**Registration.** Not registered yet.
+**Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`, queued for testing:
+- `7391` TVL
+- `7392` token supply
+- `7393` transaction lookup
+
+The hashprice, validator and unemployment miners are not registered yet.
 
 ## Run it yourself
 
