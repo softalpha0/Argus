@@ -595,8 +595,9 @@ Check on 27 Dec 2026, live:
 - `7391` TVL
 - `7392` token supply
 - `7393` transaction lookup
-
-The hashprice, validator and unemployment miners are not registered yet.
+- `7394` Bitcoin hashprice
+- `7395` validator balance
+- `7396` unemployment rate
 
 ## Run it yourself
 
