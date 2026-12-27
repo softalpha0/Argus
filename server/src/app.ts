@@ -37,6 +37,7 @@ import { PublicIntel, loadPublicIntelYamls, registerPublicIntelMiners } from './
 import { ChainNet, loadChainNetYamls, registerChainNetMiners } from './telegraph/chainNet.js';
 import { ChainData, loadChainDataYamls, registerChainDataMiners } from './telegraph/chainData.js';
 import { WorldData, loadWorldDataYamls, registerWorldDataMiners } from './telegraph/worldData.js';
+import { PublicRecords, loadPublicRecordYamls, registerPublicRecordMiners } from './telegraph/publicRecords.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -74,6 +75,7 @@ export interface AppDeps {
   chainNet?: ChainNet;
   chainData?: ChainData;
   worldData?: WorldData;
+  publicRecords?: PublicRecords;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -236,6 +238,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     // Lending yield, weather forecast, sanctions screening, company registry, game result and sports score.
     registerWorldDataMiners(app, opts.worldData ?? new WorldData(), {
       yamls: loadWorldDataYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    // Past weather, storm risk, SEC filings, token holder count and academic paper search.
+    registerPublicRecordMiners(app, opts.publicRecords ?? new PublicRecords(), {
+      yamls: loadPublicRecordYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
   }

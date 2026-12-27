@@ -1,0 +1,78 @@
+version: "1"
+kind: miner
+slug: argus-paper-search
+protocol: generic
+name: Argus Paper Search
+description: "Searches scholarly papers on a topic in OpenAlex (over 250 million works) and answers with the five most relevant: titles, first author, year, venue, citation counts and DOIs, plus the total number of matches, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#public-records-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 3600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [query]
+  properties:
+    query:
+      type: string
+      minLength: 1
+      maxLength: 300
+      description: "Topic or question to search scholarly papers for"
+output_schema:
+  type: object
+  properties:
+    query: { type: string }
+    paper_titles: { type: array }
+    dois: { type: array }
+    total_matches: { type: number }
+    brief: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /papers
+    external_path: /telegraph/miner/papers
+    method: GET
+    description: "Searches scholarly papers on a topic in OpenAlex (over 250 million works) and answers with the five most relevant: titles, first author, year, venue, citation counts and DOIs, plus the total number of matches, by Argus (the execution layer for AI trading agents)."
+    intents: [ACADEMIC_SEARCH_GENERAL]
+    params:
+      query:
+        required:
+          - name: query
+            type: string
+            intents: [ACADEMIC_SEARCH_GENERAL]
+            description: "Topic or question to search scholarly papers for"
+intent_mapping:
+  ACADEMIC_SEARCH_GENERAL:
+    endpoint: /papers
+    input:
+      query:
+        from: query
+    output:
+      answer:
+        path: answer
+      paper_titles:
+        path: paper_titles
+      dois:
+        path: dois
+      total_matches:
+        path: total_matches
+      brief:
+        path: brief
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - ACADEMIC_SEARCH_GENERAL

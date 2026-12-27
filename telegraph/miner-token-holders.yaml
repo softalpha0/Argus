@@ -1,0 +1,89 @@
+version: "1"
+kind: miner
+slug: argus-token-holders
+protocol: generic
+name: Argus Token Holders
+description: "Number of distinct addresses holding a token, by contract address or name, on Ethereum (Ethplorer) or Base, Arbitrum, Optimism and Polygon (Blockscout), by Argus (the execution layer for AI trading agents). Names are resolved to the contract through CoinGecko."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#public-records-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [token, chain]
+  properties:
+    token:
+      type: string
+      minLength: 1
+      maxLength: 300
+      description: "Token contract address or name, e.g. USDT"
+    chain:
+      type: string
+      minLength: 1
+      maxLength: 300
+      description: "Chain of the token, e.g. Ethereum"
+output_schema:
+  type: object
+  properties:
+    token: { type: string }
+    chain: { type: string }
+    holders_count: { type: number }
+    token_symbol: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /token-holders
+    external_path: /telegraph/miner/token-holders
+    method: GET
+    description: "Number of distinct addresses holding a token, by contract address or name, on Ethereum (Ethplorer) or Base, Arbitrum, Optimism and Polygon (Blockscout), by Argus (the execution layer for AI trading agents). Names are resolved to the contract through CoinGecko."
+    intents: [TOKEN_HOLDER_COUNT_GENERAL]
+    params:
+      query:
+        required:
+          - name: token
+            type: string
+            intents: [TOKEN_HOLDER_COUNT_GENERAL]
+            description: "Token contract address or name, e.g. USDT"
+          - name: chain
+            type: string
+            intents: [TOKEN_HOLDER_COUNT_GENERAL]
+            description: "Chain of the token, e.g. Ethereum"
+intent_mapping:
+  TOKEN_HOLDER_COUNT_GENERAL:
+    endpoint: /token-holders
+    input:
+      token:
+        from: token
+      chain:
+        from: chain
+    output:
+      token:
+        path: token
+      chain:
+        path: chain
+      holders_count:
+        path: holders_count
+        unit: "addresses"
+      token_symbol:
+        path: token_symbol
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - TOKEN_HOLDER_COUNT_GENERAL

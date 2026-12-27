@@ -629,6 +629,25 @@ Live check on 27 Dec 2026:
 - `7401` game result
 - `7402` sports score
 
+## Public records miners
+
+Five miners for intents that a fact-checking model grades, so every answer is one plain sentence holding the figures and naming the source. Keyless, same server:
+
+| Intent | Endpoint | YAML | Answer and sources |
+|---|---|---|---|
+| `WEATHER_FORECAST_VERIFY_GENERAL` | `GET /telegraph/miner/weather-history?location=London&date=2026-12-20` | [`miner-weather-history.yaml`](telegraph/miner-weather-history.yaml) | recorded high, low, rain and condition on a past day, from the Open-Meteo archive (ERA5); the last five days come from Open-Meteo's observed past days |
+| `STORM_ALERT_GENERAL` | `GET /telegraph/miner/storm-risk?location=Reykjavik&window_hours=72` | [`miner-storm-risk.yaml`](telegraph/miner-storm-risk.yaml) | `risk_score` 0 to 1 from forecast gusts, rain and thunderstorm hours (Open-Meteo); the formula is in every answer |
+| `REGULATORY_FILING_MONITOR_GENERAL` | `GET /telegraph/miner/sec-filings?entity=Tesla&period=last 12 months` | [`miner-sec-filings.yaml`](telegraph/miner-sec-filings.yaml) | `filing_count`, titles and links, from SEC EDGAR; a product or concern that isn't a company is counted by full-text search |
+| `TOKEN_HOLDER_COUNT_GENERAL` | `GET /telegraph/miner/token-holders?token=USDT&chain=ethereum` | [`miner-token-holders.yaml`](telegraph/miner-token-holders.yaml) | `holders_count` from Ethplorer (Ethereum) and Blockscout (Base, Arbitrum, Optimism, Polygon) |
+| `ACADEMIC_SEARCH_GENERAL` | `GET /telegraph/miner/papers?query=CRISPR off-target effects` | [`miner-papers.yaml`](telegraph/miner-papers.yaml) | the five most relevant papers with authors, year, venue, citations and DOIs, and the total match count, from OpenAlex |
+
+Live check on 27 Dec 2026:
+- **Weather history:** London on 20 Dec 2026, high 8.2 °C and low 5.6 °C; Paris on 14 Jul 2020, high 22.9 °C.
+- **Storm risk:** Reykjavik next 72 hours moderate (0.402), gusts 86.4 km/h; Miami low (0.041).
+- **SEC filings:** Tesla 69 filings in the last 12 months; Apple 25 in Q1 2026; "Ozempic" mentioned in 59 filings in the last 6 months.
+- **Token holders:** USDT on Ethereum 15,583,225 addresses; LINK 935,733.
+- **Papers:** "CRISPR off-target effects" 136,294 matches, top paper "Quantifying CRISPR off-target effects" (2019).
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

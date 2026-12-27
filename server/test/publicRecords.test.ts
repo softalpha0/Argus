@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { PublicRecords, abstractText, parsePeriod, stormRisk } from '../src/telegraph/publicRecords.js';
+
+const NOW = Date.parse('2026-12-27T12:00:00Z');
+const fake = (h: (url: string) => unknown) =>
+  (async (url: string | URL) => {
+    const out = h(String(url));
+    if (out === undefined) return new Response('{}', { status: 500 });
+    if (typeof out === 'object' && out && 'raw' in (out as object)) {
+      const o = out as { status: number; raw: string };
+      return new Response(o.raw, { status: o.status });
+    }
+    return new Response(JSON.stringify(out), { status: 200 });
+  }) as unknown as typeof fetch;
+const pr = (h: (url: string) => unknown) => new PublicRecords({ fetchFn: fake(h), now: () => NOW });
+const geo = { results: [{ name: 'London', latitude: 51.5, longitude: -0.12, country: 'United Kingdom' }] };
+
+describe('helpers', () => {
+  it('reads periods', () => {
+    expect(parsePeriod('last 12 months', NOW)).toMatchObject({ from: '2025-12-27', to: '2026-12-27' });
+    expect(parsePeriod('past 30 days', NOW)).toMatchObject({ from: '2026-11-27' });
+    expect(parsePeriod('2025', NOW)).toMatchObject({ from: '2025-01-01', to: '2025-12-31' });
+    expect(parsePeriod('Q1 2026', NOW)).toMatchObject({ from: '2026-01-01', to: '2026-03-31' });
+    expect(parsePeriod('2025-02-01 to 2025-03-01', NOW)).toMatchObject({ from: '2025-02-01', to: '2025-03-01' });
+    expect(parsePeriod('YTD', NOW)).toMatchObject({ from: '2026-01-01' });
+    expect(parsePeriod('whenever', NOW)).toBeNull();
+  });
+  it('grades storm risk', () => {
+    expect(stormRisk(20, 0, 0)).toEqual({ score: 0, level: 'low' });
+    expect(stormRisk(86.4, 5.5, 0).level).toBe('moderate');
+    expect(stormRisk(130, 120, 6)).toEqual({ score: 1, level: 'severe' });
+  });
+  it('rebuilds an abstract', () => {
+    expect(abstractText({ world: [1], hello: [0] })).toBe('hello world');
+  });
+});
+
+describe('weather history', () => {
+  it('answers a past day from the archive', async () => {
+    const r = await pr((u) => (u.includes('geocoding') ? geo : u.includes('archive-api') ? { daily: { time: ['2026-12-01'], temperature_2m_max: [8.3], temperature_2m_min: [5.1], precipitation_sum: [0.4], weather_code: [53] } } : undefined)).weatherHistory({ location: 'London', date: '2026-12-01' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ temp_max_c: 8.3, temp_min_c: 5.1, precipitation_mm: 0.4, condition: 'drizzle' });
+    expect(String(r.body.answer)).toContain('8.3 °C');
+  });
+  it('uses the forecast API for the last few days, and refuses the future', async () => {
+    let used = '';
+    await pr((u) => (u.includes('geocoding') ? geo : ((used = u), { daily: { temperature_2m_max: [9], temperature_2m_min: [4], precipitation_sum: [0], weather_code: [0] } }))).weatherHistory({ location: 'London', date: '2026-12-25' });
+    expect(used).toContain('api.open-meteo.com/v1/forecast');
+    expect((await pr(() => geo).weatherHistory({ location: 'London', date: '2026-12-30' })).status).toBe(400);
+    expect((await pr(() => geo).weatherHistory({ location: 'London', date: 'yesterday' })).status).toBe(400);
+  });
+});
+
+describe('storm risk', () => {
+  it('sums the window', async () => {
+    const r = await pr((u) => (u.includes('geocoding') ? geo : { hourly: { time: ['a', 'b', 'c'], wind_gusts_10m: [40, 95, 70], precipitation: [2, 10, 3], weather_code: [61, 95, 3] } })).stormRisk({ location: 'London', window_hours: 3 });
+    expect(r.body).toMatchObject({ peak_gust_kmh: 95, precipitation_mm: 15, thunderstorm_hours: 1, risk_level: 'high' });
+  });
+});
+
+describe('SEC filings', () => {
+  const tickers = { 0: { cik_str: 1318605, ticker: 'TSLA', title: 'Tesla, Inc.' } };
+  const subs = { filings: { recent: { form: ['8-K', '4', '10-Q', '10-K'], filingDate: ['2026-12-01', '2026-06-01', '2025-11-01', '2024-01-01'], accessionNumber: ['0001-26-1', '0001-26-2', '0001-25-3', '0001-24-4'], primaryDocument: ['a.htm', 'b.xml', 'c.htm', 'd.htm'], primaryDocDescription: ['8-K', '', '10-Q', '10-K'] } } };
+  it('counts a company\'s filings in the period', async () => {
+    const r = await pr((u) => (u.includes('company_tickers') ? tickers : u.includes('CIK0001318605') ? subs : undefined)).secFilings({ entity: 'Tesla', period: 'last 12 months' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ entity: 'Tesla, Inc.', filing_count: 2, confidence: 1 });
+    expect((r.body.filings as string[])[1]).toContain('Form 4');
+    expect((r.body.urls as string[])[0]).toBe('https://www.sec.gov/Archives/edgar/data/1318605/0001261/a.htm');
+  });
+  it('falls back to full-text search for a product', async () => {
+    const r = await pr((u) => (u.includes('company_tickers') ? tickers : u.includes('efts') ? { hits: { total: { value: 59, relation: 'eq' }, hits: [{ _id: '0002-26-9:x.htm', _source: { display_names: ['Some Corp (CIK 0000000042)'], form: 'S-4', file_date: '2026-12-23', ciks: ['0000000042'] } }] } } : undefined)).secFilings({ entity: 'Ozempic', period: 'last 6 months' });
+    expect(r.body).toMatchObject({ filing_count: 59 });
+    expect((r.body.filings as string[])[0]).toBe('S-4 by Some Corp, filed 2026-12-23');
+  });
+  it('rejects unreadable periods', async () => {
+    expect((await pr(() => tickers).secFilings({ entity: 'Tesla', period: 'sometime' })).status).toBe(400);
+  });
+});
+
+describe('token holders', () => {
+  it('reads Ethplorer for Ethereum tokens by symbol', async () => {
+    const r = await pr((u) => (u.includes('ethplorer') ? { holdersCount: 15583185, symbol: 'USDT', name: 'Tether USD' } : undefined)).tokenHolders({ token: 'USDT', chain: 'eth' });
+    expect(r.body).toMatchObject({ holders_count: 15583185, token_symbol: 'USDT', chain: 'Ethereum', token: '0xdAC17F958D2ee523a2206206994597C13D831ec7' });
+  });
+  it('resolves names through CoinGecko and uses Blockscout off Ethereum', async () => {
+    const r = await pr((u) =>
+      u.includes('/search?') ? { coins: [{ id: 'chainlink', symbol: 'link', name: 'Chainlink', market_cap_rank: 20 }] }
+        : u.includes('/coins/chainlink') ? { platforms: { base: '0x88fb150bdc53a65fe94dea0c9ba0a6daf8c6e196' } }
+          : u.includes('base.blockscout') ? { holders_count: '12345', symbol: 'LINK', name: 'ChainLink Token' } : undefined,
+    ).tokenHolders({ token: 'Chainlink', chain: 'Base' });
+    expect(r.body).toMatchObject({ holders_count: 12345, chain: 'Base' });
+  });
+  it('refuses unknown chains and says when no index answers', async () => {
+    expect((await pr(() => undefined).tokenHolders({ token: 'USDT', chain: 'tron' })).status).toBe(400);
+    expect((await pr(() => undefined).tokenHolders({ token: '0xdAC17F958D2ee523a2206206994597C13D831ec7', chain: 'ethereum' })).status).toBe(503);
+  });
+});
+
+describe('papers', () => {
+  it('lists the top papers with DOIs', async () => {
+    const r = await pr(() => ({ meta: { count: 1234 }, results: [{ title: 'Attention Is All You Need', doi: 'https://doi.org/10.48550/arxiv.1706.03762', publication_year: 2017, cited_by_count: 9000, authorships: [{ author: { display_name: 'Ashish Vaswani' } }, { author: { display_name: 'Noam Shazeer' } }], primary_location: { source: { display_name: 'arXiv' } } }] })).papers({ query: 'transformers' });
+    expect(r.body).toMatchObject({ total_matches: 1234, paper_titles: ['Attention Is All You Need'], dois: ['10.48550/arxiv.1706.03762'] });
+    expect(String(r.body.answer)).toContain('Ashish Vaswani et al., 2017, arXiv; 9000 citations');
+  });
+  it('says when nothing matches', async () => {
+    expect((await pr(() => ({ meta: { count: 0 }, results: [] })).papers({ query: 'zzqx' })).status).toBe(404);
+  });
+});

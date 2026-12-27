@@ -1,0 +1,97 @@
+version: "1"
+kind: miner
+slug: argus-weather-history
+protocol: generic
+name: Argus Weather History
+description: "Recorded weather for a city on a past date: high and low in degrees Celsius, precipitation and the condition, from the Open-Meteo historical archive (ERA5), by Argus (the execution layer for AI trading agents). Future dates are refused."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#public-records-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 3600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [location, date]
+  properties:
+    location:
+      type: string
+      minLength: 1
+      maxLength: 300
+      description: "City or place name, e.g. London"
+    date:
+      type: string
+      minLength: 1
+      maxLength: 300
+      description: "Past date to verify, YYYY-MM-DD"
+output_schema:
+  type: object
+  properties:
+    location: { type: string }
+    date: { type: string }
+    temp_max_c: { type: number }
+    temp_min_c: { type: number }
+    precipitation_mm: { type: number }
+    condition: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /weather-history
+    external_path: /telegraph/miner/weather-history
+    method: GET
+    description: "Recorded weather for a city on a past date: high and low in degrees Celsius, precipitation and the condition, from the Open-Meteo historical archive (ERA5), by Argus (the execution layer for AI trading agents). Future dates are refused."
+    intents: [WEATHER_FORECAST_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: [WEATHER_FORECAST_VERIFY_GENERAL]
+            description: "City or place name, e.g. London"
+          - name: date
+            type: string
+            intents: [WEATHER_FORECAST_VERIFY_GENERAL]
+            description: "Past date to verify, YYYY-MM-DD"
+intent_mapping:
+  WEATHER_FORECAST_VERIFY_GENERAL:
+    endpoint: /weather-history
+    input:
+      location:
+        from: location
+      date:
+        from: date
+    output:
+      location:
+        path: location
+      date:
+        path: date
+      temp_max_c:
+        path: temp_max_c
+        unit: "degrees Celsius"
+      temp_min_c:
+        path: temp_min_c
+        unit: "degrees Celsius"
+      precipitation_mm:
+        path: precipitation_mm
+        unit: "mm"
+      condition:
+        path: condition
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - WEATHER_FORECAST_VERIFY_GENERAL

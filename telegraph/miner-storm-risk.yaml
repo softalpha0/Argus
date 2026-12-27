@@ -1,0 +1,98 @@
+version: "1"
+kind: miner
+slug: argus-storm-risk
+protocol: generic
+name: Argus Storm Risk
+description: "Storm and weather-disruption risk for a place over the next hours (default 24), from 0 to 1 with a named grade, from Open-Meteo's hourly forecast of wind gusts, rain and thunderstorms, by Argus (the execution layer for AI trading agents). The formula is stated in every answer."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#public-records-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [location]
+  properties:
+    location:
+      type: string
+      minLength: 1
+      maxLength: 300
+      description: "The place, e.g. Miami"
+    window_hours:
+      type: integer
+      minimum: 1
+      maximum: 168
+      description: "Window to assess in hours, 1 to 168 (default 24)"
+output_schema:
+  type: object
+  properties:
+    location: { type: string }
+    risk_score: { type: number }
+    risk_level: { type: string }
+    peak_gust_kmh: { type: number }
+    precipitation_mm: { type: number }
+    window: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /storm-risk
+    external_path: /telegraph/miner/storm-risk
+    method: GET
+    description: "Storm and weather-disruption risk for a place over the next hours (default 24), from 0 to 1 with a named grade, from Open-Meteo's hourly forecast of wind gusts, rain and thunderstorms, by Argus (the execution layer for AI trading agents). The formula is stated in every answer."
+    intents: [STORM_ALERT_GENERAL]
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: [STORM_ALERT_GENERAL]
+            description: "The place, e.g. Miami"
+        optional:
+          - name: window_hours
+            type: number
+            intents: [STORM_ALERT_GENERAL]
+            description: "Window to assess in hours, 1 to 168 (default 24)"
+intent_mapping:
+  STORM_ALERT_GENERAL:
+    endpoint: /storm-risk
+    input:
+      location:
+        from: location
+      window_hours:
+        from: window_hours
+    output:
+      location:
+        path: location
+      risk_score:
+        path: risk_score
+        unit: "fraction (0-1)"
+      risk_level:
+        path: risk_level
+      peak_gust_kmh:
+        path: peak_gust_kmh
+        unit: "km/h"
+      precipitation_mm:
+        path: precipitation_mm
+        unit: "mm"
+      window:
+        path: window
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - STORM_ALERT_GENERAL
