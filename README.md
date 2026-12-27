@@ -591,13 +591,15 @@ Check on 27 Dec 2026, live:
 - **Validator 1:** effective balance 32,000,000,000 gwei, active.
 - **Unemployment:** US 4.198% (2025), Germany 3.881% (2020).
 
-**Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`, queued for testing:
-- `7391` TVL
-- `7392` token supply
-- `7393` transaction lookup
-- `7394` Bitcoin hashprice
-- `7395` validator balance
-- `7396` unemployment rate
+**Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`:
+- `7394` Bitcoin hashprice: **live** (passed validation)
+- `7395` validator balance: **live** (passed validation)
+- `7393` transaction lookup: queued for testing
+- `7391` TVL: rejected (answered 3 of 5, 2 graded good enough; needs 3)
+- `7392` token supply: rejected (answered 3 of 5, 2 graded good enough; needs 3)
+- `7396` unemployment rate: rejected (no answer to 3 of 4 questions)
+
+The three rejected ones are being diagnosed from the server logs before they are fixed and resubmitted.
 
 ## World data miners
 
@@ -618,6 +620,14 @@ Live check on 27 Dec 2026:
 - **Sanctions:** Lazarus Group, Vladimir Putin and Banco Nacional de Cuba match; Apple Inc and John Smith don't. Tornado Cash doesn't either, because it was removed from the list in 2025.
 - **Company registry:** Siemens AG → Siemens Aktiengesellschaft (LEI W38RGI023J3WT1HWRP32), active; Apple Inc. → HWUPKR0MPOU8FGXBT394, active.
 - **Games:** Patriots 23, Chiefs 20 (21 Dec, final); Chelsea 3, Coventry 1 (27 Dec, final).
+
+**Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`, queued for testing:
+- `7397` lending yield
+- `7398` weather forecast
+- `7399` sanctions screening
+- `7400` company registry
+- `7401` game result
+- `7402` sports score
 
 ## Run it yourself
 
