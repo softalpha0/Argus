@@ -648,6 +648,14 @@ Live check on 27 Dec 2026:
 - **Token holders:** USDT on Ethereum 15,583,225 addresses; LINK 935,733.
 - **Papers:** "CRISPR off-target effects" 136,294 matches, top paper "Quantifying CRISPR off-target effects" (2019).
 
+**Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`, queued for testing:
+- `7403` weather history
+- `7404` storm risk
+- `7405` SEC filings
+- `7406` paper search
+
+The token holders miner is built but not registered, because it can only answer for Ethereum tokens.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.
