@@ -508,10 +508,10 @@ Check on 26 Dec 2026 against the intents' own test questions:
 
 **Registration.** Registered on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`. Status: `GET https://devnode.telegraphprotocol.com/api/miners/<id>`.
 - `7311` US stock price: passed (2 asked, 2 answered, 2 passed), live.
-- `7312` USD/EUR: passed.
+- `7312` USD/EUR: passed (1 of 1), live.
 - `7313` USD/SEK: passed (1 of 1), live.
-- `7314` currency converter: queued for testing.
-- `7315` USD/CAD: queued for testing.
+- `7314` currency converter: passed (1 of 1), live.
+- `7315` USD/CAD: passed (1 of 1), live.
 
 ## Public data miners
 
@@ -534,7 +534,7 @@ Check on 26 Dec 2026 against the intents' own test questions:
 - London 6.9 °C, Karachi 8.9 °C, Tokyo -0.1 °C.
 - CVE-2021-44228 10.0, CVE-2024-3094 10.0, CVE-2014-0160 7.5, CVE-2017-0144 8.8.
 
-**Registration.** Registered on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`. All four passed Telegraph's test the same hour:
+**Registration.** Registered on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`. All four passed Telegraph's test the same hour and are live:
 - `7316` crypto price
 - `7317` temperature
 - `7318` TLS certificate check
@@ -560,7 +560,10 @@ Check on 27 Dec 2026, live:
 - **DNS:** gmail.com has 5 MX records; a made-up domain returns NXDOMAIN; google.com has SPF and DMARC `p=reject`.
 - **IP location:** 8.8.8.8 is in San Jose, US (37.34, -121.89). Private addresses are refused.
 
-**Registration.** Not registered yet.
+**Registration.** Registering on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`:
+- `7323` gas price: testing
+- `7324` balance at a block: queued for testing
+- Wallet balance, DNS lookup, email DNS and IP location: not registered yet.
 
 ## Run it yourself
 
