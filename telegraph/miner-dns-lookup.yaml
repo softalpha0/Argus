@@ -1,0 +1,80 @@
+version: "1"
+kind: miner
+slug: argus-dns-lookup
+protocol: generic
+name: Argus DNS Record Lookup
+description: "Whether a domain has DNS records of a given type (A, AAAA, CNAME, MX, NS, TXT, SOA, CAA, SRV, PTR), from a live DNS-over-HTTPS query to Cloudflare 1.1.1.1 with Google 8.8.8.8 as a fallback, by Argus (the execution layer for AI trading agents). Returns the records themselves and the DNS status (NOERROR, NXDOMAIN...). PTR accepts an IP address directly."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#chain-and-network-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [name, record_type]
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 253
+      description: "Domain name, e.g. example.com (or an IP address for PTR)"
+    record_type:
+      type: string
+      enum: [A, AAAA, CNAME, MX, NS, TXT, SOA, CAA, SRV, PTR]
+      description: "DNS record type"
+output_schema:
+  type: object
+  properties:
+    name: { type: string }
+    record_type: { type: string }
+    has_record: { type: boolean }
+    records: { type: array }
+    dns_status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /dns-lookup
+    external_path: /telegraph/miner/dns-lookup
+    method: GET
+    description: "Live DNS lookup: has_record is true when at least one record of the requested type comes back. Also returns the records, the DNS status, confidence and an explanation naming the resolver."
+    intents: [DNS_RECORD_LOOKUP_GENERAL]
+    params:
+      query:
+        required:
+          - name: name
+            type: string
+            intents: [DNS_RECORD_LOOKUP_GENERAL]
+            description: "Domain name, e.g. example.com (or an IP address for PTR)"
+          - name: record_type
+            type: string
+            intents: [DNS_RECORD_LOOKUP_GENERAL]
+            description: "DNS record type"
+intent_mapping:
+  DNS_RECORD_LOOKUP_GENERAL:
+    endpoint: /dns-lookup
+    input:
+      name:
+        from: name
+      record_type:
+        from: record_type
+    output:
+      has_record:
+        path: has_record
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - DNS_RECORD_LOOKUP_GENERAL

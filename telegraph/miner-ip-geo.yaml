@@ -1,0 +1,77 @@
+version: "1"
+kind: miner
+slug: argus-ip-geolocation
+protocol: generic
+name: Argus IP Geolocation
+description: "Where a public IPv4 or IPv6 address is located: country, city, latitude, longitude and the network operator, from the ipwho.is geolocation database with ip-api.com as a fallback, by Argus (the execution layer for AI trading agents). Private and reserved addresses are refused with the reason."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#chain-and-network-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [ip]
+  properties:
+    ip:
+      type: string
+      minLength: 2
+      maxLength: 45
+      description: "IP address, e.g. 8.8.8.8"
+output_schema:
+  type: object
+  properties:
+    ip: { type: string }
+    country: { type: string }
+    city: { type: string }
+    latitude: { type: number }
+    longitude: { type: number }
+    isp: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /ip-geo
+    external_path: /telegraph/miner/ip-geo
+    method: GET
+    description: "Geolocation of a public IP address: country, city, latitude, longitude and ISP, with confidence and an explanation naming the database."
+    intents: [IP_GEOLOCATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: ip
+            type: string
+            intents: [IP_GEOLOCATION_GENERAL]
+            description: "IP address, e.g. 8.8.8.8"
+intent_mapping:
+  IP_GEOLOCATION_GENERAL:
+    endpoint: /ip-geo
+    input:
+      ip:
+        from: ip
+    output:
+      latitude:
+        path: latitude
+        unit: "degrees"
+      longitude:
+        path: longitude
+        unit: "degrees"
+      country:
+        path: country
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - IP_GEOLOCATION_GENERAL

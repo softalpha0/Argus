@@ -1,0 +1,106 @@
+version: "1"
+kind: miner
+slug: argus-onchain-balance-at-block
+protocol: generic
+name: Argus Balance at Block
+description: "An address's native-coin balance (in Gwei) and transaction count (nonce) at a given block on Ethereum, Polygon PoS or Arbitrum One, read from public archive nodes with eth_getBalance and eth_getTransactionCount at that exact block, by Argus (the execution layer for AI trading agents). Blocks past the chain tip and malformed addresses are refused with the reason."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#chain-and-network-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 60
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [address, block]
+  properties:
+    address:
+      type: string
+      minLength: 42
+      maxLength: 42
+      description: "Wallet address, 0x followed by 40 hex characters"
+    block:
+      type: integer
+      minimum: 0
+      description: "Block number to read at, e.g. 19000000"
+    chain:
+      type: string
+      enum: [ethereum, polygon, arbitrum]
+      description: "ethereum (default), polygon or arbitrum"
+    metric:
+      type: string
+      enum: [balance, tx_count]
+      description: "balance (default) or tx_count"
+output_schema:
+  type: object
+  properties:
+    address: { type: string }
+    block: { type: string }
+    chain: { type: string }
+    balance_gwei: { type: number }
+    balance_native: { type: number }
+    native_symbol: { type: string }
+    tx_count: { type: [integer, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /onchain-balance
+    external_path: /telegraph/miner/onchain-balance
+    method: GET
+    description: "Native balance in Gwei (balance_gwei) and nonce (tx_count) of an address at the given block, read from an archive node, with the node named in the explanation."
+    intents: [ONCHAIN_METRIC_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: address
+            type: string
+            intents: [ONCHAIN_METRIC_VERIFY_GENERAL]
+            description: "Wallet address, 0x followed by 40 hex characters"
+          - name: block
+            type: number
+            intents: [ONCHAIN_METRIC_VERIFY_GENERAL]
+            description: "Block number to read at, e.g. 19000000"
+        optional:
+          - name: chain
+            type: string
+            intents: [ONCHAIN_METRIC_VERIFY_GENERAL]
+            description: "ethereum (default), polygon or arbitrum"
+          - name: metric
+            type: string
+            intents: [ONCHAIN_METRIC_VERIFY_GENERAL]
+            description: "balance (default) or tx_count"
+intent_mapping:
+  ONCHAIN_METRIC_VERIFY_GENERAL:
+    endpoint: /onchain-balance
+    input:
+      address:
+        from: address
+      block:
+        from: block
+      chain:
+        from: chain
+      metric:
+        from: metric
+    output:
+      balance_gwei:
+        path: balance_gwei
+        unit: "Gwei"
+      tx_count:
+        path: tx_count
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - ONCHAIN_METRIC_VERIFY_GENERAL

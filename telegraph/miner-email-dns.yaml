@@ -1,0 +1,84 @@
+version: "1"
+kind: miner
+slug: argus-email-dns-check
+protocol: generic
+name: Argus Email Domain DNS Check
+description: "Email-domain DNS check: whether the DNS lookup of the requested record type (MX, TXT...) for a domain succeeds (status NOERROR) or fails (NXDOMAIN, SERVFAIL...), plus the domain's SPF record and DMARC policy, from live DNS-over-HTTPS queries to Cloudflare 1.1.1.1 with Google 8.8.8.8 as a fallback, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#chain-and-network-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [domain, record_type]
+  properties:
+    domain:
+      type: string
+      minLength: 1
+      maxLength: 253
+      description: "Email domain, e.g. example.com"
+    record_type:
+      type: string
+      enum: [A, AAAA, CNAME, MX, NS, TXT, SOA, CAA, SRV, PTR]
+      description: "DNS record type to look up, e.g. MX or TXT"
+output_schema:
+  type: object
+  properties:
+    domain: { type: string }
+    record_type: { type: string }
+    lookup_ok: { type: boolean }
+    dns_status: { type: string }
+    dns_status_code: { type: integer }
+    records: { type: array }
+    spf: { type: [string, "null"] }
+    dmarc: { type: [string, "null"] }
+    dmarc_policy: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /email-dns
+    external_path: /telegraph/miner/email-dns
+    method: GET
+    description: "Live DNS lookup for an email domain: lookup_ok is true when the status is NOERROR. Also returns the DNS status and code, the records, SPF, DMARC and its policy, confidence and an explanation."
+    intents: [EMAIL_SECURITY_GENERAL]
+    params:
+      query:
+        required:
+          - name: domain
+            type: string
+            intents: [EMAIL_SECURITY_GENERAL]
+            description: "Email domain, e.g. example.com"
+          - name: record_type
+            type: string
+            intents: [EMAIL_SECURITY_GENERAL]
+            description: "DNS record type to look up, e.g. MX or TXT"
+intent_mapping:
+  EMAIL_SECURITY_GENERAL:
+    endpoint: /email-dns
+    input:
+      domain:
+        from: domain
+      record_type:
+        from: record_type
+    output:
+      lookup_ok:
+        path: lookup_ok
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - EMAIL_SECURITY_GENERAL

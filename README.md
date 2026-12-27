@@ -540,6 +540,28 @@ Check on 26 Dec 2026 against the intents' own test questions:
 - `7318` TLS certificate check
 - `7319` CVE score
 
+## Chain and network miners
+
+Six more miners, keyless, on the same server. Each answer is read from the source itself: public blockchain nodes by JSON-RPC (several per chain, the first good answer wins), DNS-over-HTTPS, and IP geolocation databases. YAMLs are served at `https://tradeargusio.xyz/telegraph/<file>`:
+
+| Intent | Endpoint | YAML | Answer and sources |
+|---|---|---|---|
+| `GAS_PRICE_GENERAL` | `GET /telegraph/miner/gas-price?chain=ethereum` | [`miner-gas-price.yaml`](telegraph/miner-gas-price.yaml) | `gas_price_gwei` from `eth_gasPrice` on Ethereum, Base, Arbitrum, OP, Polygon, BNB Chain or Avalanche, plus the USD cost of a plain transfer |
+| `ONCHAIN_METRIC_VERIFY_GENERAL` | `GET /telegraph/miner/onchain-balance?address=0x…&block=17000000` | [`miner-onchain-balance.yaml`](telegraph/miner-onchain-balance.yaml) | `balance_gwei` and `tx_count` at that exact block, from archive nodes on Ethereum, Polygon and Arbitrum |
+| `WALLET_BALANCE_CHECK_GENERAL` | `GET /telegraph/miner/wallet-balance?address=vitalik.eth&chain=ethereum&token=USDC` | [`miner-wallet-balance.yaml`](telegraph/miner-wallet-balance.yaml) | `balance` in whole units: native coin or a token by symbol or contract, ENS names resolved; also BTC and SOL |
+| `DNS_RECORD_LOOKUP_GENERAL` | `GET /telegraph/miner/dns-lookup?name=gmail.com&record_type=MX` | [`miner-dns-lookup.yaml`](telegraph/miner-dns-lookup.yaml) | `has_record`, plus the records, from Cloudflare 1.1.1.1 and then Google 8.8.8.8 |
+| `EMAIL_SECURITY_GENERAL` | `GET /telegraph/miner/email-dns?domain=google.com&record_type=MX` | [`miner-email-dns.yaml`](telegraph/miner-email-dns.yaml) | `lookup_ok` (DNS status NOERROR), plus SPF and the DMARC policy |
+| `IP_GEOLOCATION_GENERAL` | `GET /telegraph/miner/ip-geo?ip=8.8.8.8` | [`miner-ip-geo.yaml`](telegraph/miner-ip-geo.yaml) | `latitude`, `longitude`, country, city and ISP from ipwho.is, then ip-api.com |
+
+Check on 27 Dec 2026, live:
+- **Gas:** Ethereum 0.070 gwei (a transfer costs about $0.0023), Polygon 280 gwei, Avalanche 20 gwei.
+- **Balance at a block:** `0xd8dA…6045` held 5,149.62 ETH and had sent 1,055 transactions at Ethereum block 17,000,000.
+- **Wallet balance:** vitalik.eth held 5.99 ETH and 55.40 USDC.
+- **DNS:** gmail.com has 5 MX records; a made-up domain returns NXDOMAIN; google.com has SPF and DMARC `p=reject`.
+- **IP location:** 8.8.8.8 is in San Jose, US (37.34, -121.89). Private addresses are refused.
+
+**Registration.** Not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

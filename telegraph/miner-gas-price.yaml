@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: argus-gas-price
+protocol: generic
+name: Argus Gas Price
+description: "Current gas price in gwei on Ethereum, Base, Arbitrum, OP Mainnet, Polygon, BNB Smart Chain or Avalanche, read live from the chain's own public nodes (eth_gasPrice, several nodes per chain, first good answer wins), by Argus (the execution layer for AI trading agents). Also gives the USD cost of a plain 21,000-gas transfer at the CoinPaprika price and the block it was read at. Chains it does not cover are refused with the reason, never guessed."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#chain-and-network-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 12
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [chain]
+  properties:
+    chain:
+      type: string
+      minLength: 2
+      maxLength: 40
+      description: "Blockchain network: ethereum, base, arbitrum, optimism, polygon, bsc or avalanche"
+output_schema:
+  type: object
+  properties:
+    chain: { type: string }
+    gas_price_gwei: { type: number }
+    transfer_fee_usd: { type: [number, "null"] }
+    native_symbol: { type: string }
+    block: { type: [integer, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /gas-price
+    external_path: /telegraph/miner/gas-price
+    method: GET
+    description: "Live gas price on the named EVM chain: gas_price_gwei from eth_gasPrice, plus transfer_fee_usd for a 21,000-gas transfer, the block, confidence and an explanation naming the node."
+    intents: [GAS_PRICE_GENERAL]
+    params:
+      query:
+        required:
+          - name: chain
+            type: string
+            intents: [GAS_PRICE_GENERAL]
+            description: "Blockchain network: ethereum, base, arbitrum, optimism, polygon, bsc or avalanche"
+intent_mapping:
+  GAS_PRICE_GENERAL:
+    endpoint: /gas-price
+    input:
+      chain:
+        from: chain
+    output:
+      gas_price_gwei:
+        path: gas_price_gwei
+        unit: "gwei"
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - GAS_PRICE_GENERAL

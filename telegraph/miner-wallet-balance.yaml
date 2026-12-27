@@ -1,0 +1,91 @@
+version: "1"
+kind: miner
+slug: argus-wallet-balance
+protocol: generic
+name: Argus Wallet Balance
+description: "Current balance of a wallet, in whole units, for the chain's native coin or a token (by symbol such as USDC, USDT, WETH, or by contract address) on Ethereum, Base, Arbitrum, OP Mainnet, Polygon, BNB Smart Chain and Avalanche, plus native BTC and SOL. Read live from public nodes (eth_getBalance or the token's balanceOf and decimals), ENS names resolved on Ethereum, by Argus (the execution layer for AI trading agents). Unknown tokens and unresolvable names are refused with the reason."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#chain-and-network-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 15
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [address, chain]
+  properties:
+    address:
+      type: string
+      minLength: 3
+      maxLength: 100
+      description: "Wallet address (0x..., bc1..., Solana base58) or ENS name such as vitalik.eth"
+    chain:
+      type: string
+      minLength: 2
+      maxLength: 40
+      description: "Chain: ethereum, base, arbitrum, optimism, polygon, bsc or avalanche, bitcoin or solana"
+    token:
+      type: string
+      maxLength: 42
+      description: "Token symbol (USDC, USDT, WETH...) or contract address; empty for the native coin"
+output_schema:
+  type: object
+  properties:
+    address: { type: string }
+    chain: { type: string }
+    balance: { type: number }
+    token_symbol: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /wallet-balance
+    external_path: /telegraph/miner/wallet-balance
+    method: GET
+    description: "Live balance of an address or ENS name on the named chain, in whole token units: native coin by default, or the token named by symbol or contract address. Returns the token symbol, confidence and an explanation naming the node and contract."
+    intents: [WALLET_BALANCE_CHECK_GENERAL]
+    params:
+      query:
+        required:
+          - name: address
+            type: string
+            intents: [WALLET_BALANCE_CHECK_GENERAL]
+            description: "Wallet address (0x..., bc1..., Solana base58) or ENS name such as vitalik.eth"
+          - name: chain
+            type: string
+            intents: [WALLET_BALANCE_CHECK_GENERAL]
+            description: "Chain: ethereum, base, arbitrum, optimism, polygon, bsc or avalanche, bitcoin or solana"
+        optional:
+          - name: token
+            type: string
+            intents: [WALLET_BALANCE_CHECK_GENERAL]
+            description: "Token symbol (USDC, USDT, WETH...) or contract address; empty for the native coin"
+intent_mapping:
+  WALLET_BALANCE_CHECK_GENERAL:
+    endpoint: /wallet-balance
+    input:
+      address:
+        from: address
+      chain:
+        from: chain
+      token:
+        from: token
+    output:
+      balance:
+        path: balance
+        unit: "{key}"
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - WALLET_BALANCE_CHECK_GENERAL
