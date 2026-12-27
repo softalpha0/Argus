@@ -1,0 +1,96 @@
+version: "1"
+kind: miner
+slug: argus-weather-forecast
+protocol: generic
+name: Argus Weather Forecast
+description: "Weather forecast for a city or place over the next hours (default 24): high and low in degrees Celsius, peak chance of precipitation and the expected condition, from Open-Meteo with MET Norway as fallback, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#world-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [location]
+  properties:
+    location:
+      type: string
+      minLength: 1
+      maxLength: 160
+      description: "City or place name, e.g. London"
+    window_hours:
+      type: integer
+      minimum: 1
+      maximum: 168
+      description: "Forecast window in hours, 1 to 168 (default 24)"
+output_schema:
+  type: object
+  properties:
+    location: { type: string }
+    when: { type: string }
+    temp_max_c: { type: number }
+    temp_min_c: { type: number }
+    precipitation_probability_pct: { type: number }
+    condition: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /forecast
+    external_path: /telegraph/miner/forecast
+    method: GET
+    description: "Weather forecast for a city or place over the next hours (default 24): high and low in degrees Celsius, peak chance of precipitation and the expected condition, from Open-Meteo with MET Norway as fallback, by Argus (the execution layer for AI trading agents)."
+    intents: [WEATHER_FORECAST_GENERAL]
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: [WEATHER_FORECAST_GENERAL]
+            description: "City or place name, e.g. London"
+        optional:
+          - name: window_hours
+            type: number
+            intents: [WEATHER_FORECAST_GENERAL]
+            description: "Forecast window in hours, 1 to 168 (default 24)"
+intent_mapping:
+  WEATHER_FORECAST_GENERAL:
+    endpoint: /forecast
+    input:
+      location:
+        from: location
+      window_hours:
+        from: window_hours
+    output:
+      location:
+        path: location
+      when:
+        path: when
+      temp_max_c:
+        path: temp_max_c
+        unit: "degrees Celsius"
+      temp_min_c:
+        path: temp_min_c
+        unit: "degrees Celsius"
+      precipitation_probability_pct:
+        path: precipitation_probability_pct
+        unit: "percent"
+      condition:
+        path: condition
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - WEATHER_FORECAST_GENERAL

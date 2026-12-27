@@ -1,0 +1,94 @@
+version: "1"
+kind: miner
+slug: argus-lending-yield
+protocol: generic
+name: Argus Lending Yield
+description: "Current supply APY of a DeFi lending pool (Aave, Compound, Spark, Morpho...) for an asset on a chain, in basis points, from DefiLlama's yields data, by Argus (the execution layer for AI trading agents). The largest matching pool by TVL is used; reward APY is reported separately."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#world-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 120
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [project, symbol, chain]
+  properties:
+    project:
+      type: string
+      minLength: 1
+      maxLength: 160
+      description: "Lending protocol, e.g. aave-v3"
+    symbol:
+      type: string
+      minLength: 1
+      maxLength: 160
+      description: "Asset of the pool, e.g. USDC"
+    chain:
+      type: string
+      minLength: 1
+      maxLength: 160
+      description: "Chain of the pool, e.g. Ethereum"
+output_schema:
+  type: object
+  properties:
+    project: { type: string }
+    symbol: { type: string }
+    chain: { type: string }
+    supply_apy: { type: number }
+    supply_apy_pct: { type: number }
+    tvl_usd: { type: number }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /lending-yield
+    external_path: /telegraph/miner/lending-yield
+    method: GET
+    description: "Current supply APY of a DeFi lending pool (Aave, Compound, Spark, Morpho...) for an asset on a chain, in basis points, from DefiLlama's yields data, by Argus (the execution layer for AI trading agents). The largest matching pool by TVL is used; reward APY is reported separately."
+    intents: [CRYPTO_YIELD_RATE_GENERAL]
+    params:
+      query:
+        required:
+          - name: project
+            type: string
+            intents: [CRYPTO_YIELD_RATE_GENERAL]
+            description: "Lending protocol, e.g. aave-v3"
+          - name: symbol
+            type: string
+            intents: [CRYPTO_YIELD_RATE_GENERAL]
+            description: "Asset of the pool, e.g. USDC"
+          - name: chain
+            type: string
+            intents: [CRYPTO_YIELD_RATE_GENERAL]
+            description: "Chain of the pool, e.g. Ethereum"
+intent_mapping:
+  CRYPTO_YIELD_RATE_GENERAL:
+    endpoint: /lending-yield
+    input:
+      project:
+        from: project
+      symbol:
+        from: symbol
+      chain:
+        from: chain
+    output:
+      supply_apy:
+        path: supply_apy
+        unit: "basis points"
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - CRYPTO_YIELD_RATE_GENERAL

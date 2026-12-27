@@ -1,0 +1,572 @@
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { Logger } from 'pino';
+import fs from 'node:fs';
+import path from 'node:path';
+import { makeRateLimiter } from './miner.js';
+
+/**
+ * Argus world-data miners: six more Telegraph intents, keyless, from primary public sources.
+ *   CRYPTO_YIELD_RATE_GENERAL          GET /telegraph/miner/lending-yield?project=aave-v3&symbol=USDC&chain=Ethereum -> supply_apy (bps)
+ *   WEATHER_FORECAST_GENERAL           GET /telegraph/miner/forecast?location=London                                 -> temp_max_c
+ *   SANCTIONS_SCREENING_MATCH_GENERAL  GET /telegraph/miner/sanctions?name=...                                       -> matched
+ *   CORPORATE_REGISTRY_LOOKUP_GENERAL  GET /telegraph/miner/company-registry?company=Apple Inc.&jurisdiction=US     -> active
+ *   GAME_RESULT_GENERAL / SPORTS_SCORE_GENERAL  GET /telegraph/miner/game?game=Patriots at Chiefs 2026-12-21        -> home_score
+ * Sources: DefiLlama yields, Open-Meteo (MET Norway fallback), the US Treasury OFAC SDN list, GLEIF, ESPN scoreboards.
+ */
+
+const UA = 'ArgusMiner/1.0 (+https://github.com/softalpha0/Argus)';
+const YIELDS = 'https://yields.llama.fi/pools';
+const OM_GEO = 'https://geocoding-api.open-meteo.com/v1/search';
+const OM_FORECAST = 'https://api.open-meteo.com/v1/forecast';
+const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
+const METNO = 'https://api.met.no/weatherapi/locationforecast/2.0/compact';
+const OFAC_SDN = 'https://www.treasury.gov/ofac/downloads/sdn.csv';
+const OFAC_ALT = 'https://www.treasury.gov/ofac/downloads/alt.csv';
+const GLEIF = 'https://api.gleif.org/api/v1';
+const ESPN = 'https://site.api.espn.com/apis/site/v2/sports';
+
+type Fetch = typeof fetch;
+type Result = { status: number; body: Record<string, unknown> };
+const err = (status: number, error: string): Result => ({ status, body: { error } });
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
+
+// ---------- name matching (sanctions) ----------
+
+const STOP = new Set(['the', 'of', 'and', 'ltd', 'llc', 'inc', 'incorporated', 'co', 'company', 'limited', 'corp', 'corporation', 'sa', 'jsc', 'pjsc', 'ojsc', 'gmbh', 'plc', 'ag', 'se', 'aktiengesellschaft', 'gesellschaft', 'mit', 'beschrankter', 'haftung', 'nv', 'bv', 'ab', 'asa', 'oyj', 'spa', 'srl', 'kk', 'sas', 'lp', 'llp']);
+
+const LEGAL_FORMS: [RegExp, string[]][] = [
+  [/\bAG$/i, ['Aktiengesellschaft']],
+  [/\bGmbH$/i, ['Gesellschaft mit beschränkter Haftung']],
+  [/\bInc\.?$/i, ['Inc.', 'Inc', 'Incorporated']],
+  [/\bLtd\.?$/i, ['Limited', 'Ltd', 'Ltd.']],
+  [/\bCorp\.?$/i, ['Corporation', 'Corp.']],
+  [/\bCo\.?$/i, ['Company', 'Co.']],
+  [/\bPLC$/i, ['PLC', 'public limited company']],
+  [/\bLLC$/i, ['LLC', 'L.L.C.']],
+];
+
+/** The name as given, plus the same name with its legal form spelled the other common ways (GLEIF's name filter is exact). */
+export function nameVariants(company: string): string[] {
+  const out = new Set([company]);
+  for (const [re, forms] of LEGAL_FORMS) if (re.test(company)) for (const f of forms) out.add(company.replace(re, f));
+  if (!/\b(inc|ltd|corp|ag|gmbh|plc|llc|sa|se|nv|bv|co)\.?$/i.test(company)) for (const f of ['Inc.', 'Limited', 'Corporation', 'AG', 'Aktiengesellschaft', 'SE', 'plc']) out.add(`${company} ${f}`);
+  return [...out].slice(0, 8);
+}
+export function nameTokens(s: string): string[] {
+  return s
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t && !STOP.has(t));
+}
+
+/** Token-set similarity, 0 to 1: Dice coefficient over tokens, with near-equal tokens (one edit) counted as equal. */
+export function nameScore(a: string[], b: string[]): number {
+  if (!a.length || !b.length) return 0;
+  const near = (x: string, y: string) => x === y || (x.length > 3 && y.length > 3 && Math.abs(x.length - y.length) <= 1 && edit1(x, y));
+  const used = new Set<number>();
+  let hits = 0;
+  for (const x of a) {
+    const j = b.findIndex((y, i) => !used.has(i) && near(x, y));
+    if (j >= 0) {
+      used.add(j);
+      hits++;
+    }
+  }
+  return Math.round(((2 * hits) / (a.length + b.length)) * 1000) / 1000;
+}
+
+function edit1(a: string, b: string): boolean {
+  if (a.length === b.length) {
+    let d = 0;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && ++d > 1) return false;
+    return true;
+  }
+  const [s, l] = a.length < b.length ? [a, b] : [b, a];
+  for (let i = 0, j = 0, d = 0; i < s.length; i++, j++) {
+    if (s[i] !== l[j]) {
+      if (++d > 1) return false;
+      i--;
+    }
+  }
+  return true;
+}
+
+/** One CSV line, quoted fields allowed. */
+export function csvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (q) {
+      if (c === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (c === '"') q = false;
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') {
+      out.push(cur.trim());
+      cur = '';
+    } else cur += c;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+const COUNTRY: Map<string, string> = (() => {
+  const m = new Map<string, string>();
+  try {
+    const dn = new Intl.DisplayNames(['en'], { type: 'region' });
+    for (let a = 65; a <= 90; a++)
+      for (let b = 65; b <= 90; b++) {
+        const code = String.fromCharCode(a, b);
+        const name = dn.of(code);
+        if (name && name !== code) m.set(name.toLowerCase(), code);
+      }
+  } catch {
+    /* no Intl data */
+  }
+  for (const [k, v] of Object.entries({ usa: 'US', 'united states of america': 'US', america: 'US', uk: 'GB', britain: 'GB', 'great britain': 'GB', england: 'GB', scotland: 'GB', wales: 'GB', uae: 'AE', 'south korea': 'KR', russia: 'RU', holland: 'NL' })) m.set(k, v);
+  return m;
+})();
+
+export function countryCode(raw: string): string | null {
+  const s = raw.trim();
+  if (/^[A-Za-z]{2}$/.test(s)) return s.toUpperCase() === 'UK' ? 'GB' : s.toUpperCase();
+  const m = /^([A-Za-z]{2})-[A-Za-z0-9]{1,3}$/.exec(s);
+  if (m) return m[1]!.toUpperCase();
+  return COUNTRY.get(s.toLowerCase()) ?? null;
+}
+
+// ---------- sports ----------
+
+const LEAGUES: [string, string][] = [
+  ['football', 'nfl'], ['basketball', 'nba'], ['hockey', 'nhl'], ['baseball', 'mlb'], ['football', 'college-football'], ['basketball', 'mens-college-basketball'],
+  ['soccer', 'eng.1'], ['soccer', 'esp.1'], ['soccer', 'ita.1'], ['soccer', 'ger.1'], ['soccer', 'fra.1'], ['soccer', 'uefa.champions'], ['soccer', 'usa.1'], ['basketball', 'wnba'],
+];
+
+export function parseDate(text: string, now: number): string | null {
+  const iso = /\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/.exec(text);
+  if (iso) return `${iso[1]}${iso[2]!.padStart(2, '0')}${iso[3]!.padStart(2, '0')}`;
+  const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const md = /\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s*(20\d{2})?\b/i.exec(text) ?? null;
+  const dm = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(20\d{2})?\b/i.exec(text) ?? null;
+  const hit = md ? { d: md[1]!, m: md[2]!, y: md[3] } : dm ? { d: dm[2]!, m: dm[1]!, y: dm[3] } : null;
+  if (hit) {
+    const y = hit.y ?? String(new Date(now).getUTCFullYear());
+    const mi = months.indexOf(hit.m.toLowerCase().slice(0, 3)) + 1;
+    return `${y}${String(mi).padStart(2, '0')}${hit.d.padStart(2, '0')}`;
+  }
+  return null;
+}
+
+const ymd = (t: number) => new Date(t).toISOString().slice(0, 10).replace(/-/g, '');
+
+export class WorldData {
+  private readonly fetchFn: Fetch;
+  private readonly now: () => number;
+  private readonly timeoutMs: number;
+  private pools: { at: number; list: Record<string, any>[] } | null = null;
+  private sdn: { at: number; list: { id: string; name: string; type: string; program: string; tokens: string[] }[] } | null = null;
+  private readonly boards = new Map<string, { at: number; events: Record<string, any>[] }>();
+  private readonly geo = new Map<string, { lat: number; lon: number; name: string }>();
+
+  constructor(opts: { fetchFn?: Fetch; now?: () => number; timeoutMs?: number } = {}) {
+    this.fetchFn = opts.fetchFn ?? fetch;
+    this.now = opts.now ?? Date.now;
+    this.timeoutMs = opts.timeoutMs ?? 15_000;
+  }
+
+  private asOf() {
+    return new Date(this.now()).toISOString();
+  }
+
+  private async get(url: string, headers: Record<string, string> = {}): Promise<{ status: number; body: unknown; text: string }> {
+    const r = await this.fetchFn(url, { headers: { 'user-agent': UA, accept: 'application/json', ...headers }, redirect: 'follow', signal: AbortSignal.timeout(this.timeoutMs) });
+    const text = await r.text();
+    let body: unknown = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      /* not JSON */
+    }
+    return { status: r.status, body, text };
+  }
+
+  // ---- CRYPTO_YIELD_RATE_GENERAL ----
+  async lendingYield(q: { project?: unknown; symbol?: unknown; chain?: unknown }): Promise<Result> {
+    const project = str(q.project).toLowerCase().replace(/\s+/g, '-');
+    const symbol = str(q.symbol).toUpperCase();
+    const chain = str(q.chain).toLowerCase();
+    if (!project || !symbol || !chain) return err(400, 'project, symbol and chain are required, e.g. aave-v3, USDC, Ethereum');
+    let list: Record<string, any>[];
+    try {
+      if (!this.pools || this.now() - this.pools.at > 300_000) {
+        const r = await this.get(YIELDS);
+        const data = (r.body as { data?: Record<string, any>[] })?.data;
+        if (r.status !== 200 || !Array.isArray(data)) return err(503, 'DefiLlama yields is unavailable right now');
+        this.pools = { at: this.now(), list: data };
+      }
+      list = this.pools.list;
+    } catch {
+      return err(503, 'DefiLlama yields is unavailable right now');
+    }
+    const chainKey = chain === 'eth' || chain === 'mainnet' ? 'ethereum' : chain === 'bsc' || chain === 'bnb' ? 'bsc' : chain === 'op' ? 'optimism' : chain === 'arb' ? 'arbitrum' : chain;
+    const projOk = (p: string) => p === project || p === `${project}-v3` || p.replace(/-v\d+$/, '') === project;
+    const cand = list.filter((p) => projOk(String(p.project)) && String(p.chain).toLowerCase() === chainKey && String(p.symbol).toUpperCase().split('-').includes(symbol) && typeof p.apy === 'number');
+    const exact = cand.filter((p) => String(p.symbol).toUpperCase() === symbol);
+    const pick = (exact.length ? exact : cand).sort((a, b) => (b.tvlUsd ?? 0) - (a.tvlUsd ?? 0))[0];
+    if (!pick) return err(404, `No ${project} ${symbol} pool on ${q.chain} in DefiLlama's yields data`);
+    const apy = pick.apyBase ?? pick.apy;
+    const bps = Math.round(apy * 100 * 100) / 100;
+    return {
+      status: 200,
+      body: {
+        project: pick.project, symbol: pick.symbol, chain: pick.chain, supply_apy: bps, supply_apy_pct: Math.round(apy * 10000) / 10000,
+        reward_apy_pct: pick.apyReward ?? null, total_apy_pct: pick.apy, tvl_usd: Math.round(pick.tvlUsd ?? 0), pool_id: pick.pool, as_of: this.asOf(),
+        answer: `The ${pick.project} ${pick.symbol} pool on ${pick.chain} pays ${apy.toFixed(2)}% supply APY (${bps} bps)${pick.apyReward ? `, plus ${pick.apyReward.toFixed(2)}% in rewards` : ''}; pool TVL $${Math.round(pick.tvlUsd ?? 0).toLocaleString('en-US')}.`,
+        confidence: 1,
+        explanation: `DefiLlama yields, the largest ${pick.project} ${pick.symbol} pool on ${pick.chain} by TVL (pool ${pick.pool}); supply APY is the base lending rate${pick.apyReward ? ', rewards shown separately' : ''}.`,
+        source: `https://defillama.com/yields/pool/${pick.pool}`,
+      },
+    };
+  }
+
+  // ---- WEATHER_FORECAST_GENERAL ----
+  private async place(q: string): Promise<{ lat: number; lon: number; name: string } | null> {
+    const k = q.toLowerCase();
+    const hit = this.geo.get(k);
+    if (hit) return hit;
+    const ll = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(q);
+    if (ll) return { lat: Number(ll[1]), lon: Number(ll[2]), name: q.trim() };
+    const city = q.split(',')[0]!.trim();
+    try {
+      const r = await this.get(`${OM_GEO}?name=${encodeURIComponent(city)}&count=5&language=en&format=json`);
+      const rows = (r.body as { results?: { name: string; latitude: number; longitude: number; country?: string; country_code?: string; population?: number }[] })?.results ?? [];
+      const rest = q.split(',').slice(1).join(',').trim().toLowerCase();
+      const pick = (rest ? rows.find((x) => (x.country ?? '').toLowerCase().includes(rest) || (x.country_code ?? '').toLowerCase() === rest) : null) ?? rows[0];
+      if (pick) {
+        const p = { lat: pick.latitude, lon: pick.longitude, name: `${pick.name}${pick.country ? `, ${pick.country}` : ''}` };
+        this.geo.set(k, p);
+        return p;
+      }
+    } catch {
+      /* next */
+    }
+    try {
+      const r = await this.get(`${NOMINATIM}?q=${encodeURIComponent(q)}&format=json&limit=1`);
+      const row = Array.isArray(r.body) ? (r.body[0] as { lat: string; lon: string; display_name: string } | undefined) : undefined;
+      if (row) {
+        const p = { lat: Number(row.lat), lon: Number(row.lon), name: row.display_name.split(',').slice(0, 2).join(',').trim() };
+        this.geo.set(k, p);
+        return p;
+      }
+    } catch {
+      /* none */
+    }
+    return null;
+  }
+
+  async forecast(q: { location?: unknown; window_hours?: unknown }): Promise<Result> {
+    const loc = str(q.location);
+    if (!loc || loc.length > 100) return err(400, 'location is required: a city or place name, e.g. London');
+    const wh = str(q.window_hours) ? Number(str(q.window_hours)) : 24;
+    if (!Number.isFinite(wh) || wh < 1 || wh > 168) return err(400, 'window_hours must be between 1 and 168');
+    const p = await this.place(loc);
+    if (!p) return err(404, `"${loc}" could not be found as a place`);
+    try {
+      const r = await this.get(`${OM_FORECAST}?latitude=${p.lat}&longitude=${p.lon}&hourly=temperature_2m,precipitation_probability,weather_code&forecast_hours=${Math.round(wh)}&timezone=UTC`);
+      const h = (r.body as { hourly?: { time: string[]; temperature_2m: number[]; precipitation_probability: (number | null)[]; weather_code: number[] } })?.hourly;
+      if (r.status === 200 && h?.temperature_2m?.length) {
+        const temps = h.temperature_2m.filter((x) => typeof x === 'number');
+        const pp = h.precipitation_probability.filter((x): x is number => typeof x === 'number');
+        const codes = h.weather_code ?? [];
+        return this.forecastBody(p, wh, Math.max(...temps), Math.min(...temps), pp.length ? Math.max(...pp) : null, wmo(mode(codes)), h.time[0]!, h.time[h.time.length - 1]!, 'Open-Meteo', 1);
+      }
+    } catch {
+      /* fallback */
+    }
+    try {
+      const r = await this.get(`${METNO}?lat=${p.lat.toFixed(4)}&lon=${p.lon.toFixed(4)}`);
+      const ts = (r.body as { properties?: { timeseries?: { time: string; data: { instant: { details: { air_temperature: number } }; next_1_hours?: { summary?: { symbol_code?: string } } } }[] } })?.properties?.timeseries ?? [];
+      const end = this.now() + wh * 3600_000;
+      const win = ts.filter((t) => Date.parse(t.time) >= this.now() - 3600_000 && Date.parse(t.time) <= end);
+      if (win.length) {
+        const temps = win.map((t) => t.data.instant.details.air_temperature);
+        const cond = win.map((t) => t.data.next_1_hours?.summary?.symbol_code).find(Boolean)?.replace(/_/g, ' ').replace(/ (day|night|polartwilight)$/, '') ?? 'n/a';
+        return this.forecastBody(p, wh, Math.max(...temps), Math.min(...temps), null, cond, win[0]!.time, win[win.length - 1]!.time, 'MET Norway', 0.9);
+      }
+    } catch {
+      /* none */
+    }
+    return err(503, 'No forecast right now: Open-Meteo and MET Norway are both unavailable');
+  }
+
+  private forecastBody(p: { name: string; lat: number; lon: number }, wh: number, hi: number, lo: number, pp: number | null, cond: string, from: string, to: string, src: string, conf: number): Result {
+    return {
+      status: 200,
+      body: {
+        location: p.name, latitude: p.lat, longitude: p.lon, when: `next ${wh} hours (${from} to ${to} UTC)`, temp_max_c: hi, temp_min_c: lo, precipitation_probability_pct: pp, condition: cond, as_of: this.asOf(),
+        answer: `${p.name}, next ${wh} hours: high ${hi} °C, low ${lo} °C, mostly ${cond}${pp !== null ? `, up to ${pp}% chance of precipitation` : ''}.`,
+        confidence: conf,
+        explanation: `Hourly forecast from ${src} for ${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}; high and low are the extremes over the window.`,
+        source: src,
+      },
+    };
+  }
+
+  // ---- SANCTIONS_SCREENING_MATCH_GENERAL ----
+  private async sdnList() {
+    if (this.sdn && this.now() - this.sdn.at < 6 * 3600_000) return this.sdn.list;
+    const [main, alt] = await Promise.all([this.get(OFAC_SDN, { accept: 'text/csv' }), this.get(OFAC_ALT, { accept: 'text/csv' }).catch(() => null)]);
+    if (main.status !== 200 || main.text.length < 10_000) throw new Error('OFAC SDN list unavailable');
+    const list: { id: string; name: string; type: string; program: string; tokens: string[] }[] = [];
+    const byId = new Map<string, { type: string; program: string; name: string }>();
+    for (const line of main.text.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const f = csvLine(line);
+      const [id, name, type, program] = [f[0]!, f[1] ?? '', (f[2] ?? '').replace('-0-', 'entity') || 'entity', f[3] ?? ''];
+      if (!name || name === '-0-') continue;
+      byId.set(id, { type, program, name });
+      list.push({ id, name, type, program, tokens: nameTokens(name) });
+    }
+    if (alt?.status === 200) {
+      for (const line of alt.text.split(/\r?\n/)) {
+        const f = csvLine(line);
+        const base = byId.get(f[0] ?? '');
+        if (!base || !f[3] || f[3] === '-0-') continue;
+        list.push({ id: f[0]!, name: `${f[3]} (a.k.a. of ${base.name})`, type: base.type, program: base.program, tokens: nameTokens(f[3]) });
+      }
+    }
+    this.sdn = { at: this.now(), list };
+    return list;
+  }
+
+  async sanctions(raw: unknown): Promise<Result> {
+    const name = str(raw);
+    if (!name || name.length > 120) return err(400, 'name is required: a person or entity name');
+    const q = nameTokens(name);
+    if (!q.length) return err(400, 'name has no searchable words');
+    let list;
+    try {
+      list = await this.sdnList();
+    } catch {
+      return err(503, 'The OFAC SDN list could not be downloaded right now');
+    }
+    const scored = list.map((e) => ({ e, s: nameScore(q, e.tokens) })).filter((x) => x.s >= 0.75).sort((a, b) => b.s - a.s);
+    const best = scored[0]?.s ?? 0;
+    const matched = best >= 0.9;
+    const matches = scored.slice(0, 5).map((x) => ({ name: x.e.name, sdn_id: x.e.id, type: x.e.type, program: x.e.program, score: x.s }));
+    return {
+      status: 200,
+      body: {
+        name, matched, match_score: best, matches, lists: ['OFAC SDN (US Treasury)'], as_of: this.asOf(),
+        answer: matched
+          ? `"${name}" matches the OFAC SDN list: ${matches[0]!.name} (program ${matches[0]!.program || 'n/a'}, score ${best}).`
+          : `"${name}" does not match any entry on the OFAC SDN list${best ? ` (closest: ${matches[0]!.name}, score ${best}, below the 0.9 match threshold)` : ''}.`,
+        confidence: matched ? (best === 1 ? 1 : 0.9) : 0.95,
+        explanation: `Screened against the US Treasury OFAC Specially Designated Nationals list and its aliases (${list.length.toLocaleString('en-US')} names), using token matching that ignores word order, accents and legal suffixes; a score of 0.9 or more counts as a match.`,
+        source: 'https://sanctionssearch.ofac.treas.gov/',
+      },
+    };
+  }
+
+  // ---- CORPORATE_REGISTRY_LOOKUP_GENERAL ----
+  async companyRegistry(q: { company?: unknown; jurisdiction?: unknown }): Promise<Result> {
+    const company = str(q.company);
+    if (!company || company.length > 150) return err(400, 'company is required: a company name or LEI');
+    const jur = str(q.jurisdiction);
+    const cc = jur ? countryCode(jur) : null;
+    if (jur && !cc) return err(400, `"${jur}" is not a country or jurisdiction code this miner recognises (use a country name or ISO code, e.g. US, GB, DE)`);
+    let rows: Record<string, any>[] = [];
+    try {
+      if (/^[A-Z0-9]{18}\d{2}$/i.test(company)) {
+        const r = await this.get(`${GLEIF}/lei-records/${company.toUpperCase()}`, { accept: 'application/vnd.api+json' });
+        if (r.status === 404) return err(404, `LEI ${company} is not in the GLEIF register`);
+        const d = (r.body as { data?: Record<string, any> })?.data;
+        if (d) rows = [d];
+      } else {
+        const base = `${GLEIF}/lei-records?page[size]=20${cc ? `&filter[entity.legalAddress.country]=${cc}` : ''}`;
+        const exact = await Promise.all(nameVariants(company).map((v) => this.get(`${base}&filter[entity.legalName]=${encodeURIComponent(v)}`, { accept: 'application/vnd.api+json' }).catch(() => null)));
+        rows = exact.flatMap((r) => ((r?.body as { data?: Record<string, any>[] })?.data ?? []) as Record<string, any>[]);
+        if (!rows.length) {
+          const full = await this.get(`${base}&filter[fulltext]=${encodeURIComponent(company)}`, { accept: 'application/vnd.api+json' });
+          if (full.status >= 500) return err(503, 'The GLEIF register is unavailable right now');
+          rows = ((full.body as { data?: Record<string, any>[] })?.data ?? []) as Record<string, any>[];
+        }
+      }
+    } catch {
+      return err(503, 'The GLEIF register is unavailable right now');
+    }
+    const qt = nameTokens(company);
+    const ranked = rows
+      .map((d) => ({ d, s: nameScore(qt, nameTokens(String(d.attributes?.entity?.legalName?.name ?? ''))) }))
+      .sort((a, b) => b.s - a.s || (a.d.attributes.entity.status === 'ACTIVE' ? -1 : 1) - (b.d.attributes.entity.status === 'ACTIVE' ? -1 : 1) || (a.d.attributes.entity.entityCategory === 'BRANCH' ? 1 : 0) - (b.d.attributes.entity.entityCategory === 'BRANCH' ? 1 : 0));
+    const top = ranked[0];
+    if (!top || (top.s < 0.6 && !/^[A-Z0-9]{20}$/i.test(company))) return err(404, `"${company}" was not found in the GLEIF register${cc ? ` for ${cc}` : ''}`);
+    const a = top.d.attributes;
+    const e = a.entity;
+    const addr = e.legalAddress ?? {};
+    const active = e.status === 'ACTIVE';
+    const address = [...(addr.addressLines ?? []), addr.city, addr.region, addr.postalCode, addr.country].filter(Boolean).join(', ');
+    return {
+      status: 200,
+      body: {
+        legal_name: e.legalName?.name, registration_id: a.lei, active, entity_status: e.status, lei_status: a.registration?.status ?? null,
+        jurisdiction: e.jurisdiction ?? addr.country, registered_address: address, incorporated: e.creationDate ? String(e.creationDate).slice(0, 10) : null,
+        registry: e.registeredAs ? `${e.registeredAs}${e.registeredAt?.id ? ` (${e.registeredAt.id})` : ''}` : null, as_of: this.asOf(),
+        answer: `${e.legalName?.name} (LEI ${a.lei}, ${e.jurisdiction ?? addr.country}) is ${active ? 'ACTIVE' : e.status}${e.creationDate ? `, created ${String(e.creationDate).slice(0, 10)}` : ''}; registered address ${address}.`,
+        confidence: top.s === 1 ? 1 : 0.85,
+        explanation: `GLEIF Legal Entity Identifier register record ${a.lei}; active means the entity status is ACTIVE (LEI registration status ${a.registration?.status ?? 'n/a'}).${top.s < 1 ? ` Closest name match to "${company}".` : ''}`,
+        source: `https://search.gleif.org/#/record/${a.lei}`,
+      },
+    };
+  }
+
+  // ---- GAME_RESULT_GENERAL / SPORTS_SCORE_GENERAL ----
+  private async board(sport: string, league: string, date: string) {
+    const k = `${league}|${date}`;
+    const hit = this.boards.get(k);
+    const today = ymd(this.now());
+    if (hit && this.now() - hit.at < (date === today ? 30_000 : 3600_000)) return hit.events;
+    const r = await this.get(`${ESPN}/${sport}/${league}/scoreboard?dates=${date}&limit=300`);
+    const events = ((r.body as { events?: Record<string, any>[] })?.events ?? []) as Record<string, any>[];
+    if (r.status === 200) this.boards.set(k, { at: this.now(), events });
+    return events;
+  }
+
+  async game(raw: unknown, mode: 'result' | 'score'): Promise<Result> {
+    const g = str(raw);
+    if (!g || g.length > 160) return err(400, 'game is required: the teams and, ideally, the date, e.g. "Patriots at Chiefs, 21 Dec 2026"');
+    const date = parseDate(g, this.now());
+    const teamPart = g.replace(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/, ' ').replace(/\b(on|game|match|final|score|result|of|the|today|yesterday|tonight)\b/gi, ' ');
+    const sides = teamPart.split(/\s+(?:vs\.?|v\.?|versus|at|@|-|–)\s+/i).map((s) => nameTokens(s.replace(/\d+/g, ' ')).filter((t) => !/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$/.test(t)));
+    if (sides.length < 2 || !sides[0]!.length || !sides[1]!.length) return err(400, 'game must name two teams, e.g. "Arsenal vs Chelsea" or "Lakers at Celtics"');
+    const [a, b] = [sides[0]!, sides[1]!];
+    const shift = (d: string, n: number) => ymd(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) + n * 86_400_000);
+    // A date in the question is the local game day; ESPN files late games under that US day, so the day itself comes first, then either side.
+    const days = date ? [date, shift(date, -1), shift(date, 1)] : [0, 1, 2, 3].map((d) => ymd(this.now() - d * 86_400_000));
+    const teamHit = (toks: string[], team: Record<string, any>) => {
+      const names = [team.displayName, team.shortDisplayName, team.name, team.location, team.abbreviation].filter(Boolean).map((x: string) => nameTokens(x));
+      return names.some((n) => toks.every((t) => n.includes(t)) || n.every((t) => toks.includes(t)));
+    };
+    let found: { ev: Record<string, any>; league: string; day: string } | null = null;
+    let reached = 0;
+    for (const day of days) {
+      const boards = await Promise.all(LEAGUES.map(([s, l]) => this.board(s, l, day).then((ev) => ((reached++), { l, ev })).catch(() => ({ l, ev: [] as Record<string, any>[] }))));
+      for (const { l, ev } of boards) {
+        for (const e of ev) {
+          const comps = e.competitions?.[0]?.competitors ?? [];
+          const h = comps.find((c: any) => c.homeAway === 'home');
+          const w = comps.find((c: any) => c.homeAway === 'away');
+          if (!h || !w) continue;
+          if ((teamHit(a, h.team) && teamHit(b, w.team)) || (teamHit(a, w.team) && teamHit(b, h.team))) {
+            found = { ev: e, league: l, day };
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (found) break;
+    }
+    if (!found) return reached ? err(404, `No ${date ? `game on ${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}` : 'game in the last four days'} between those teams in the leagues covered (NFL, NBA, NHL, MLB, WNBA, NCAA football and basketball, Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League, MLS)`) : err(503, 'ESPN scoreboards are unavailable right now');
+    const e = found.ev;
+    const comps = e.competitions[0].competitors;
+    const h = comps.find((c: any) => c.homeAway === 'home');
+    const w = comps.find((c: any) => c.homeAway === 'away');
+    const st = e.status?.type ?? {};
+    const status = st.completed ? 'final' : st.state === 'in' ? 'in progress' : st.state === 'pre' ? 'scheduled' : String(st.description ?? 'unknown').toLowerCase();
+    const hs = st.state === 'pre' ? null : Number(h.score);
+    const as = st.state === 'pre' ? null : Number(w.score);
+    if (mode === 'result' && status !== 'final') return err(409, `${w.team.displayName} at ${h.team.displayName} is ${status}, not finished yet`);
+    const winner = status === 'final' ? (h.winner ? h.team.displayName : w.winner ? w.team.displayName : hs! > as! ? h.team.displayName : as! > hs! ? w.team.displayName : 'draw') : null;
+    const dt = `${found.day.slice(0, 4)}-${found.day.slice(4, 6)}-${found.day.slice(6)}`;
+    return {
+      status: 200,
+      body: {
+        home_team: h.team.displayName, away_team: w.team.displayName, home_score: hs, away_score: as, winner, status, date: dt, league: found.league, as_of: this.asOf(),
+        answer: hs === null ? `${w.team.displayName} at ${h.team.displayName} on ${dt} is scheduled (${st.shortDetail ?? ''}).` : `${h.team.displayName} ${hs}, ${w.team.displayName} ${as} (${status}${status === 'in progress' && st.shortDetail ? `, ${st.shortDetail}` : ''}) on ${dt}${winner && winner !== 'draw' ? `; ${winner} won` : winner === 'draw' ? '; a draw' : ''}.`,
+        confidence: 1,
+        explanation: `ESPN ${found.league} scoreboard for ${dt} (US day; kick-off ${e.date} UTC), game ${e.id}: home ${h.team.displayName}, away ${w.team.displayName}.`,
+        source: `https://www.espn.com/${found.league.includes('.') ? 'soccer/match/_/gameId' : `${found.league}/game/_/gameId`}/${e.id}`,
+      },
+    };
+  }
+}
+
+function mode(xs: number[]): number {
+  const c = new Map<number, number>();
+  for (const x of xs) c.set(x, (c.get(x) ?? 0) + 1);
+  return [...c.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+}
+
+function wmo(code: number): string {
+  if (code === 0) return 'clear sky';
+  if (code <= 2) return 'partly cloudy';
+  if (code === 3) return 'overcast';
+  if (code <= 48) return 'fog';
+  if (code <= 57) return 'drizzle';
+  if (code <= 67) return 'rain';
+  if (code <= 77) return 'snow';
+  if (code <= 82) return 'rain showers';
+  if (code <= 86) return 'snow showers';
+  return 'thunderstorm';
+}
+
+export const WORLD_DATA_YAMLS = ['miner-lending-yield.yaml', 'miner-forecast.yaml', 'miner-sanctions.yaml', 'miner-company-registry.yaml', 'miner-game-result.yaml', 'miner-sports-score.yaml'] as const;
+
+export function loadWorldDataYamls(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of WORLD_DATA_YAMLS) {
+    try {
+      out[f] = fs.readFileSync(path.join(dir, f), 'utf8');
+    } catch {
+      /* not shipped */
+    }
+  }
+  return out;
+}
+
+export function registerWorldDataMiners(
+  app: FastifyInstance,
+  w: WorldData,
+  opts: { yamls: Record<string, string>; logger: Logger; ratePerSec?: number; now?: () => number },
+): void {
+  const allow = makeRateLimiter(opts.ratePerSec ?? 10, opts.now ?? Date.now);
+  type Q = Record<string, unknown>;
+  const route = (url: string, run: (q: Q) => Promise<Result>) => {
+    const handle = async (q: Q, ip: string, reply: FastifyReply) => {
+      if (!allow(ip)) return reply.code(429).send({ error: 'Too many requests; slow down' });
+      const r = await run(q);
+      opts.logger.info({ what: url, input: q, status: r.status }, 'telegraph world data request');
+      return reply.code(r.status).send(r.body);
+    };
+    app.get<{ Querystring: Q }>(url, (req, reply) => handle(req.query ?? {}, req.ip, reply));
+    app.post(url, (req, reply) => handle(req.body && typeof req.body === 'object' ? (req.body as Q) : {}, req.ip, reply));
+  };
+  const pick = (q: Q, ...keys: string[]) => keys.map((k) => q[k]).find((v) => v !== undefined && v !== '');
+  route('/telegraph/miner/lending-yield', (q) => w.lendingYield({ project: pick(q, 'project', 'protocol'), symbol: pick(q, 'symbol', 'asset', 'token'), chain: pick(q, 'chain', 'network') }));
+  route('/telegraph/miner/forecast', (q) => w.forecast({ location: pick(q, 'location', 'city', 'place'), window_hours: pick(q, 'window_hours', 'hours') }));
+  route('/telegraph/miner/sanctions', (q) => w.sanctions(pick(q, 'name', 'entity', 'person')));
+  route('/telegraph/miner/company-registry', (q) => w.companyRegistry({ company: pick(q, 'company', 'name', 'lei'), jurisdiction: pick(q, 'jurisdiction', 'country') }));
+  route('/telegraph/miner/game-result', (q) => w.game(pick(q, 'game', 'fixture', 'match'), 'result'));
+  route('/telegraph/miner/sports-score', (q) => w.game(pick(q, 'game', 'fixture', 'match'), 'score'));
+
+  app.get('/telegraph/miner/world-data/health', async () => ({
+    ok: true,
+    intents: ['CRYPTO_YIELD_RATE_GENERAL', 'WEATHER_FORECAST_GENERAL', 'SANCTIONS_SCREENING_MATCH_GENERAL', 'CORPORATE_REGISTRY_LOOKUP_GENERAL', 'GAME_RESULT_GENERAL', 'SPORTS_SCORE_GENERAL'],
+    auth: 'none',
+  }));
+
+  for (const f of WORLD_DATA_YAMLS) {
+    app.get(`/telegraph/${f}`, async (_req, reply) => {
+      const y = opts.yamls[f];
+      if (!y) return reply.code(404).send({ error: `No ${f} on this deployment` });
+      return reply.type('text/yaml; charset=utf-8').send(y);
+    });
+  }
+}

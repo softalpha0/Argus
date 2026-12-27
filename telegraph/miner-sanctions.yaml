@@ -1,0 +1,79 @@
+version: "1"
+kind: miner
+slug: argus-sanctions-screen
+protocol: generic
+name: Argus Sanctions Screen
+description: "Screens a person or entity name against the US Treasury OFAC Specially Designated Nationals list and its aliases, by Argus (the execution layer for AI trading agents). Matching ignores word order, accents and legal suffixes; a score of 0.9 or more is a match. Returns the matched entries with program and score."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#world-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 3600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [name]
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 160
+      description: "Person or entity name"
+output_schema:
+  type: object
+  properties:
+    name: { type: string }
+    matched: { type: boolean }
+    match_score: { type: number }
+    matches: { type: array }
+    lists: { type: array }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /sanctions
+    external_path: /telegraph/miner/sanctions
+    method: GET
+    description: "Screens a person or entity name against the US Treasury OFAC Specially Designated Nationals list and its aliases, by Argus (the execution layer for AI trading agents). Matching ignores word order, accents and legal suffixes; a score of 0.9 or more is a match. Returns the matched entries with program and score."
+    intents: [SANCTIONS_SCREENING_MATCH_GENERAL]
+    params:
+      query:
+        required:
+          - name: name
+            type: string
+            intents: [SANCTIONS_SCREENING_MATCH_GENERAL]
+            description: "Person or entity name"
+intent_mapping:
+  SANCTIONS_SCREENING_MATCH_GENERAL:
+    endpoint: /sanctions
+    input:
+      name:
+        from: name
+    output:
+      name:
+        path: name
+      matched:
+        path: matched
+      matches:
+        path: matches
+      lists:
+        path: lists
+      match_score:
+        path: match_score
+        unit: "fraction (0-1)"
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - SANCTIONS_SCREENING_MATCH_GENERAL

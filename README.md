@@ -599,6 +599,26 @@ Check on 27 Dec 2026, live:
 - `7395` validator balance
 - `7396` unemployment rate
 
+## World data miners
+
+Six more keyless miners on the same server. YAMLs are served at `https://tradeargusio.xyz/telegraph/<file>`:
+
+| Intent | Endpoint | YAML | Answer and sources |
+|---|---|---|---|
+| `CRYPTO_YIELD_RATE_GENERAL` | `GET /telegraph/miner/lending-yield?project=aave-v3&symbol=USDC&chain=Ethereum` | [`miner-lending-yield.yaml`](telegraph/miner-lending-yield.yaml) | `supply_apy` in basis points, from DefiLlama yields (largest matching pool; rewards shown separately) |
+| `WEATHER_FORECAST_GENERAL` | `GET /telegraph/miner/forecast?location=London&window_hours=24` | [`miner-forecast.yaml`](telegraph/miner-forecast.yaml) | `temp_max_c`, low, rain chance and condition, from Open-Meteo, with MET Norway as fallback |
+| `SANCTIONS_SCREENING_MATCH_GENERAL` | `GET /telegraph/miner/sanctions?name=Lazarus Group` | [`miner-sanctions.yaml`](telegraph/miner-sanctions.yaml) | `matched` against the US Treasury OFAC SDN list and its aliases; word order, accents and legal suffixes are ignored, 0.9 or more is a match |
+| `CORPORATE_REGISTRY_LOOKUP_GENERAL` | `GET /telegraph/miner/company-registry?company=Siemens AG&jurisdiction=Germany` | [`miner-company-registry.yaml`](telegraph/miner-company-registry.yaml) | `active`, legal name, LEI, address and creation date, from the GLEIF register |
+| `GAME_RESULT_GENERAL` | `GET /telegraph/miner/game-result?game=Patriots at Chiefs 2026-12-21` | [`miner-game-result.yaml`](telegraph/miner-game-result.yaml) | final scores and winner, from ESPN scoreboards (NFL, NBA, NHL, MLB, WNBA, NCAA, five European football leagues, Champions League, MLS); games not finished yet are refused |
+| `SPORTS_SCORE_GENERAL` | `GET /telegraph/miner/sports-score?game=Chelsea vs Coventry` | [`miner-sports-score.yaml`](telegraph/miner-sports-score.yaml) | live or final score with status, same source; without a date it searches the last four days |
+
+Live check on 27 Dec 2026:
+- **Lending yield:** Aave v3 USDC on Ethereum 359.13 bps (3.59%); WETH on Base 132.38 bps.
+- **Forecast:** London next 24h high 11.6 °C, low 8.5 °C; Lagos next 48h high 31.9 °C, 76% rain chance.
+- **Sanctions:** Lazarus Group, Vladimir Putin and Banco Nacional de Cuba match; Apple Inc and John Smith don't. Tornado Cash doesn't either, because it was removed from the list in 2025.
+- **Company registry:** Siemens AG → Siemens Aktiengesellschaft (LEI W38RGI023J3WT1HWRP32), active; Apple Inc. → HWUPKR0MPOU8FGXBT394, active.
+- **Games:** Patriots 23, Chiefs 20 (21 Dec, final); Chelsea 3, Coventry 1 (27 Dec, final).
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

@@ -1,0 +1,92 @@
+version: "1"
+kind: miner
+slug: argus-company-registry
+protocol: generic
+name: Argus Company Registry
+description: "Looks up a company in the GLEIF Legal Entity Identifier register by name or LEI, optionally limited to a country: legal name, LEI, whether it is active, jurisdiction, registered address and creation date, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#world-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 3600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [company, jurisdiction]
+  properties:
+    company:
+      type: string
+      minLength: 1
+      maxLength: 160
+      description: "Company name or LEI, e.g. Apple Inc."
+    jurisdiction:
+      type: string
+      minLength: 1
+      maxLength: 160
+      description: "Country or jurisdiction of registration, e.g. US or Germany"
+output_schema:
+  type: object
+  properties:
+    legal_name: { type: string }
+    registration_id: { type: string }
+    active: { type: boolean }
+    jurisdiction: { type: string }
+    registered_address: { type: string }
+    incorporated: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /company-registry
+    external_path: /telegraph/miner/company-registry
+    method: GET
+    description: "Looks up a company in the GLEIF Legal Entity Identifier register by name or LEI, optionally limited to a country: legal name, LEI, whether it is active, jurisdiction, registered address and creation date, by Argus (the execution layer for AI trading agents)."
+    intents: [CORPORATE_REGISTRY_LOOKUP_GENERAL]
+    params:
+      query:
+        required:
+          - name: company
+            type: string
+            intents: [CORPORATE_REGISTRY_LOOKUP_GENERAL]
+            description: "Company name or LEI, e.g. Apple Inc."
+          - name: jurisdiction
+            type: string
+            intents: [CORPORATE_REGISTRY_LOOKUP_GENERAL]
+            description: "Country or jurisdiction of registration, e.g. US or Germany"
+intent_mapping:
+  CORPORATE_REGISTRY_LOOKUP_GENERAL:
+    endpoint: /company-registry
+    input:
+      company:
+        from: company
+      jurisdiction:
+        from: jurisdiction
+    output:
+      legal_name:
+        path: legal_name
+      registration_id:
+        path: registration_id
+      active:
+        path: active
+      jurisdiction:
+        path: jurisdiction
+      registered_address:
+        path: registered_address
+      incorporated:
+        path: incorporated
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - CORPORATE_REGISTRY_LOOKUP_GENERAL

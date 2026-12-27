@@ -1,0 +1,85 @@
+version: "1"
+kind: miner
+slug: argus-game-result
+protocol: generic
+name: Argus Game Result
+description: "Final result of a finished game (teams and, ideally, the date): winner, home and away teams and final scores, from ESPN scoreboards for the NFL, NBA, NHL, MLB, WNBA, NCAA football and basketball, Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League and MLS, by Argus (the execution layer for AI trading agents). Unfinished games are refused."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#world-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [game]
+  properties:
+    game:
+      type: string
+      minLength: 1
+      maxLength: 160
+      description: "The finished game: teams or competitors, and date, e.g. Patriots at Chiefs 2026-12-21"
+output_schema:
+  type: object
+  properties:
+    home_team: { type: string }
+    away_team: { type: string }
+    home_score: { type: number }
+    away_score: { type: number }
+    winner: { type: string }
+    status: { type: string }
+    date: { type: string }
+    league: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /game-result
+    external_path: /telegraph/miner/game-result
+    method: GET
+    description: "Final result of a finished game (teams and, ideally, the date): winner, home and away teams and final scores, from ESPN scoreboards for the NFL, NBA, NHL, MLB, WNBA, NCAA football and basketball, Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League and MLS, by Argus (the execution layer for AI trading agents). Unfinished games are refused."
+    intents: [GAME_RESULT_GENERAL]
+    params:
+      query:
+        required:
+          - name: game
+            type: string
+            intents: [GAME_RESULT_GENERAL]
+            description: "The finished game: teams or competitors, and date, e.g. Patriots at Chiefs 2026-12-21"
+intent_mapping:
+  GAME_RESULT_GENERAL:
+    endpoint: /game-result
+    input:
+      game:
+        from: game
+    output:
+      winner:
+        path: winner
+      home_team:
+        path: home_team
+      away_team:
+        path: away_team
+      home_score:
+        path: home_score
+        unit: "points"
+      away_score:
+        path: away_score
+        unit: "points"
+      date:
+        path: date
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - GAME_RESULT_GENERAL
