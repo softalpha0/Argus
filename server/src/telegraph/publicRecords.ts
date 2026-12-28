@@ -79,7 +79,34 @@ const FORM_WORDS: [RegExp, string[]][] = [
 const WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, eighteen: 18, twenty: 20, thirty: 30, sixty: 60, ninety: 90 };
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
+/** Written-out dates ("1 July 2023", "July 1st, 2023", "31 Dec 2023", "2023/07/01") as 2023-07-01. */
+export function isoDates(text: string): string {
+  const mi = (m: string) => MONTHS.findIndex((x) => x.startsWith(m.toLowerCase().slice(0, 3))) + 1;
+  const iso = (y: string, m: number, d: string) => (m > 0 && +d >= 1 && +d <= 31 ? `${y}-${String(m).padStart(2, '0')}-${d.padStart(2, '0')}` : null);
+  const MON = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+  return text
+    .replace(/\b((?:19|20)\d{2})[/.](\d{1,2})[/.](\d{1,2})\b/g, (a, y, m, d) => iso(y, +m, d) ?? a)
+    .replace(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MON}\\.?,?\\s+((?:19|20)\\d{2})\\b`, 'gi'), (a, d, m, y) => iso(y, mi(m), d) ?? a)
+    .replace(new RegExp(`\\b${MON}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+((?:19|20)\\d{2})\\b`, 'gi'), (a, m, d, y) => iso(y, mi(m), d) ?? a);
+}
+
 export function parsePeriod(raw: string, now: number): { from: string; to: string; label: string } | null {
+  raw = isoDates(raw);
+  const back = (iso: string, months: number) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() - months);
+    d.setUTCDate(d.getUTCDate() + 1);
+    return day(d.getTime());
+  };
+  const ending = /^(?:the\s+)?(?:(fiscal\s+)?(year|quarter|half|period|month|fiscal period|reporting period)s?\s+)?(?:ending|ended|end(?:ing)? on|through|thru|until|up to|as of|to)\s+(\d{4}-\d{2}-\d{2})$/i.exec(raw.trim());
+  if (ending) {
+    const unit = (ending[2] ?? '').toLowerCase();
+    const months = unit === 'year' ? 12 : unit === 'half' ? 6 : unit === 'month' ? 1 : unit === 'quarter' || unit.includes('period') ? 3 : 12;
+    const to = ending[3]!;
+    return { from: back(to, months), to, label: `${back(to, months)} to ${to}` };
+  }
+  const sinceDay = /^(?:since|from|after)\s+(\d{4}-\d{2}-\d{2})$/i.exec(raw.trim());
+  if (sinceDay) return { from: sinceDay[1]!, to: day(now), label: `${sinceDay[1]} to ${day(now)}` };
   const s = raw
     .trim()
     .toLowerCase()
@@ -313,12 +340,40 @@ export class PublicRecords {
       if (!rows.length) throw new Error('SEC company list unavailable');
       this.tickers = { at: this.now(), list: rows.map((x) => ({ cik: x.cik_str, ticker: x.ticker, title: x.title })) };
     }
+    const L0 = this.tickers.list;
+    // A CIK given outright ("CIK 0000320187", or the bare number) is the company.
+    const cikM = /\bCIK\s*#?\s*0*(\d{1,10})\b/i.exec(entity) ?? (/^\s*0*(\d{1,10})\s*$/.exec(entity));
+    if (cikM) {
+      const cik = Number(cikM[1]);
+      const known = L0.find((x) => x.cik === cik);
+      if (known) return known;
+      const r = await this.get(`${SEC_SUBMISSIONS}/CIK${String(cik).padStart(10, '0')}.json`, { 'user-agent': SEC_UA }).catch(() => null);
+      const name = (r?.body as { name?: string } | null)?.name;
+      if (r?.status === 200 && name) return { cik, ticker: '', title: name };
+      if (/^\s*\d+\s*$/.test(entity)) return null;
+    }
+    // "NIKE, Inc. (NKE, …)": the ticker in brackets, else the name without them.
+    const paren = /\(([A-Z.\-]{1,6})\b[^)]*\)/.exec(entity);
+    if (paren) {
+      const byTicker = L0.find((x) => x.ticker === paren[1]);
+      if (byTicker) return byTicker;
+    }
+    entity = entity.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
     const flat = (t: string) => t.toLowerCase().replace(/&/g, ' and ').replace(/[.,'’]/g, '').replace(/[-/]/g, ' ').replace(/\s+/g, ' ').trim();
     const k0 = flat(entity).replace(/\s+(inc|corp|corporation|co|ltd|plc|company|holdings?)$/g, '').trim();
     const k = BRAND_TICKER[k0] ? BRAND_TICKER[k0]!.toLowerCase() : k0;
     const norm = (t: string) => flat(t).replace(/\s+(inc|corp|corporation|co|ltd|plc|company|holdings?)(\s|$).*$/, '').trim();
     const L = this.tickers.list;
-    return L.find((x) => x.ticker.toLowerCase() === k) ?? L.find((x) => norm(x.title) === k) ?? L.find((x) => flat(x.title) === flat(entity)) ?? L.find((x) => norm(x.title).startsWith(`${k} `)) ?? null;
+    const hit = L.find((x) => x.ticker.toLowerCase() === k) ?? L.find((x) => norm(x.title) === k) ?? L.find((x) => flat(x.title) === flat(entity)) ?? L.find((x) => norm(x.title).startsWith(`${k} `));
+    if (hit) return hit;
+    // Registrants without a listed ticker (new holding companies, funds, private issuers): EDGAR's own name index.
+    if (k0.split(' ').length >= 2 || /\b(inc|corp|corporation|llc|ltd|plc|company|group|holdings?|trust|fund|lp)\b/i.test(entity)) {
+      const r = await this.get(`${SEC_FTS}?keysTyped=${encodeURIComponent(entity)}`, { 'user-agent': SEC_UA }).catch(() => null);
+      const ents = ((r?.body as { hits?: { hits?: { _id: string; _source: { entity: string } }[] } })?.hits?.hits ?? []).map((h) => ({ cik: Number(h._id), title: h._source.entity }));
+      const same = ents.find((e) => norm(e.title) === k0);
+      if (same && same.cik) return { cik: same.cik, ticker: '', title: same.title };
+    }
+    return null;
   }
 
   async secFilings(q: { entity?: unknown; period?: unknown }): Promise<Result> {

@@ -25,6 +25,14 @@ describe('helpers', () => {
     expect(parsePeriod('YTD', NOW)).toMatchObject({ from: '2026-01-01' });
     expect(parsePeriod('whenever', NOW)).toBeNull();
   });
+  it('reads written-out dates', () => {
+    expect(parsePeriod('between 1 July 2023 and 31 December 2023', NOW)).toMatchObject({ from: '2023-07-01', to: '2023-12-31' });
+    expect(parsePeriod('from July 1, 2023 to December 31, 2023', NOW)).toMatchObject({ from: '2023-07-01', to: '2023-12-31' });
+    expect(parsePeriod('period ending 24 December 2026', NOW)).toMatchObject({ from: '2026-09-25', to: '2026-12-24' });
+    expect(parsePeriod('quarter ended September 30, 2026', NOW)).toMatchObject({ from: '2026-07-01', to: '2026-09-30' });
+    expect(parsePeriod('fiscal year ending 2026-06-30', NOW)).toMatchObject({ from: '2025-07-01', to: '2026-06-30' });
+    expect(parsePeriod('since 1 March 2026', NOW)).toMatchObject({ from: '2026-03-01', to: '2026-12-27' });
+  });
   it('grades storm risk', () => {
     expect(stormRisk(20, 0, 0)).toEqual({ score: 0, level: 'low' });
     expect(stormRisk(86.4, 5.5, 0).level).toBe('moderate');
@@ -61,6 +69,18 @@ describe('storm risk', () => {
 describe('SEC filings', () => {
   const tickers = { 0: { cik_str: 1318605, ticker: 'TSLA', title: 'Tesla, Inc.' } };
   const subs = { filings: { recent: { form: ['8-K', '4', '10-Q', '10-K'], filingDate: ['2026-12-01', '2026-06-01', '2025-11-01', '2024-01-01'], accessionNumber: ['0001-26-1', '0001-26-2', '0001-25-3', '0001-24-4'], primaryDocument: ['a.htm', 'b.xml', 'c.htm', 'd.htm'], primaryDocDescription: ['8-K', '', '10-Q', '10-K'] } } };
+  it('takes a CIK or bracketed ticker over the name', async () => {
+    const h = (u: string) => (u.includes('company_tickers') ? tickers : u.includes('CIK0001318605') ? subs : undefined);
+    const a = await pr(h).secFilings({ entity: 'Tesla Motors (TSLA, CIK 0001318605)', period: 'last 12 months' });
+    expect(a.body).toMatchObject({ cik: 1318605 });
+    const b = await pr(h).secFilings({ entity: 'Something (TSLA)', period: 'last 12 months' });
+    expect(b.body).toMatchObject({ cik: 1318605 });
+  });
+  it('finds a registrant with no ticker through EDGAR names', async () => {
+    const r = await pr((u) => (u.includes('company_tickers') ? tickers : u.includes('keysTyped') ? { hits: { hits: [{ _id: '1993004', _source: { entity: 'NorthWestern Energy Group, Inc.' } }] } } : u.includes('CIK0001993004') ? subs : undefined)).secFilings({ entity: 'NorthWestern Energy Group, Inc', period: 'last 12 months' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ cik: 1993004 });
+  });
   it('counts a company\'s filings in the period', async () => {
     const r = await pr((u) => (u.includes('company_tickers') ? tickers : u.includes('CIK0001318605') ? subs : undefined)).secFilings({ entity: 'Tesla', period: 'last 12 months' });
     expect(r.status).toBe(200);
