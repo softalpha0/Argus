@@ -40,6 +40,7 @@ import { WorldData, loadWorldDataYamls, registerWorldDataMiners } from './telegr
 import { PublicRecords, loadPublicRecordYamls, registerPublicRecordMiners } from './telegraph/publicRecords.js';
 import { BusinessData, loadBusinessDataYamls, registerBusinessDataMiners } from './telegraph/businessData.js';
 import { ExtraData, loadExtraDataYamls, registerExtraDataMiners } from './telegraph/extraData.js';
+import { OpsData, loadOpsDataYamls, registerOpsDataMiners } from './telegraph/opsData.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -80,6 +81,7 @@ export interface AppDeps {
   publicRecords?: PublicRecords;
   businessData?: BusinessData;
   extraData?: ExtraData;
+  opsData?: OpsData;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -258,6 +260,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     // CAISO grid price, published interest rates, URL safety and threat indicators.
     registerExtraDataMiners(app, opts.extraData ?? new ExtraData({ game: (g) => worldData.game(g, 'result') }), {
       yamls: loadExtraDataYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    // Service uptime against an SLA, and cross-chain transfer and contract state.
+    registerOpsDataMiners(app, opts.opsData ?? new OpsData(), {
+      yamls: loadOpsDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
   }

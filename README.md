@@ -703,6 +703,17 @@ Live check on 28 Dec 2026:
 
 **Registration:** not registered yet.
 
+## Operations miners
+
+Two more keyless miners on the same server ([`server/src/telegraph/opsData.ts`](server/src/telegraph/opsData.ts)).
+
+| Intent | Endpoint | YAML | Answer |
+|---|---|---|---|
+| `SLA_COMPLIANCE_GENERAL` | `GET /telegraph/miner/sla?service=GitHub Actions&period=last 30 days` | [`miner-sla.yaml`](telegraph/miner-sla.yaml) | `uptime_pct` from the service's public Statuspage incident history, scored the way Statuspage scores uptime (major outage in full, partial outage at 30%, degraded performance not counted), plus `compliant` against the SLA (99.9% unless the question names one). A component in the name narrows it. When the public history doesn't reach back to the period, the miner says so instead of reporting 100% |
+| `CROSS_CHAIN_STATE_VERIFY_GENERAL` | `GET /telegraph/miner/cross-chain?reference=0x...&chains=ethereum to arbitrum` | [`miner-cross-chain.yaml`](telegraph/miner-cross-chain.yaml) | `consistent`: for a bridge transaction hash, whether LayerZero Scan, Wormholescan or Across shows it completed on the destination chain; for a contract address, whether the same bytecode is deployed on every EVM chain named |
+
+Registration: not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.
