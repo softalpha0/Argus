@@ -560,15 +560,13 @@ Check on 27 Dec 2026, live:
 - **DNS:** gmail.com has 5 MX records; a made-up domain returns NXDOMAIN; google.com has SPF and DMARC `p=reject`.
 - **IP location:** 8.8.8.8 is in San Jose, US (37.34, -121.89). Private addresses are refused.
 
-**Registration.** Registering on 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`:
-- `7323` gas price
-- `7324` balance at a block
-- `7387` wallet balance
-- `7388` DNS lookup
-- `7389` email DNS
-- `7390` IP location
-
-All six are queued for Telegraph's test.
+**Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`. Status on 28 Dec:
+- `7323` gas price: **live**
+- `7387` wallet balance: **live**
+- `7388` DNS lookup: **live**
+- `7324` balance at a block: queued for a retest. The first test sent block heights in scientific notation (`1.5221969e+07`), which the miner refused; it now reads them
+- `7389` email DNS: queued for testing
+- `7390` IP location: queued for testing
 
 ## Chain and economic data miners
 
@@ -594,7 +592,7 @@ Check on 27 Dec 2026, live:
 **Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`:
 - `7394` Bitcoin hashprice: **live** (passed validation)
 - `7395` validator balance: **live** (passed validation)
-- `7393` transaction lookup: queued for testing
+- `7393` transaction lookup: rejected twice. The first test failed on status words (we said `success`, the intent wants `confirmed`/`reverted`) and on a made-up hash; both fixed. The retest answered 4 of 4 but only 1 was graded good, although every block number and status matches a second RPC (drpc). We've asked the Telegraph team what the reference answers were
 - `7391` TVL: rejected (answered 3 of 5, 2 graded good enough; needs 3)
 - `7392` token supply: rejected (answered 3 of 5, 2 graded good enough; needs 3)
 - `7396` unemployment rate: rejected (no answer to 3 of 4 questions)
@@ -621,13 +619,13 @@ Live check on 27 Dec 2026:
 - **Company registry:** Siemens AG → Siemens Aktiengesellschaft (LEI W38RGI023J3WT1HWRP32), active; Apple Inc. → HWUPKR0MPOU8FGXBT394, active.
 - **Games:** Patriots 23, Chiefs 20 (21 Dec, final); Chelsea 3, Coventry 1 (27 Dec, final).
 
-**Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`, queued for testing:
-- `7397` lending yield
-- `7398` weather forecast
-- `7399` sanctions screening
-- `7400` company registry
-- `7401` game result
-- `7402` sports score
+**Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`. Status on 28 Dec:
+- `7397` lending yield: **live**
+- `7398` weather forecast: **live**
+- `7401` game result: **live**
+- `7399` sanctions screening: **live** after a retest (4 of 5 graded good). The first test failed on names only on the UN list, surnames alone and transliterations (Hezbollah, Hizballah); the UN Security Council list and fuzzy matching were added
+- `7400` company registry: queued for testing
+- `7402` sports score: rejected. The questions named two teams with no date ("Lakers vs Celtics") and the miner only looked at today's scoreboard; it now reads both teams' schedules and answers the live game, else the latest finished one
 
 ## Public records miners
 
@@ -648,11 +646,11 @@ Live check on 27 Dec 2026:
 - **Token holders:** USDT on Ethereum 15,583,225 addresses; LINK 935,733.
 - **Papers:** "CRISPR off-target effects" 136,294 matches, top paper "Quantifying CRISPR off-target effects" (2019).
 
-**Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`, queued for testing:
-- `7403` weather history
-- `7404` storm risk
-- `7405` SEC filings
-- `7406` paper search
+**Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`. Status on 28 Dec:
+- `7403` weather history: **live**
+- `7404` storm risk: **live**
+- `7406` paper search: **live**
+- `7405` SEC filings: rejected (1 of 5 graded good). Its questions gave a CIK in brackets ("NIKE, Inc. (NKE, CIK 0000320187)"), companies with no ticker and dates written out ("between 1 July 2023 and 31 December 2023"); all three are now read
 
 The token holders miner is built but not registered, because it can only answer for Ethereum tokens.
 
@@ -673,7 +671,11 @@ Live check on 28 Dec 2026:
 - **Route ETA:** London to Manchester 14,182 s (3 h 56 min), 317 km; Berlin to Munich 5 h 53 min.
 - **Headlines:** bitcoin and Nigeria, ten headlines each from the last 24 hours.
 
-**Registration:** not registered yet.
+**Registration.** 28 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`:
+- `7540` news headlines: passed (3 of 3 graded good)
+- `7536` card BIN: queued for testing
+- `7537` VAT check: queued for testing
+- `7539` driving ETA: rejected (2 of 5 graded good). "Banff Townsite" wasn't found, and "Zocalo to Chapultepec Park" was read as two towns 400 km apart instead of two places in Mexico City. Unindexed words like "Townsite" are now dropped, and when names are ambiguous the miner picks the pair of places that are prominent and close together
 
 ## Run it yourself
 

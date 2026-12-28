@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BusinessData, abnOk, cardNetwork, cheOk, gbVatOk, haversineKm, luhn, noOrgOk, parseRss } from '../src/telegraph/businessData.js';
+import { BusinessData, abnOk, cardNetwork, cheOk, gbVatOk, haversineKm, luhn, noOrgOk, parseRss, pickPair } from '../src/telegraph/businessData.js';
 
 const NOW = Date.parse('2026-12-28T12:00:00Z');
 const fake = (h: (url: string) => unknown) =>
@@ -117,6 +117,24 @@ describe('VAT check', () => {
 });
 
 describe('route ETA', () => {
+  it('pairs ambiguous names that sit close together', () => {
+    const zocalo = [{ lat: 19.0, lon: -104.3, name: 'Zocalo, Manzanillo', imp: 0.5 }, { lat: 19.4326, lon: -99.1331, name: 'Zocalo, Mexico City', imp: 0.47 }];
+    const park = [{ lat: 18.91, lon: -99.2, name: 'Chapultepec, Cuernavaca', imp: 0.3 }, { lat: 19.42, lon: -99.18, name: 'Chapultepec, Mexico City', imp: 0.3 }];
+    const [a, b] = pickPair(zocalo, park);
+    expect(a.name).toBe('Zocalo, Mexico City');
+    expect(b.name).toBe('Chapultepec, Mexico City');
+  });
+  it('drops words a gazetteer does not index', async () => {
+    const seen: string[] = [];
+    const r = await bd((u) => {
+      seen.push(u);
+      if (u.includes('osrm')) return { code: 'Ok', routes: [{ duration: 6987, distance: 136900 }], waypoints: [] };
+      if (u.includes('nominatim')) return u.includes('Townsite') ? [] : [u.includes('Calgary') ? { lat: '51.12', lon: '-114.01', display_name: 'Calgary International Airport' } : { lat: '51.175', lon: '-115.57', display_name: 'Banff, Alberta, Canada' }];
+      return undefined;
+    }).routeEta({ origin: 'Calgary International Airport', destination: 'Banff Townsite' });
+    expect(r.body).toMatchObject({ duration: 6987 });
+    expect(seen.some((u) => u.includes('q=Banff&'))).toBe(true);
+  }, 15000);
   const geo = (u: string) =>
     u.includes('nominatim') ? [u.includes('London') ? { lat: '51.5074', lon: '-0.1278', display_name: 'London, Greater London, England, United Kingdom' } : { lat: '53.4808', lon: '-2.2426', display_name: 'Manchester, Greater Manchester, England' }] : undefined;
   it('returns duration in seconds', async () => {
@@ -144,6 +162,11 @@ describe('headlines', () => {
   it('widens to a week when the day is thin', async () => {
     const r = await bd((u) => (u.includes('when%3A1d') ? rss(1) : rss(5))).headlines({ topic: 'Tuvalu' });
     expect(r.body).toMatchObject({ window: 'last 7 days', count: 5 });
+  });
+  it('falls back to the latest coverage for a stale topic', async () => {
+    const r = await bd((u) => (u.includes('when%3A') ? rss(0) : rss(2))).headlines({ topic: 'old story' });
+    expect(r.body).toMatchObject({ count: 2 });
+    expect(String(r.body.window)).toContain('most recent');
   });
   it('404s with no news', async () => {
     expect((await bd(() => rss(0)).headlines({ topic: 'zzzz' })).status).toBe(404);

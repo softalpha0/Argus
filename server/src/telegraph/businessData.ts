@@ -111,6 +111,26 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
+type Cand = { lat: number; lon: number; name: string; imp: number };
+
+/**
+ * Two place names that each match several places ("Zocalo" is a square in many Mexican towns) are read as the pair
+ * that is most prominent and closest together: a trip is usually within one region.
+ */
+export function pickPair(ca: Cand[], cb: Cand[]): [Cand, Cand] {
+  let best: [Cand, Cand] = [ca[0]!, cb[0]!];
+  let score = -Infinity;
+  for (const a of ca.slice(0, 6))
+    for (const b of cb.slice(0, 6)) {
+      const s = a.imp + b.imp - 0.12 * Math.log10(1 + haversineKm(a.lat, a.lon, b.lat, b.lon));
+      if (s > score) {
+        score = s;
+        best = [a, b];
+      }
+    }
+  return best;
+}
+
 export function parseRss(xml: string): { title: string; link: string; source: string; published: string }[] {
   const dec = (s: string) =>
     s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n))).trim();
@@ -133,7 +153,7 @@ export class BusinessData {
   private readonly now: () => number;
   private readonly timeoutMs: number;
   private readonly bins = new Map<string, { at: number; v: { network?: string; type?: string; bank?: string; country?: string; tier?: string; src: string } | null }>();
-  private readonly places = new Map<string, { lat: number; lon: number; name: string }>();
+  private readonly places = new Map<string, Cand[]>();
 
   constructor(opts: { fetchFn?: Fetch; now?: () => number; timeoutMs?: number } = {}) {
     this.fetchFn = opts.fetchFn ?? fetch;
@@ -318,30 +338,51 @@ export class BusinessData {
     };
   }
 
-  private async place(q: string): Promise<{ lat: number; lon: number; name: string } | null> {
+  /** Nominatim allows one request a second; calls queue behind each other. */
+  private nomNext = 0;
+  private async nominatim(q: string): Promise<Cand[]> {
+    const t = Date.now();
+    const wait = Math.max(0, this.nomNext - t);
+    this.nomNext = Math.max(t, this.nomNext) + 1100;
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    const r = await this.get(`${NOMINATIM}?q=${encodeURIComponent(q)}&format=json&limit=6`);
+    const rows = Array.isArray(r.body) ? (r.body as { lat: string; lon: string; display_name: string; importance?: number }[]) : [];
+    return rows.map((x) => ({ lat: Number(x.lat), lon: Number(x.lon), name: x.display_name.split(',').slice(0, 3).join(',').trim(), imp: x.importance ?? 0.1 }));
+  }
+
+  /** Candidate places for a name: Nominatim, then simpler spellings of it, then Open-Meteo's gazetteer. */
+  private async candidates(q: string): Promise<Cand[]> {
     const k = q.toLowerCase().trim();
     const hit = this.places.get(k);
     if (hit) return hit;
     const ll = /^\s*\(?\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*\)?\s*$/.exec(q);
-    if (ll) return { lat: Number(ll[1]), lon: Number(ll[2]), name: q.trim() };
-    let out: { lat: number; lon: number; name: string } | null = null;
-    try {
-      const r = await this.get(`${NOMINATIM}?q=${encodeURIComponent(q)}&format=json&limit=1`, { 'accept-language': 'en' });
-      const row = (r.body as { lat: string; lon: string; display_name: string }[] | null)?.[0];
-      if (row) out = { lat: Number(row.lat), lon: Number(row.lon), name: row.display_name.split(',').slice(0, 3).join(',').trim() };
-    } catch {
-      /* fall back to Open-Meteo */
-    }
-    if (!out) {
+    if (ll) return [{ lat: Number(ll[1]), lon: Number(ll[2]), name: q.trim(), imp: 1 }];
+    const clean = q.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').replace(/\s+,/g, ',').trim();
+    const tries = [clean];
+    // "Banff Townsite", "Downtown Calgary": drop words a gazetteer doesn't index.
+    const generic = clean.replace(/\b(townsite|town centre|town center|city centre|city center|downtown|old town|centro|central)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (generic && generic !== clean) tries.push(generic);
+    const head = clean.split(',')[0]!.trim();
+    if (head !== clean) tries.push(head);
+    let out: Cand[] = [];
+    for (const t of tries) {
       try {
-        const r = await this.get(`${OM_GEO}?name=${encodeURIComponent(q.split(',')[0]!.trim())}&count=1&language=en&format=json`);
-        const row = (r.body as { results?: { name: string; latitude: number; longitude: number; country?: string }[] } | null)?.results?.[0];
-        if (row) out = { lat: row.latitude, lon: row.longitude, name: [row.name, row.country].filter(Boolean).join(', ') };
+        out = await this.nominatim(t);
+      } catch {
+        out = [];
+      }
+      if (out.length) break;
+    }
+    if (!out.length) {
+      try {
+        const r = await this.get(`${OM_GEO}?name=${encodeURIComponent((generic || head).split(',')[0]!.trim())}&count=5&language=en&format=json`);
+        const rows = (r.body as { results?: { name: string; latitude: number; longitude: number; country?: string; admin1?: string; population?: number }[] } | null)?.results ?? [];
+        out = rows.map((x, i) => ({ lat: x.latitude, lon: x.longitude, name: [x.name, x.admin1, x.country].filter(Boolean).join(', '), imp: Math.min(0.6, Math.log10(1 + (x.population ?? 0)) / 12) + (i === 0 ? 0.05 : 0) }));
       } catch {
         /* no geocoder */
       }
     }
-    if (out) this.places.set(k, out);
+    if (out.length) this.places.set(k, out);
     return out;
   }
 
@@ -349,9 +390,11 @@ export class BusinessData {
     const o = str(q.origin);
     const d = str(q.destination);
     if (!o || !d) return err(400, 'origin and destination are required, e.g. origin=London&destination=Manchester');
-    const [a, b] = await Promise.all([this.place(o), this.place(d)]);
-    if (!a) return err(404, `"${o}" could not be found as a place`);
-    if (!b) return err(404, `"${d}" could not be found as a place`);
+    const ca = await this.candidates(o);
+    if (!ca.length) return err(404, `"${o}" could not be found as a place`);
+    const cb = await this.candidates(d);
+    if (!cb.length) return err(404, `"${d}" could not be found as a place`);
+    const [a, b] = pickPair(ca, cb);
     let r: { status: number; body: unknown };
     try {
       r = await this.get(`${OSRM}/${a.lon},${a.lat};${b.lon},${b.lat}?overview=false&alternatives=false`);
@@ -381,9 +424,9 @@ export class BusinessData {
         duration_minutes: Math.round(duration / 60),
         distance_km: km,
         as_of: new Date(this.now()).toISOString(),
-        answer: `Driving from ${a.name} to ${b.name} takes about ${human} (${duration} seconds) over ${km} km, without live traffic.`,
+        answer: `Driving from ${o} to ${d} takes about ${human} (${duration} seconds) over ${km} km, without live traffic.`,
         confidence: 0.8,
-        explanation: `Fastest driving route by OSRM on OpenStreetMap roads between (${a.lat.toFixed(4)}, ${a.lon.toFixed(4)}) and (${b.lat.toFixed(4)}, ${b.lon.toFixed(4)}); free-flow speeds, so rush-hour traffic can add time.`,
+        explanation: `Fastest driving route by OSRM on OpenStreetMap roads from ${a.name} (${a.lat.toFixed(4)}, ${a.lon.toFixed(4)}) to ${b.name} (${b.lat.toFixed(4)}, ${b.lon.toFixed(4)}); free-flow speeds, so rush-hour traffic can add time.`,
         source: 'OSRM / OpenStreetMap',
       },
     };
@@ -405,6 +448,14 @@ export class BusinessData {
       if (items.length < 3) {
         items = await fetchWindow('7d');
         window = 'last 7 days';
+      }
+      if (!items.length) {
+        // A topic worded like a headline ("State AGs probe drug companies over opioid marketing") may have no fresh coverage: take the latest there is.
+        const r = await this.get(`${GNEWS}?q=${encodeURIComponent(topic)}&hl=en-US&gl=US&ceid=US:en`, { accept: 'application/rss+xml, application/xml' });
+        if (r.status === 200) {
+          items = parseRss(r.text);
+          window = 'most recent coverage (nothing in the last 7 days)';
+        }
       }
     } catch {
       return err(503, 'Google News did not answer; try again shortly');
