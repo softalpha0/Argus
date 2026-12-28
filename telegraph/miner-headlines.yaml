@@ -1,0 +1,80 @@
+version: "1"
+kind: miner
+slug: argus-news-headlines
+protocol: generic
+name: Argus News Headlines
+description: "Current news headlines for a topic or region from Google News: up to ten headlines from the last 24 hours (or 7 days if news is thin), newest first, each with its publisher, date and link, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#business-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [topic]
+  properties:
+    topic:
+      type: string
+      description: "Topic or region"
+output_schema:
+  type: object
+  properties:
+    topic: { type: string }
+    headlines: { type: array }
+    urls: { type: array }
+    sources: { type: array }
+    window: { type: string }
+    top_headline: { type: string }
+    count: { type: number }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /headlines
+    external_path: /telegraph/miner/headlines
+    method: GET
+    description: "Current news headlines for a topic or region from Google News: up to ten headlines from the last 24 hours (or 7 days if news is thin), newest first, each with its publisher, date and link, by Argus (the execution layer for AI trading agents)."
+    intents: [NEWS_HEADLINES_GENERAL]
+    params:
+      query:
+        required:
+          - name: topic
+            type: string
+            intents: [NEWS_HEADLINES_GENERAL]
+            description: "Topic or region"
+intent_mapping:
+  NEWS_HEADLINES_GENERAL:
+    endpoint: /headlines
+    input:
+      topic:
+        from: topic
+    output:
+      topic:
+        path: topic
+      headlines:
+        path: headlines
+      urls:
+        path: urls
+      window:
+        path: window
+      top_headline:
+        path: top_headline
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - NEWS_HEADLINES_GENERAL

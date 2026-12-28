@@ -38,6 +38,7 @@ import { ChainNet, loadChainNetYamls, registerChainNetMiners } from './telegraph
 import { ChainData, loadChainDataYamls, registerChainDataMiners } from './telegraph/chainData.js';
 import { WorldData, loadWorldDataYamls, registerWorldDataMiners } from './telegraph/worldData.js';
 import { PublicRecords, loadPublicRecordYamls, registerPublicRecordMiners } from './telegraph/publicRecords.js';
+import { BusinessData, loadBusinessDataYamls, registerBusinessDataMiners } from './telegraph/businessData.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -76,6 +77,7 @@ export interface AppDeps {
   chainData?: ChainData;
   worldData?: WorldData;
   publicRecords?: PublicRecords;
+  businessData?: BusinessData;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -243,6 +245,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     // Past weather, storm risk, SEC filings, token holder count and academic paper search.
     registerPublicRecordMiners(app, opts.publicRecords ?? new PublicRecords(), {
       yamls: loadPublicRecordYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    // Card BIN check, VAT number check, driving ETA and news headlines.
+    registerBusinessDataMiners(app, opts.businessData ?? new BusinessData(), {
+      yamls: loadBusinessDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
   }

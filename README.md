@@ -656,6 +656,25 @@ Live check on 27 Dec 2026:
 
 The token holders miner is built but not registered, because it can only answer for Ethereum tokens.
 
+## Business data miners
+
+Four miners for intents graded by a fact-checking model. Each answer is one plain sentence holding the figures and naming its source. Keyless, same server:
+
+| Intent | Endpoint | YAML | Answer and sources |
+|---|---|---|---|
+| `PAYMENT_METHOD_VERIFY_GENERAL` | `GET /telegraph/miner/card-bin?bin=45717360` | [`miner-card-bin.yaml`](telegraph/miner-card-bin.yaml) | network from the published IIN ranges; issuing bank, country and card type from BIN registries (handyapi, then binlist); `valid` when the prefix sits in a network's range or a registry lists it. A full card number is Luhn-checked, never stored, and only its first six digits are logged |
+| `VENDOR_VERIFY_GENERAL` | `GET /telegraph/miner/vat-check?vendor=Google Ireland Limited&vat_number=IE6388047V` | [`miner-vat-check.yaml`](telegraph/miner-vat-check.yaml) | EU and Northern Ireland numbers live from the European Commission VIES register, with registered name and address where the member state publishes them; Norway from the Brønnøysund register; UK, Swiss, Australian and US numbers by their check digits only, with lower confidence and a note that the register wasn't read |
+| `ROUTE_ETA_GENERAL` | `GET /telegraph/miner/route-eta?origin=London&destination=Manchester` | [`miner-route-eta.yaml`](telegraph/miner-route-eta.yaml) | `duration` in seconds and distance from OSRM on OpenStreetMap roads, at free-flow speeds (no live traffic). Places are geocoded with Nominatim; ends with no road between them (Paris to New York) are refused |
+| `NEWS_HEADLINES_GENERAL` | `GET /telegraph/miner/headlines?topic=bitcoin` | [`miner-headlines.yaml`](telegraph/miner-headlines.yaml) | up to ten headlines from Google News for the last 24 hours, or 7 days when news is thin, newest first, with publisher, date and link |
+
+Live check on 28 Dec 2026:
+- **Card BIN:** 45717360 is a Visa debit card from Jyske Bank, Denmark; 539981 is a Mastercard debit card from Standard Chartered Bank Malaysia; 4111111111111112 fails Luhn.
+- **VAT:** IE6388047V valid, Google Ireland Limited, Gordon House, Dublin 4; DE143454214 (SAP) valid, Germany doesn't publish the name; DE000000000 invalid; Equinor 923609016 registered for MVA in Norway.
+- **Route ETA:** London to Manchester 14,182 s (3 h 56 min), 317 km; Berlin to Munich 5 h 53 min.
+- **Headlines:** bitcoin and Nigeria, ten headlines each from the last 24 hours.
+
+**Registration:** not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

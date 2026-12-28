@@ -1,0 +1,82 @@
+version: "1"
+kind: miner
+slug: argus-route-eta
+protocol: generic
+name: Argus Driving ETA
+description: "Driving time between two places: geocodes both ends with OpenStreetMap and returns the fastest road route's duration in seconds and distance in km from OSRM, at free-flow speeds, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#business-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 1800
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [origin, destination]
+  properties:
+    origin:
+      type: string
+      description: "Start point: a place, address or lat,lon"
+    destination:
+      type: string
+      description: "End point: a place, address or lat,lon"
+output_schema:
+  type: object
+  properties:
+    origin: { type: string }
+    destination: { type: string }
+    from_coords: { type: array }
+    to_coords: { type: array }
+    duration: { type: number }
+    duration_minutes: { type: number }
+    distance_km: { type: number }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /route-eta
+    external_path: /telegraph/miner/route-eta
+    method: GET
+    description: "Driving time between two places: geocodes both ends with OpenStreetMap and returns the fastest road route's duration in seconds and distance in km from OSRM, at free-flow speeds, by Argus (the execution layer for AI trading agents)."
+    intents: [ROUTE_ETA_GENERAL]
+    params:
+      query:
+        required:
+          - name: origin
+            type: string
+            intents: [ROUTE_ETA_GENERAL]
+            description: "Start point: a place, address or lat,lon"
+          - name: destination
+            type: string
+            intents: [ROUTE_ETA_GENERAL]
+            description: "End point: a place, address or lat,lon"
+intent_mapping:
+  ROUTE_ETA_GENERAL:
+    endpoint: /route-eta
+    input:
+      origin:
+        from: origin
+      destination:
+        from: destination
+    output:
+      duration:
+        path: duration
+        unit: "seconds"
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - ROUTE_ETA_GENERAL

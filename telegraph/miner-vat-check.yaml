@@ -1,0 +1,88 @@
+version: "1"
+kind: miner
+slug: argus-vat-check
+protocol: generic
+name: Argus VAT Number Check
+description: "VAT number check: EU and Northern Ireland numbers live against the European Commission VIES register (valid, registered name and address), Norwegian numbers against the Brønnøysund register, and UK, Swiss, Australian and US numbers by their check digits, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#business-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 3600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [vendor, vat_number]
+  properties:
+    vendor:
+      type: string
+      description: "Vendor or company"
+    vat_number:
+      type: string
+      description: "VAT or tax identifier, ideally with its country prefix (DE143454214)"
+output_schema:
+  type: object
+  properties:
+    vendor: { type: [string, "null"] }
+    vat_number: { type: string }
+    country: { type: [string, "null"] }
+    valid: { type: boolean }
+    registered_name: { type: [string, "null"] }
+    registered_address: { type: [string, "null"] }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /vat-check
+    external_path: /telegraph/miner/vat-check
+    method: GET
+    description: "VAT number check: EU and Northern Ireland numbers live against the European Commission VIES register (valid, registered name and address), Norwegian numbers against the Brønnøysund register, and UK, Swiss, Australian and US numbers by their check digits, by Argus (the execution layer for AI trading agents)."
+    intents: [VENDOR_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: vendor
+            type: string
+            intents: [VENDOR_VERIFY_GENERAL]
+            description: "Vendor or company"
+          - name: vat_number
+            type: string
+            intents: [VENDOR_VERIFY_GENERAL]
+            description: "VAT or tax identifier, ideally with its country prefix (DE143454214)"
+intent_mapping:
+  VENDOR_VERIFY_GENERAL:
+    endpoint: /vat-check
+    input:
+      vendor:
+        from: vendor
+      vat_number:
+        from: vat_number
+    output:
+      vendor:
+        path: vendor
+      vat_number:
+        path: vat_number
+      valid:
+        path: valid
+      registered_name:
+        path: registered_name
+      registered_address:
+        path: registered_address
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - VENDOR_VERIFY_GENERAL

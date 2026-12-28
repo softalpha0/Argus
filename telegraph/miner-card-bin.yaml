@@ -1,0 +1,79 @@
+version: "1"
+kind: miner
+slug: argus-card-bin-check
+protocol: generic
+name: Argus Card BIN Check
+description: "Card BIN check: identifies the card network from the published IIN ranges, plus issuing bank, country and card type from BIN registries, and says whether the prefix is structurally valid (a full number is checked with Luhn and never stored), by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#business-data-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 86400
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [bin]
+  properties:
+    bin:
+      type: [string, integer]
+      description: "Card number prefix (BIN, the first 6 to 8 digits)"
+output_schema:
+  type: object
+  properties:
+    bin: { type: string }
+    network: { type: [string, "null"] }
+    issuing_bank: { type: [string, "null"] }
+    issuing_country: { type: [string, "null"] }
+    card_type: { type: [string, "null"] }
+    valid: { type: boolean }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /card-bin
+    external_path: /telegraph/miner/card-bin
+    method: GET
+    description: "Card BIN check: identifies the card network from the published IIN ranges, plus issuing bank, country and card type from BIN registries, and says whether the prefix is structurally valid (a full number is checked with Luhn and never stored), by Argus (the execution layer for AI trading agents)."
+    intents: [PAYMENT_METHOD_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: bin
+            type: string
+            intents: [PAYMENT_METHOD_VERIFY_GENERAL]
+            description: "Card number prefix (BIN, the first 6 to 8 digits)"
+intent_mapping:
+  PAYMENT_METHOD_VERIFY_GENERAL:
+    endpoint: /card-bin
+    input:
+      bin:
+        from: bin
+    output:
+      network:
+        path: network
+      issuing_bank:
+        path: issuing_bank
+      issuing_country:
+        path: issuing_country
+      card_type:
+        path: card_type
+      valid:
+        path: valid
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - PAYMENT_METHOD_VERIFY_GENERAL
