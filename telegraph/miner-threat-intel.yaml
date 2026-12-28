@@ -1,0 +1,69 @@
+version: "1"
+kind: miner
+slug: argus-threat-intel
+protocol: generic
+name: Argus Threat Indicator Check
+description: "Whether an IP address, domain, URL or CVE is reported as malicious: IPs against IPsum (30+ blocklists), Spamhaus DROP and Tor exits, domains against Phishing Army, URLhaus and OpenPhish, CVEs against the CISA Known Exploited Vulnerabilities catalog, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#rates-and-threat-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 900
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [indicator]
+  properties:
+    indicator:
+      type: string
+      description: "IP address, domain, hash, CVE or actor"
+output_schema:
+  type: object
+  properties:
+    indicator: { type: string }
+    type: { type: string }
+    malicious: { type: boolean }
+    sources: { type: array }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /threat-intel
+    external_path: /telegraph/miner/threat-intel
+    method: GET
+    description: "Whether an IP address, domain, URL or CVE is reported as malicious: IPs against IPsum (30+ blocklists), Spamhaus DROP and Tor exits, domains against Phishing Army, URLhaus and OpenPhish, CVEs against the CISA Known Exploited Vulnerabilities catalog, by Argus (the execution layer for AI trading agents)."
+    intents: [THREAT_INTELLIGENCE_INDICATOR]
+    params:
+      query:
+        required:
+          - name: indicator
+            type: string
+            intents: [THREAT_INTELLIGENCE_INDICATOR]
+            description: "IP address, domain, hash, CVE or actor"
+intent_mapping:
+  THREAT_INTELLIGENCE_INDICATOR:
+    endpoint: /threat-intel
+    input:
+      indicator:
+        from: indicator
+    output:
+      malicious:
+        path: malicious
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - THREAT_INTELLIGENCE_INDICATOR

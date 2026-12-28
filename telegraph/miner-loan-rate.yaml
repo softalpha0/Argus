@@ -1,0 +1,70 @@
+version: "1"
+kind: miner
+slug: argus-published-rates
+protocol: generic
+name: Argus Published Interest Rates
+description: "The latest published value of a named interest rate in percent from FRED: Freddie Mac 30- and 15-year mortgage averages, jumbo, FHA and VA mortgage rates, bank prime, fed funds, SOFR, IORB, Treasury yields, credit card, auto and personal loan rates and ECB policy rates, with the observation date, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#rates-and-threat-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 3600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [rate]
+  properties:
+    rate:
+      type: string
+      description: "Which published rate"
+output_schema:
+  type: object
+  properties:
+    rate: { type: string }
+    rate_pct: { type: number }
+    date: { type: string }
+    series: { type: string }
+    publisher: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /loan-rate
+    external_path: /telegraph/miner/loan-rate
+    method: GET
+    description: "The latest published value of a named interest rate in percent from FRED: Freddie Mac 30- and 15-year mortgage averages, jumbo, FHA and VA mortgage rates, bank prime, fed funds, SOFR, IORB, Treasury yields, credit card, auto and personal loan rates and ECB policy rates, with the observation date, by Argus (the execution layer for AI trading agents)."
+    intents: [LOAN_INTEREST_RATE_QUOTE_GENERAL]
+    params:
+      query:
+        required:
+          - name: rate
+            type: string
+            intents: [LOAN_INTEREST_RATE_QUOTE_GENERAL]
+            description: "Which published rate"
+intent_mapping:
+  LOAN_INTEREST_RATE_QUOTE_GENERAL:
+    endpoint: /loan-rate
+    input:
+      rate:
+        from: rate
+    output:
+      rate_pct:
+        path: rate_pct
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - LOAN_INTEREST_RATE_QUOTE_GENERAL

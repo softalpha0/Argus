@@ -39,6 +39,7 @@ import { ChainData, loadChainDataYamls, registerChainDataMiners } from './telegr
 import { WorldData, loadWorldDataYamls, registerWorldDataMiners } from './telegraph/worldData.js';
 import { PublicRecords, loadPublicRecordYamls, registerPublicRecordMiners } from './telegraph/publicRecords.js';
 import { BusinessData, loadBusinessDataYamls, registerBusinessDataMiners } from './telegraph/businessData.js';
+import { ExtraData, loadExtraDataYamls, registerExtraDataMiners } from './telegraph/extraData.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -78,6 +79,7 @@ export interface AppDeps {
   worldData?: WorldData;
   publicRecords?: PublicRecords;
   businessData?: BusinessData;
+  extraData?: ExtraData;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -250,6 +252,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     // Card BIN check, VAT number check, driving ETA and news headlines.
     registerBusinessDataMiners(app, opts.businessData ?? new BusinessData(), {
       yamls: loadBusinessDataYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    // CAISO grid price, published interest rates, URL safety and threat indicators.
+    registerExtraDataMiners(app, opts.extraData ?? new ExtraData(), {
+      yamls: loadExtraDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
   }

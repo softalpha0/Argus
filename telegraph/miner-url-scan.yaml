@@ -1,0 +1,70 @@
+version: "1"
+kind: miner
+slug: argus-url-scan
+protocol: generic
+name: Argus URL Safety Check
+description: "Whether a URL is safe to visit, checked against the OpenPhish live phishing feed, the Phishing Army blocklist and the URLhaus online malware domains, host and parent domains, refreshed hourly, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#rates-and-threat-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 900
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [url]
+  properties:
+    url:
+      type: string
+      description: "The URL"
+output_schema:
+  type: object
+  properties:
+    url: { type: string }
+    host: { type: string }
+    safe: { type: boolean }
+    verdict: { type: string }
+    reasons: { type: array }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /url-scan
+    external_path: /telegraph/miner/url-scan
+    method: GET
+    description: "Whether a URL is safe to visit, checked against the OpenPhish live phishing feed, the Phishing Army blocklist and the URLhaus online malware domains, host and parent domains, refreshed hourly, by Argus (the execution layer for AI trading agents)."
+    intents: [URL_SCAN_VERDICT]
+    params:
+      query:
+        required:
+          - name: url
+            type: string
+            intents: [URL_SCAN_VERDICT]
+            description: "The URL"
+intent_mapping:
+  URL_SCAN_VERDICT:
+    endpoint: /url-scan
+    input:
+      url:
+        from: url
+    output:
+      safe:
+        path: safe
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - URL_SCAN_VERDICT

@@ -677,6 +677,26 @@ Live check on 28 Dec 2026:
 - `7537` VAT check: queued for testing
 - `7539` driving ETA: rejected (2 of 5 graded good). "Banff Townsite" wasn't found, and "Zocalo to Chapultepec Park" was read as two towns 400 km apart instead of two places in Mexico City. Unindexed words like "Townsite" are now dropped, and when names are ambiguous the miner picks the pair of places that are prominent and close together
 
+
+## Rates and threat miners
+
+Four more keyless miners on the same server, for intents a fact-checking model grades, so each answer is one sentence that holds the figure and names the source:
+
+| Intent | Endpoint | YAML | Answer and sources |
+|---|---|---|---|
+| `GRID_POWER_PRICE_GENERAL` | `GET /telegraph/miner/grid-price?node_or_zone=NP15&interval_start=2026-12-28T10:00:00-08:00` | [`miner-grid-price.yaml`](telegraph/miner-grid-price.yaml) | `lmp_usd_per_mwh`, the CAISO day-ahead LMP for that node and hour, from CAISO OASIS. Hubs (NP15, SP15, ZP26) and utility areas (PG&E, SCE, SDG&E) are mapped to their node ids; a time without a zone is Pacific. Other grids are refused |
+| `LOAN_INTEREST_RATE_QUOTE_GENERAL` | `GET /telegraph/miner/loan-rate?rate=30-year fixed mortgage` | [`miner-loan-rate.yaml`](telegraph/miner-loan-rate.yaml) | `rate_pct`, the latest published value from FRED: Freddie Mac mortgage averages, jumbo/FHA/VA rates, prime, fed funds, SOFR, IORB, Treasury yields, card, auto and personal loan rates, ECB rates |
+| `URL_SCAN_VERDICT` | `GET /telegraph/miner/url-scan?url=https://example.com` | [`miner-url-scan.yaml`](telegraph/miner-url-scan.yaml) | `safe`, from the OpenPhish feed, the Phishing Army blocklist and URLhaus online malware domains. A URL on none of them is called safe, which these lists can't prove, so confidence is lower |
+| `THREAT_INTELLIGENCE_INDICATOR` | `GET /telegraph/miner/threat-intel?indicator=CVE-2021-44228` | [`miner-threat-intel.yaml`](telegraph/miner-threat-intel.yaml) | `malicious`: IPs against IPsum (3+ blocklists), Spamhaus DROP and Tor exits; domains against the phishing and malware lists; CVEs against CISA's Known Exploited Vulnerabilities. File hashes and actor names are refused |
+
+Live check on 28 Dec 2026:
+- **Grid price:** NP15 at 10:00 PST on 28 Dec $43.19/MWh; SP15 at 09:00 PST on 27 Dec −$6.50/MWh.
+- **Rates:** 30-year mortgage 7.21% (24 Dec), SOFR 4.22%, 10-year Treasury 5.02%, ECB deposit rate 2.75%.
+- **URL safety:** Google's Safe Browsing test page is unsafe; google.com is safe.
+- **Threats:** CVE-2021-44228 (Log4Shell) exploited; 8.8.8.8 clean; a Tor exit on 2 blocklists is reported as a Tor exit, not as malicious.
+
+**Registration:** not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

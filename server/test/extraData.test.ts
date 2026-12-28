@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import { ExtraData, caisoNode, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
+
+const NOW = Date.parse('2026-12-28T20:00:00Z');
+type Out = string | Uint8Array | { status: number; body: string } | undefined;
+const fake = (h: (url: string) => Out) =>
+  (async (url: string | URL) => {
+    const out = h(String(url));
+    if (out === undefined) return new Response('', { status: 500 });
+    if (out instanceof Uint8Array) return new Response(out.slice(), { status: 200 });
+    if (typeof out === 'object') return new Response(out.body, { status: out.status });
+    return new Response(out, { status: 200 });
+  }) as unknown as typeof fetch;
+const xd = (h: (url: string) => Out) => new ExtraData({ fetchFn: fake(h), now: () => NOW });
+
+/** A one-file zip archive, stored (no compression), as CAISO OASIS sends. */
+function zip(name: string, text: string): Uint8Array {
+  const data = new TextEncoder().encode(text);
+  const nm = new TextEncoder().encode(name);
+  const out = new Uint8Array(30 + nm.length + data.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x04034b50, true);
+  dv.setUint16(8, 0, true);
+  dv.setUint32(18, data.length, true);
+  dv.setUint32(22, data.length, true);
+  dv.setUint16(26, nm.length, true);
+  out.set(nm, 30);
+  out.set(data, 30 + nm.length);
+  return out;
+}
+
+describe('helpers', () => {
+  it('reads CAISO hubs and node ids', () => {
+    expect(caisoNode('NP15')).toBe('TH_NP15_GEN-APND');
+    expect(caisoNode('CAISO SP-15 hub')).toBe('TH_SP15_GEN-APND');
+    expect(caisoNode('PG&E DLAP')).toBe('DLAP_PGAE-APND');
+    expect(caisoNode('th_zp26_gen-apnd')).toBe('TH_ZP26_GEN-APND');
+    expect(caisoNode('ERCOT North')).toBeNull();
+  });
+  it('reads interval starts, with Pacific time when no zone is given', () => {
+    expect(intervalStart('2026-12-28T10:00:00-08:00', NOW)).toBe(Date.parse('2026-12-28T18:00:00Z'));
+    expect(intervalStart('2026-12-28T18:30:00Z', NOW)).toBe(Date.parse('2026-12-28T18:00:00Z'));
+    expect(intervalStart('2026-12-28 10:00', NOW)).toBe(Date.parse('2026-12-28T18:00:00Z'));
+    expect(intervalStart('2026-07-01 10:00', NOW)).toBe(Date.parse('2026-07-01T17:00:00Z'));
+    expect(intervalStart('not a time', NOW)).toBeNull();
+  });
+  it('names published rates', () => {
+    expect(rateSeries('30-year fixed mortgage')?.id).toBe('MORTGAGE30US');
+    expect(rateSeries('15 year mortgage rate')?.id).toBe('MORTGAGE15US');
+    expect(rateSeries('US prime rate')?.id).toBe('DPRIME');
+    expect(rateSeries('fed funds target upper bound')?.id).toBe('DFEDTARU');
+    expect(rateSeries('effective federal funds rate')?.id).toBe('DFF');
+    expect(rateSeries('2-year Treasury yield')?.id).toBe('DGS2');
+    expect(rateSeries('10-year treasury')?.id).toBe('DGS10');
+    expect(rateSeries('ECB deposit facility rate')?.id).toBe('ECBDFR');
+    expect(rateSeries('my uncle')).toBeNull();
+  });
+  it('parses IPs and hosts', () => {
+    expect(ipv4('8.8.8.8')).toBe(0x08080808);
+    expect(ipv4('256.1.1.1')).toBeNull();
+    expect(hostOf('hxxps://www.Bad[.]example.com/login')).toBe('bad.example.com');
+  });
+});
+
+describe('grid price', () => {
+  const csv = 'INTERVALSTARTTIME_GMT,INTERVALENDTIME_GMT,OPR_DT,OPR_HR,OPR_INTERVAL,NODE_ID_XML,NODE_ID,NODE,MARKET_RUN_ID,LMP_TYPE,XML_DATA_ITEM,PNODE_RESMRID,GRP_TYPE,POS,MW,GROUP\n'
+    + '2026-12-28T18:00:00-00:00,2026-12-28T19:00:00-00:00,2026-12-28,11,0,TH_NP15_GEN-APND,TH_NP15_GEN-APND,TH_NP15_GEN-APND,DAM,MCC,LMP_CONG_PRC,TH_NP15_GEN-APND,ALL_APNODES,0,0.5,1\n'
+    + '2026-12-28T18:00:00-00:00,2026-12-28T19:00:00-00:00,2026-12-28,11,0,TH_NP15_GEN-APND,TH_NP15_GEN-APND,TH_NP15_GEN-APND,DAM,LMP,LMP_PRC,TH_NP15_GEN-APND,ALL_APNODES,0,43.18875,1\n';
+  it('returns the day-ahead LMP for the hour', async () => {
+    const seen: string[] = [];
+    const r = await xd((u) => (seen.push(u), zip('x.csv', csv))).gridPrice({ node_or_zone: 'NP15', interval_start: '2026-12-28T10:00:00-08:00' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ lmp_usd_per_mwh: 43.18875, node_or_zone: 'TH_NP15_GEN-APND', market: 'day-ahead', currency: 'USD', interval_start: '2026-12-28T18:00:00Z' });
+    expect(String(r.body.answer)).toContain('10:00 PST');
+    expect(seen[0]).toContain('startdatetime=20261228T18:00-0000');
+  });
+  it('refuses other grids and reports a missing hour', async () => {
+    expect((await xd(() => zip('x.csv', csv)).gridPrice({ node_or_zone: 'ERCOT HB_NORTH', interval_start: '2026-12-28T10:00' })).status).toBe(422);
+    const err = '<m:ERR_CODE>1000</m:ERR_CODE><m:ERR_DESC>No data returned for the specified selection</m:ERR_DESC>';
+    expect((await xd(() => zip('x.xml', err)).gridPrice({ node_or_zone: 'SP15', interval_start: '2020-01-01T00:00Z' })).status).toBe(404);
+  }, 15000);
+});
+
+describe('loan rate', () => {
+  it('returns the latest observation, skipping missing days', async () => {
+    const r = await xd((u) => (u.includes('id=MORTGAGE30US') ? 'observation_date,MORTGAGE30US\n2026-12-17,7.25\n2026-12-24,7.21\n' : undefined)).loanRate({ rate: '30-year fixed mortgage rate' });
+    expect(r.body).toMatchObject({ rate_pct: 7.21, date: '2026-12-24', series: 'MORTGAGE30US' });
+    const d = await xd(() => 'observation_date,DGS10\n2026-12-22,5.02\n2026-12-25,.\n').loanRate({ rate: '10-year Treasury' });
+    expect(d.body).toMatchObject({ rate_pct: 5.02, date: '2026-12-22' });
+    expect((await xd(() => '').loanRate({ rate: 'my uncle' })).status).toBe(422);
+  });
+});
+
+describe('url and threat checks', () => {
+  const feeds = (u: string): Out =>
+    u.includes('openphish') ? 'https://login-paypa1.example.net/verify\nhttps://evil.example.org/x\n'
+    : u.includes('phishing.army') ? '# list\nbad-bank.example\n'
+    : u.includes('urlhaus') ? '! filter\nmalware.example.com\n'
+    : u.includes('ipsum') ? '# ipsum\n45.95.147.236\t7\n185.220.101.1\t2\n'
+    : u.includes('drop') ? '; drop\n1.10.16.0/20 ; SBL256894\n'
+    : u.includes('torbulk') ? '185.220.101.1\n'
+    : u.includes('known_exploited') ? JSON.stringify({ vulnerabilities: [{ cveID: 'CVE-2021-44228', vendorProject: 'Apache', product: 'Log4j2', vulnerabilityName: 'Apache Log4j2 Remote Code Execution Vulnerability', dateAdded: '2021-12-10', knownRansomwareCampaignUse: 'Known' }] })
+    : undefined;
+  it('flags listed URLs and passes clean ones', async () => {
+    const x = xd(feeds);
+    expect((await x.urlScan({ url: 'https://login-paypa1.example.net/verify' })).body).toMatchObject({ safe: false });
+    expect((await x.urlScan({ url: 'http://cdn.malware.example.com/a.exe' })).body).toMatchObject({ safe: false });
+    expect((await x.urlScan({ url: 'https://testsafebrowsing.appspot.com/s/phishing.html' })).body).toMatchObject({ safe: false });
+    expect((await x.urlScan({ url: 'https://www.wikipedia.org' })).body).toMatchObject({ safe: true });
+  });
+  it('checks IPs, domains and CVEs', async () => {
+    const x = xd(feeds);
+    expect((await x.threatIntel({ indicator: '45.95.147.236' })).body).toMatchObject({ malicious: true, type: 'ip' });
+    expect((await x.threatIntel({ indicator: '1.10.20.5' })).body).toMatchObject({ malicious: true });
+    const tor = await x.threatIntel({ indicator: '185.220.101.1' });
+    expect(tor.body).toMatchObject({ malicious: false, tor_exit: true, blocklist_count: 2 });
+    expect((await x.threatIntel({ indicator: '8.8.8.8' })).body).toMatchObject({ malicious: false });
+    expect((await x.threatIntel({ indicator: 'bad-bank.example' })).body).toMatchObject({ malicious: true, type: 'domain' });
+    expect((await x.threatIntel({ indicator: 'CVE-2021-44228' })).body).toMatchObject({ malicious: true, type: 'cve' });
+    expect((await x.threatIntel({ indicator: 'CVE-2020-00001' })).body).toMatchObject({ malicious: false });
+    expect((await x.threatIntel({ indicator: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' })).status).toBe(422);
+  });
+});

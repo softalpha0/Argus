@@ -1,0 +1,87 @@
+version: "1"
+kind: miner
+slug: argus-caiso-grid-price
+protocol: generic
+name: Argus CAISO Grid Price
+description: "CAISO day-ahead locational marginal price (LMP) in US dollars per MWh for a pricing node or trading hub (NP15, SP15, ZP26, PG&E, SCE, SDG&E or any node id) and settlement hour, read from CAISO OASIS PRC_LMP, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#rates-and-threat-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 3600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [node_or_zone, interval_start]
+  properties:
+    node_or_zone:
+      type: string
+      description: "Pricing node or bidding zone"
+    interval_start:
+      type: string
+      description: "Start of the settlement interval"
+output_schema:
+  type: object
+  properties:
+    lmp_usd_per_mwh: { type: number }
+    node_or_zone: { type: string }
+    market: { type: string }
+    interval_start: { type: string }
+    currency: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /grid-price
+    external_path: /telegraph/miner/grid-price
+    method: GET
+    description: "CAISO day-ahead locational marginal price (LMP) in US dollars per MWh for a pricing node or trading hub (NP15, SP15, ZP26, PG&E, SCE, SDG&E or any node id) and settlement hour, read from CAISO OASIS PRC_LMP, by Argus (the execution layer for AI trading agents)."
+    intents: [GRID_POWER_PRICE_GENERAL]
+    params:
+      query:
+        required:
+          - name: node_or_zone
+            type: string
+            intents: [GRID_POWER_PRICE_GENERAL]
+            description: "Pricing node or bidding zone"
+          - name: interval_start
+            type: string
+            intents: [GRID_POWER_PRICE_GENERAL]
+            description: "Start of the settlement interval"
+intent_mapping:
+  GRID_POWER_PRICE_GENERAL:
+    endpoint: /grid-price
+    input:
+      node_or_zone:
+        from: node_or_zone
+      interval_start:
+        from: interval_start
+    output:
+      lmp_usd_per_mwh:
+        path: lmp_usd_per_mwh
+      node_or_zone:
+        path: node_or_zone
+      market:
+        path: market
+      interval_start:
+        path: interval_start
+      currency:
+        path: currency
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - GRID_POWER_PRICE_GENERAL
