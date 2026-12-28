@@ -3,7 +3,7 @@ kind: miner
 slug: argus-sanctions-screen
 protocol: generic
 name: Argus Sanctions Screen
-description: "Screens a person or entity name against the US Treasury OFAC Specially Designated Nationals list and its aliases, by Argus (the execution layer for AI trading agents). Matching ignores word order, accents and legal suffixes; a score of 0.9 or more is a match. Returns the matched entries with program and score."
+description: "Screens a person or entity name against the US Treasury OFAC Specially Designated Nationals list and the UN Security Council consolidated list, with their aliases, by Argus (the execution layer for AI trading agents). Matching ignores word order, accents and legal suffixes, accepts a surname alone for a listed person and common transliterations (Hezbollah, Hizballah); a score of 0.9 or more is a match. Returns the matched entries with list, program and score."
 base_url: https://tradeargusio.xyz
 auth:
   type: none
@@ -42,7 +42,7 @@ endpoints:
   - path: /sanctions
     external_path: /telegraph/miner/sanctions
     method: GET
-    description: "Screens a person or entity name against the US Treasury OFAC Specially Designated Nationals list and its aliases, by Argus (the execution layer for AI trading agents). Matching ignores word order, accents and legal suffixes; a score of 0.9 or more is a match. Returns the matched entries with program and score."
+    description: "Screens a person or entity name against the US Treasury OFAC Specially Designated Nationals list and the UN Security Council consolidated list, with their aliases, by Argus (the execution layer for AI trading agents). Matching ignores word order, accents and legal suffixes, accepts a surname alone for a listed person and common transliterations (Hezbollah, Hizballah); a score of 0.9 or more is a match. Returns the matched entries with list, program and score."
     intents: [SANCTIONS_SCREENING_MATCH_GENERAL]
     params:
       query:

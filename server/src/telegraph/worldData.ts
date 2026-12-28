@@ -22,6 +22,7 @@ const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const METNO = 'https://api.met.no/weatherapi/locationforecast/2.0/compact';
 const OFAC_SDN = 'https://www.treasury.gov/ofac/downloads/sdn.csv';
 const OFAC_ALT = 'https://www.treasury.gov/ofac/downloads/alt.csv';
+const UN_LIST = 'https://scsanctions.un.org/resources/xml/en/consolidated.xml';
 const GLEIF = 'https://api.gleif.org/api/v1';
 const ESPN_HOSTS = ['https://site.api.espn.com/apis/site/v2/sports', 'https://site.web.api.espn.com/apis/site/v2/sports'];
 
@@ -32,7 +33,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'nu
 
 // ---------- name matching (sanctions) ----------
 
-const STOP = new Set(['the', 'of', 'and', 'ltd', 'llc', 'inc', 'incorporated', 'co', 'company', 'limited', 'corp', 'corporation', 'sa', 'jsc', 'pjsc', 'ojsc', 'gmbh', 'plc', 'ag', 'se', 'aktiengesellschaft', 'gesellschaft', 'mit', 'beschrankter', 'haftung', 'nv', 'bv', 'ab', 'asa', 'oyj', 'spa', 'srl', 'kk', 'sas', 'lp', 'llp']);
+const STOP = new Set(['the', 'of', 'and', 'ltd', 'llc', 'inc', 'incorporated', 'co', 'company', 'limited', 'corp', 'corporation', 'sa', 'jsc', 'pjsc', 'ojsc', 'gmbh', 'plc', 'ag', 'se', 'aktiengesellschaft', 'gesellschaft', 'mit', 'beschrankter', 'haftung', 'nv', 'bv', 'ab', 'asa', 'oyj', 'spa', 'srl', 'kk', 'sas', 'lp', 'llp', 'pte', 'pvt', 'bhd', 'sdn', 'fze', 'fzco']);
 
 const LEGAL_FORMS: [RegExp, string[]][] = [
   [/\bAG$/i, ['Aktiengesellschaft']],
@@ -65,7 +66,9 @@ export function nameTokens(s: string): string[] {
 /** Token-set similarity, 0 to 1: Dice coefficient over tokens, with near-equal tokens (one edit) counted as equal. */
 export function nameScore(a: string[], b: string[]): number {
   if (!a.length || !b.length) return 0;
-  const near = (x: string, y: string) => x === y || (x.length > 3 && y.length > 3 && Math.abs(x.length - y.length) <= 1 && edit1(x, y));
+  // Equal, one typo apart, or the same consonants in a long word (transliterations: Hezbollah/Hizballah, Qaeda/Qaida).
+  const skel = (x: string) => x.replace(/[aeiouy]/g, '').replace(/(.)\1+/g, '$1');
+  const near = (x: string, y: string) => x === y || (x.length > 3 && y.length > 3 && Math.abs(x.length - y.length) <= 1 && edit1(x, y)) || (x.length >= 6 && y.length >= 6 && x[0] === y[0] && skel(x).length >= 4 && skel(x) === skel(y));
   const used = new Set<number>();
   let hits = 0;
   for (const x of a) {
@@ -142,6 +145,36 @@ export function countryCode(raw: string): string | null {
   return COUNTRY.get(s.toLowerCase()) ?? null;
 }
 
+type SanctionEntry = { list: string; id: string; name: string; type: string; program: string; tokens: string[] };
+
+/** Screening score: the name similarity, raised to 0.9 when every word asked for appears in a listed name (see below). */
+export function screenScore(q: string[], entry: string[], type = 'entity'): number {
+  const s = nameScore(q, entry);
+  if (s >= 0.9 || !q.length) return s;
+  const all = q.every((t) => entry.includes(t));
+  const strong = q.some((t) => t.length >= 4);
+  // Several words all inside a listed name match; one word alone only matches a person's short name (a surname), never a business name.
+  if (all && strong && (q.length >= 2 || (type === 'individual' && entry.length <= 3))) return Math.max(s, 0.9);
+  return s;
+}
+
+/** UN Security Council consolidated list (XML): individuals and entities with their aliases. */
+export function unEntries(xml: string): SanctionEntry[] {
+  const out: SanctionEntry[] = [];
+  const tag = (b: string, t: string) => [...b.matchAll(new RegExp(`<${t}>([^<]*)</${t}>`, 'g'))].map((m) => m[1]!.trim()).filter(Boolean);
+  for (const m of xml.matchAll(/<(INDIVIDUAL|ENTITY)>([\s\S]*?)<\/\1>/g)) {
+    const b = m[2]!;
+    const name = ['FIRST_NAME', 'SECOND_NAME', 'THIRD_NAME', 'FOURTH_NAME'].flatMap((t) => tag(b, t)).join(' ');
+    if (!name) continue;
+    const id = tag(b, 'REFERENCE_NUMBER')[0] ?? tag(b, 'DATAID')[0] ?? '';
+    const program = tag(b, 'UN_LIST_TYPE')[0] ?? '';
+    const type = m[1] === 'INDIVIDUAL' ? 'individual' : 'entity';
+    out.push({ list: 'UN Security Council', id, name, type, program, tokens: nameTokens(name) });
+    for (const a of tag(b, 'ALIAS_NAME')) out.push({ list: 'UN Security Council', id, name: `${a} (a.k.a. of ${name})`, type, program, tokens: nameTokens(a) });
+  }
+  return out;
+}
+
 // ---------- sports ----------
 
 const LEAGUES: [string, string][] = [
@@ -171,8 +204,9 @@ export class WorldData {
   private readonly now: () => number;
   private readonly timeoutMs: number;
   private pools: { at: number; list: Record<string, any>[] } | null = null;
-  private sdn: { at: number; list: { id: string; name: string; type: string; program: string; tokens: string[] }[] } | null = null;
+  private sdn: { at: number; list: SanctionEntry[] } | null = null;
   private readonly boards = new Map<string, { at: number; events: Record<string, any>[] }>();
+  private readonly teams = new Map<string, { at: number; teams: Record<string, any>[] }>();
   private readonly geo = new Map<string, { lat: number; lon: number; name: string }>();
 
   constructor(opts: { fetchFn?: Fetch; now?: () => number; timeoutMs?: number } = {}) {
@@ -320,11 +354,15 @@ export class WorldData {
   }
 
   // ---- SANCTIONS_SCREENING_MATCH_GENERAL ----
-  private async sdnList() {
+  private async sdnList(): Promise<SanctionEntry[]> {
     if (this.sdn && this.now() - this.sdn.at < 6 * 3600_000) return this.sdn.list;
-    const [main, alt] = await Promise.all([this.get(OFAC_SDN, { accept: 'text/csv' }), this.get(OFAC_ALT, { accept: 'text/csv' }).catch(() => null)]);
+    const [main, alt, un] = await Promise.all([
+      this.get(OFAC_SDN, { accept: 'text/csv' }),
+      this.get(OFAC_ALT, { accept: 'text/csv' }).catch(() => null),
+      this.get(UN_LIST, { accept: 'application/xml' }).catch(() => null),
+    ]);
     if (main.status !== 200 || main.text.length < 10_000) throw new Error('OFAC SDN list unavailable');
-    const list: { id: string; name: string; type: string; program: string; tokens: string[] }[] = [];
+    const list: SanctionEntry[] = [];
     const byId = new Map<string, { type: string; program: string; name: string }>();
     for (const line of main.text.split(/\r?\n/)) {
       if (!line.trim()) continue;
@@ -332,16 +370,17 @@ export class WorldData {
       const [id, name, type, program] = [f[0]!, f[1] ?? '', (f[2] ?? '').replace('-0-', 'entity') || 'entity', f[3] ?? ''];
       if (!name || name === '-0-') continue;
       byId.set(id, { type, program, name });
-      list.push({ id, name, type, program, tokens: nameTokens(name) });
+      list.push({ list: 'OFAC SDN', id, name, type, program, tokens: nameTokens(name) });
     }
     if (alt?.status === 200) {
       for (const line of alt.text.split(/\r?\n/)) {
         const f = csvLine(line);
         const base = byId.get(f[0] ?? '');
         if (!base || !f[3] || f[3] === '-0-') continue;
-        list.push({ id: f[0]!, name: `${f[3]} (a.k.a. of ${base.name})`, type: base.type, program: base.program, tokens: nameTokens(f[3]) });
+        list.push({ list: 'OFAC SDN', id: f[0]!, name: `${f[3]} (a.k.a. of ${base.name})`, type: base.type, program: base.program, tokens: nameTokens(f[3]) });
       }
     }
+    if (un?.status === 200) list.push(...unEntries(un.text));
     this.sdn = { at: this.now(), list };
     return list;
   }
@@ -357,19 +396,25 @@ export class WorldData {
     } catch {
       return err(503, 'The OFAC SDN list could not be downloaded right now');
     }
-    const scored = list.map((e) => ({ e, s: nameScore(q, e.tokens) })).filter((x) => x.s >= 0.75).sort((a, b) => b.s - a.s);
+    const scored = list.map((e) => ({ e, s: screenScore(q, e.tokens, e.type) })).filter((x) => x.s >= 0.75).sort((a, b) => b.s - a.s);
     const best = scored[0]?.s ?? 0;
     const matched = best >= 0.9;
-    const matches = scored.slice(0, 5).map((x) => ({ name: x.e.name, sdn_id: x.e.id, type: x.e.type, program: x.e.program, score: x.s }));
+    const seen = new Set<string>();
+    const matches = scored
+      .filter((x) => !seen.has(`${x.e.list}|${x.e.id}`) && seen.add(`${x.e.list}|${x.e.id}`))
+      .slice(0, 5)
+      .map((x) => ({ name: x.e.name, list: x.e.list, id: x.e.id, type: x.e.type, program: x.e.program, score: x.s }));
+    const listsChecked = [...new Set(list.map((e) => e.list))];
+    const hitLists = [...new Set(matches.filter((m) => m.score >= 0.9).map((m) => m.list))];
     return {
       status: 200,
       body: {
-        name, matched, match_score: best, matches, lists: ['OFAC SDN (US Treasury)'], as_of: this.asOf(),
+        name, matched, match_score: best, matches, lists: matched ? hitLists : listsChecked, lists_checked: listsChecked, as_of: this.asOf(),
         answer: matched
-          ? `"${name}" matches the OFAC SDN list: ${matches[0]!.name} (program ${matches[0]!.program || 'n/a'}, score ${best}).`
-          : `"${name}" does not match any entry on the OFAC SDN list${best ? ` (closest: ${matches[0]!.name}, score ${best}, below the 0.9 match threshold)` : ''}.`,
+          ? `"${name}" matches a sanctions list: ${matches[0]!.name} on the ${matches[0]!.list} list (program ${matches[0]!.program || 'n/a'}, score ${best}).`
+          : `"${name}" does not match any entry on the ${listsChecked.join(' or ')} lists${best ? ` (closest: ${matches[0]!.name}, score ${best}, below the 0.9 match threshold)` : ''}.`,
         confidence: matched ? (best === 1 ? 1 : 0.9) : 0.95,
-        explanation: `Screened against the US Treasury OFAC Specially Designated Nationals list and its aliases (${list.length.toLocaleString('en-US')} names), using token matching that ignores word order, accents and legal suffixes; a score of 0.9 or more counts as a match.`,
+        explanation: `Screened against ${listsChecked.join(' and ')} (${list.length.toLocaleString('en-US')} names and aliases), with matching that ignores word order, accents and legal suffixes; a name whose words all appear in a listed name, or a near-identical name, scores 0.9 or more and counts as a match.`,
         source: 'https://sanctionssearch.ofac.treas.gov/',
       },
     };
@@ -450,20 +495,66 @@ export class WorldData {
     throw new Error(last);
   }
 
+  private async espn(path: string): Promise<Record<string, any> | null> {
+    for (const host of ESPN_HOSTS) {
+      try {
+        const r = await this.get(`${host}/${path}`);
+        if (r.status === 200 && r.body && typeof r.body === 'object') return r.body as Record<string, any>;
+      } catch {
+        /* next host */
+      }
+    }
+    return null;
+  }
+
+  private async leagueTeams(sport: string, league: string): Promise<Record<string, any>[]> {
+    const hit = this.teams.get(league);
+    if (hit && this.now() - hit.at < 24 * 3600_000) return hit.teams;
+    const d = await this.espn(`${sport}/${league}/teams?limit=1000`);
+    const teams = ((d?.sports?.[0]?.leagues?.[0]?.teams ?? []) as { team: Record<string, any> }[]).map((t) => t.team);
+    if (teams.length) this.teams.set(league, { at: this.now(), teams });
+    return teams;
+  }
+
+  /** Games between two teams from a team's season schedule (results and fixtures), for meetings outside the scoreboard days searched. */
+  private async scheduleGames(a: string[], b: string[], hit: (toks: string[], team: Record<string, any>) => boolean) {
+    const out: { ev: Record<string, any>; league: string; day: string }[] = [];
+    await Promise.all(
+      LEAGUES.map(async ([sport, league]) => {
+        const teams = await this.leagueTeams(sport!, league!).catch(() => [] as Record<string, any>[]);
+        const ta = teams.find((t) => hit(a, t));
+        if (!ta || !teams.some((t) => hit(b, t))) return;
+        const soccer = sport === 'soccer';
+        const y = new Date(this.now()).getUTCFullYear();
+        const base = `${sport}/${league}/teams/${ta.id}/schedule`;
+        // Current results and fixtures, plus the last two season labels so a league in its off-season still has its latest meeting.
+        const pages = await Promise.all([base, soccer ? `${base}?fixture=true` : null, `${base}?season=${y}`, `${base}?season=${y - 1}`].map((u) => (u ? this.espn(u) : null)));
+        for (const p of pages)
+          for (const ev of (p?.events ?? []) as Record<string, any>[]) {
+            const cs = ev.competitions?.[0]?.competitors ?? [];
+            if (cs.length === 2 && cs.some((c: any) => hit(b, c.team ?? {})) && !out.some((o) => o.ev.id === ev.id))
+              out.push({ ev, league: league!, day: ymd(Date.parse(ev.date) - 5 * 3600_000) });
+          }
+      }),
+    );
+    return out;
+  }
+
   async game(raw: unknown, mode: 'result' | 'score'): Promise<Result> {
     const g = str(raw);
     if (!g || g.length > 160) return err(400, 'game is required: the teams and, ideally, the date, e.g. "Patriots at Chiefs, 21 Dec 2026"');
     const date = parseDate(g, this.now());
     const teamPart = g.replace(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/, ' ').replace(/\b(on|game|match|final|score|result|of|the|today|yesterday|tonight)\b/gi, ' ');
-    const sides = teamPart.split(/\s+(?:vs\.?|v\.?|versus|at|@|-|–)\s+/i).map((s) => nameTokens(s.replace(/\d+/g, ' ')).filter((t) => !/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$/.test(t)));
+    const sides = teamPart.split(/\s+(?:vs\.?|v\.?|versus|at|@|-|–)\s+/i).map((s) => nameTokens(s.replace(/\d+/g, ' ')).filter((t) => !/^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)$/.test(t)));
     if (sides.length < 2 || !sides[0]!.length || !sides[1]!.length) return err(400, 'game must name two teams, e.g. "Arsenal vs Chelsea" or "Lakers at Celtics"');
     const [a, b] = [sides[0]!, sides[1]!];
     const shift = (d: string, n: number) => ymd(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) + n * 86_400_000);
     // A date in the question is the local game day; ESPN files late games under that US day, so the day itself comes first, then either side.
     const days = date ? [date, shift(date, -1), shift(date, 1)] : [0, 1, 2, 3].map((d) => ymd(this.now() - d * 86_400_000));
     const teamHit = (toks: string[], team: Record<string, any>) => {
-      const names = [team.displayName, team.shortDisplayName, team.name, team.location, team.abbreviation].filter(Boolean).map((x: string) => nameTokens(x));
-      return names.some((n) => toks.every((t) => n.includes(t)) || n.every((t) => toks.includes(t)));
+      const names = [team.displayName, team.shortDisplayName, team.name, team.location, team.abbreviation].filter(Boolean).map((x: string) => nameTokens(x)).filter((n: string[]) => n.length);
+      // Every word asked for is in one of the team's names, or a name is exactly the words asked for ("Miami" alone does not match "Inter Miami").
+      return names.some((n: string[]) => toks.every((t) => n.includes(t)) || (n.length === toks.length && n.every((t) => toks.includes(t))));
     };
     let found: { ev: Record<string, any>; league: string; day: string } | null = null;
     let reached = 0;
@@ -496,21 +587,32 @@ export class WorldData {
       }
       if (found) break;
     }
+    if (!found && !date) {
+      // Not in the last four days: the latest finished meeting this season, else (for a score) one under way or the next one scheduled.
+      const games = await this.scheduleGames(a, b, teamHit).catch(() => []);
+      const stOf = (e: Record<string, any>) => e.status?.type ?? e.competitions?.[0]?.status?.type ?? {};
+      const done = games.filter((g) => stOf(g.ev).completed).sort((x, y) => Date.parse(y.ev.date) - Date.parse(x.ev.date));
+      const live = games.filter((g) => stOf(g.ev).state === 'in');
+      const next = games.filter((g) => stOf(g.ev).state === 'pre' && Date.parse(g.ev.date) > this.now()).sort((x, y) => Date.parse(x.ev.date) - Date.parse(y.ev.date));
+      found = (mode === 'score' ? live[0] : undefined) ?? done[0] ?? (mode === 'score' ? next[0] : undefined) ?? null;
+      if (found) reached++;
+    }
     if (!found) {
       if (!reached) return err(503, `ESPN scoreboards are unavailable right now (${why})`);
       const partial = failed ? ` (${failed} of ${failed + reached} scoreboards could not be read: ${why})` : '';
-      return err(failed > reached ? 503 : 404, `No ${date ? `game on ${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}` : 'game in the last four days'} between those teams in the leagues covered (NFL, NBA, NHL, MLB, WNBA, NCAA football and basketball, Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League, MLS)${partial}`);
+      return err(failed > reached ? 503 : 404, `No ${date ? `game on ${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}` : 'game this season'} between those teams in the leagues covered (NFL, NBA, NHL, MLB, WNBA, NCAA football and basketball, Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League, MLS)${partial}`);
     }
     const e = found.ev;
     const comps = e.competitions[0].competitors;
     const h = comps.find((c: any) => c.homeAway === 'home');
     const w = comps.find((c: any) => c.homeAway === 'away');
-    const st = e.status?.type ?? {};
+    const st = e.status?.type ?? e.competitions?.[0]?.status?.type ?? {};
+    const score = (c: any) => Number(typeof c.score === 'object' && c.score ? c.score.value ?? c.score.displayValue : c.score);
     const status = st.completed ? 'final' : st.state === 'in' ? 'in progress' : st.state === 'pre' ? 'scheduled' : String(st.description ?? 'unknown').toLowerCase();
-    const hs = st.state === 'pre' ? null : Number(h.score);
-    const as = st.state === 'pre' ? null : Number(w.score);
+    const hs = st.state === 'pre' ? null : score(h);
+    const as = st.state === 'pre' ? null : score(w);
     if (mode === 'result' && status !== 'final') return err(409, `${w.team.displayName} at ${h.team.displayName} is ${status}, not finished yet`);
-    const winner = status === 'final' ? (h.winner ? h.team.displayName : w.winner ? w.team.displayName : hs! > as! ? h.team.displayName : as! > hs! ? w.team.displayName : 'draw') : null;
+    const winner = status === 'final' ? (h.winner || h.score?.winner ? h.team.displayName : w.winner || w.score?.winner ? w.team.displayName : hs! > as! ? h.team.displayName : as! > hs! ? w.team.displayName : 'draw') : null;
     const dt = `${found.day.slice(0, 4)}-${found.day.slice(4, 6)}-${found.day.slice(6)}`;
     return {
       status: 200,
@@ -518,7 +620,7 @@ export class WorldData {
         home_team: h.team.displayName, away_team: w.team.displayName, home_score: hs, away_score: as, winner, status, date: dt, league: found.league, as_of: this.asOf(),
         answer: hs === null ? `${w.team.displayName} at ${h.team.displayName} on ${dt} is scheduled (${st.shortDetail ?? ''}).` : `${h.team.displayName} ${hs}, ${w.team.displayName} ${as} (${status}${status === 'in progress' && st.shortDetail ? `, ${st.shortDetail}` : ''}) on ${dt}${winner && winner !== 'draw' ? `; ${winner} won` : winner === 'draw' ? '; a draw' : ''}.`,
         confidence: 1,
-        explanation: `ESPN ${found.league} scoreboard for ${dt} (US day; kick-off ${e.date} UTC), game ${e.id}: home ${h.team.displayName}, away ${w.team.displayName}.`,
+        explanation: `ESPN ${found.league} ${date || found.day >= ymd(this.now() - 4 * 86_400_000) ? 'scoreboard' : 'team schedule (latest meeting this season)'} for ${dt} (US day; kick-off ${e.date} UTC), game ${e.id}: home ${h.team.displayName}, away ${w.team.displayName}.`,
         source: `https://www.espn.com/${found.league.includes('.') ? 'soccer/match/_/gameId' : `${found.league}/game/_/gameId`}/${e.id}`,
       },
     };

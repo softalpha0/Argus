@@ -62,13 +62,78 @@ export function stormRisk(peakGustKmh: number, precipMm: number, thunderHours: n
 }
 
 /** "last 12 months", "past 30 days", "2025", "Q1 2026", "2025-01-01 to 2025-06-30", "YTD" -> [from, to] ISO dates. */
+/** Brands people say for companies registered under another name. */
+const BRAND_TICKER: Record<string, string> = { google: 'GOOGL', alphabet: 'GOOGL', facebook: 'META', meta: 'META', instagram: 'META', whatsapp: 'META', amazon: 'AMZN', aws: 'AMZN', 'amazon com': 'AMZN', microsoft: 'MSFT', apple: 'AAPL', nvidia: 'NVDA', tesla: 'TSLA', netflix: 'NFLX', 'berkshire': 'BRK-B', 'jp morgan': 'JPM', jpmorgan: 'JPM', 'bank of america': 'BAC', walmart: 'WMT', disney: 'DIS', 'coca cola': 'KO', coke: 'KO', pepsi: 'PEP', pepsico: 'PEP', 'exxon': 'XOM', 'exxonmobil': 'XOM', 'exxon mobil': 'XOM', chevron: 'CVX', pfizer: 'PFE', 'johnson and johnson': 'JNJ', 'j and j': 'JNJ', boeing: 'BA', intel: 'INTC', amd: 'AMD', ibm: 'IBM', oracle: 'ORCL', salesforce: 'CRM', paypal: 'PYPL', uber: 'UBER', coinbase: 'COIN', microstrategy: 'MSTR', strategy: 'MSTR', 'goldman sachs': 'GS', 'morgan stanley': 'MS', 'wells fargo': 'WFC', citigroup: 'C', citi: 'C', visa: 'V', mastercard: 'MA', 'eli lilly': 'LLY', lilly: 'LLY', 'novo nordisk': 'NVO', 'procter and gamble': 'PG', 'p and g': 'PG', 'mcdonalds': 'MCD', starbucks: 'SBUX', nike: 'NKE', 'home depot': 'HD', costco: 'COST', 'at and t': 'T', verizon: 'VZ', 'general motors': 'GM', gm: 'GM', ford: 'F', 'general electric': 'GE', ge: 'GE', palantir: 'PLTR', broadcom: 'AVGO', adobe: 'ADBE', qualcomm: 'QCOM', 'snowflake': 'SNOW', airbnb: 'ABNB', spotify: 'SPOT', shopify: 'SHOP', 'robinhood': 'HOOD', openai: '' };
+
+/** Form types named in an entity ("Tesla 10-K", "Apple annual reports") and the forms they mean. */
+const FORM_WORDS: [RegExp, string[]][] = [
+  [/\b(annual reports?|10-?ks?)\b/i, ['10-K', '10-K/A', '20-F', '40-F']],
+  [/\b(quarterly reports?|10-?qs?)\b/i, ['10-Q', '10-Q/A']],
+  [/\b(current reports?|8-?ks?)\b/i, ['8-K', '8-K/A', '6-K']],
+  [/\b(proxy( statements?)?|def ?14a)\b/i, ['DEF 14A', 'DEFA14A', 'PRE 14A']],
+  [/\b(insider (trades|trading|filings?)|form 4s?)\b/i, ['4', '4/A', '3', '5']],
+  [/\b(13-?f)\b/i, ['13F-HR', '13F-HR/A']],
+  [/\b(registration statements?|s-1)\b/i, ['S-1', 'S-1/A', 'S-3', 'S-4', 'F-1']],
+];
+
+const WORDS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, eighteen: 18, twenty: 20, thirty: 30, sixty: 60, ninety: 90 };
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
 export function parsePeriod(raw: string, now: number): { from: string; to: string; label: string } | null {
-  const s = raw.trim().toLowerCase();
+  const s = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[.,]/g, ' ')
+    .replace(/^(?:in|within|over|during|for|since)\s+/, '')
+    .replace(/\b(the|of)\b/g, ' ')
+    .replace(/\b(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|eighteen|twenty|thirty|sixty|ninety)\b/g, (w) => String(WORDS[w]))
+    .replace(/\s+/g, ' ')
+    .trim();
   const today = day(now);
-  const rel = /^(?:last|past|previous|the last|the past)?\s*(\d+)?\s*(day|week|month|year)s?$/.exec(s);
+  const d0 = new Date(now);
+  const yNow = d0.getUTCFullYear();
+  const range = (from: string, to: string, label?: string) => ({ from, to: to > today ? today : to, label: label ?? `${from} to ${to > today ? today : to}` });
+  if (/^(today|past day|last day|last 24 hours|past 24 hours)$/.test(s)) return range(day(now - 86_400_000), today);
+  if (/^(yesterday)$/.test(s)) return range(day(now - 86_400_000), day(now - 86_400_000));
+  if (/^(this|current) week$/.test(s)) return range(day(now - ((d0.getUTCDay() + 6) % 7) * 86_400_000), today);
+  if (/^(this|current) month$|^month to date$|^mtd$/.test(s)) return range(`${today.slice(0, 7)}-01`, today);
+  if (/^(this|current) quarter$|^quarter to date$|^qtd$/.test(s)) {
+    const m0 = Math.floor(d0.getUTCMonth() / 3) * 3 + 1;
+    return range(`${yNow}-${String(m0).padStart(2, '0')}-01`, today);
+  }
+  if (/^(last|previous|prior|past) quarter$/.test(s)) {
+    const qi = Math.floor(d0.getUTCMonth() / 3) - 1;
+    const yr = qi < 0 ? yNow - 1 : yNow;
+    const m0 = ((qi + 4) % 4) * 3 + 1;
+    return range(`${yr}-${String(m0).padStart(2, '0')}-01`, day(Date.UTC(yr, m0 + 2, 0)), `Q${((qi + 4) % 4) + 1} ${yr}`);
+  }
+  if (/^(last|previous|prior) (calendar |fiscal )?year$/.test(s)) return range(`${yNow - 1}-01-01`, `${yNow - 1}-12-31`, String(yNow - 1));
+  if (/^(last|previous|prior) month$/.test(s)) {
+    const m = d0.getUTCMonth();
+    const yr = m === 0 ? yNow - 1 : yNow;
+    const mm = m === 0 ? 12 : m;
+    return range(`${yr}-${String(mm).padStart(2, '0')}-01`, day(Date.UTC(yr, mm, 0)));
+  }
+  const q2 = /^(\d+) (last|past|previous) quarters?$|^(?:last|past|previous) (\d+)? ?quarters$/.exec(s);
+  if (q2) {
+    const d = new Date(now);
+    d.setUTCMonth(d.getUTCMonth() - 3 * Number(q2[1] ?? q2[3] ?? 1));
+    return range(day(d.getTime()), today);
+  }
+  const mon = /^(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec) ((?:19|20)\d{2})$/.exec(s);
+  if (mon) {
+    const mi = MONTHS.findIndex((m) => m.startsWith(mon[1]!.slice(0, 3)));
+    const yr = Number(mon[2]);
+    return range(`${yr}-${String(mi + 1).padStart(2, '0')}-01`, day(Date.UTC(yr, mi + 1, 0)));
+  }
+  const since = /^((?:19|20)\d{2})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(s);
+  if (since && /^since\b/i.test(raw.trim())) return range(`${since[1]}-${since[2] ?? '01'}-${since[3] ?? '01'}`, today);
+  const span = /^((?:19|20)\d{2}) ?(?:to|-|–|through|until) ?((?:19|20)\d{2})$/.exec(s);
+  if (span) return range(`${span[1]}-01-01`, `${span[2]}-12-31`, `${span[1]} to ${span[2]}`);
+  const rel = /^(?:last|past|previous|recent|most recent)?\s*(\d+)?\s*(day|week|month|year)s?$|^(\d+)\s*(day|week|month|year)s?\s*(?:ago|back)?$/.exec(s);
   if (rel) {
-    const n = Number(rel[1] ?? 1);
-    const unit = rel[2]!;
+    const n = Number(rel[1] ?? rel[3] ?? 1);
+    const unit = (rel[2] ?? rel[4])!;
     const d = new Date(now);
     if (unit === 'day') d.setUTCDate(d.getUTCDate() - n);
     if (unit === 'week') d.setUTCDate(d.getUTCDate() - 7 * n);
@@ -76,13 +141,14 @@ export function parsePeriod(raw: string, now: number): { from: string; to: strin
     if (unit === 'year') d.setUTCFullYear(d.getUTCFullYear() - n);
     return { from: day(d.getTime()), to: today, label: `${day(d.getTime())} to ${today}` };
   }
+  if (/^(recent|recently|latest|lately|recent months)$/.test(s)) return range(day(now - 90 * 86_400_000), today, `${day(now - 90 * 86_400_000)} to ${today}`);
   if (/^(ytd|year to date|this year)$/.test(s)) {
     const y = new Date(now).getUTCFullYear();
     return { from: `${y}-01-01`, to: today, label: `${y}-01-01 to ${today}` };
   }
-  const y = /^(?:fy|calendar year )?\s*((?:19|20)\d{2})$/.exec(s);
+  const y = /^(?:fy|fiscal year|fiscal|calendar year|calendar|year)?\s*((?:19|20)\d{2})$/.exec(s);
   if (y) return { from: `${y[1]}-01-01`, to: `${y[1]}-12-31` > today ? today : `${y[1]}-12-31`, label: y[1]! };
-  const q = /^q([1-4])\s*((?:19|20)\d{2})$|^((?:19|20)\d{2})\s*q([1-4])$/.exec(s);
+  const q = /^(?:q|quarter )([1-4])\s*(?:fy)?\s*((?:19|20)\d{2})$|^(?:fy)?\s*((?:19|20)\d{2})\s*(?:q|quarter )([1-4])$/.exec(s.replace(/\b(first|1st)\b/, '1').replace(/\b(second|2nd)\b/, '2').replace(/\b(third|3rd)\b/, '3').replace(/\b(fourth|4th)\b/, '4').replace(/^([1-4]) quarter/, 'q$1'));
   if (q) {
     const qn = Number(q[1] ?? q[4]);
     const yr = q[2] ?? q[3];
@@ -90,7 +156,7 @@ export function parsePeriod(raw: string, now: number): { from: string; to: strin
     const end = new Date(Date.UTC(Number(yr), m0 + 2, 0));
     return { from: `${yr}-${String(m0).padStart(2, '0')}-01`, to: day(end.getTime()), label: `Q${qn} ${yr}` };
   }
-  const r = /^(\d{4}-\d{2}-\d{2})\s*(?:to|-|–|through|until)\s*(\d{4}-\d{2}-\d{2})$/.exec(s);
+  const r = /^(?:from |between )?(\d{4}-\d{2}-\d{2})\s*(?:to|-|–|through|until|and)\s*(\d{4}-\d{2}-\d{2})$/.exec(s);
   if (r) return { from: r[1]!, to: r[2]!, label: `${r[1]} to ${r[2]}` };
   return null;
 }
@@ -247,17 +313,26 @@ export class PublicRecords {
       if (!rows.length) throw new Error('SEC company list unavailable');
       this.tickers = { at: this.now(), list: rows.map((x) => ({ cik: x.cik_str, ticker: x.ticker, title: x.title })) };
     }
-    const k = entity.toLowerCase().replace(/[.,]/g, '').replace(/\s+(inc|corp|corporation|co|ltd|plc|company|holdings?)$/g, '').trim();
-    const norm = (t: string) => t.toLowerCase().replace(/[.,]/g, '').replace(/\s+(inc|corp|corporation|co|ltd|plc|company|holdings?)(\s|$).*$/, '').trim();
+    const flat = (t: string) => t.toLowerCase().replace(/&/g, ' and ').replace(/[.,'’]/g, '').replace(/[-/]/g, ' ').replace(/\s+/g, ' ').trim();
+    const k0 = flat(entity).replace(/\s+(inc|corp|corporation|co|ltd|plc|company|holdings?)$/g, '').trim();
+    const k = BRAND_TICKER[k0] ? BRAND_TICKER[k0]!.toLowerCase() : k0;
+    const norm = (t: string) => flat(t).replace(/\s+(inc|corp|corporation|co|ltd|plc|company|holdings?)(\s|$).*$/, '').trim();
     const L = this.tickers.list;
-    return L.find((x) => x.ticker.toLowerCase() === k) ?? L.find((x) => norm(x.title) === k) ?? L.find((x) => x.title.toLowerCase().replace(/[.,]/g, '') === entity.toLowerCase().replace(/[.,]/g, '')) ?? L.find((x) => norm(x.title).startsWith(`${k} `)) ?? null;
+    return L.find((x) => x.ticker.toLowerCase() === k) ?? L.find((x) => norm(x.title) === k) ?? L.find((x) => flat(x.title) === flat(entity)) ?? L.find((x) => norm(x.title).startsWith(`${k} `)) ?? null;
   }
 
   async secFilings(q: { entity?: unknown; period?: unknown }): Promise<Result> {
-    const entity = str(q.entity);
-    if (!entity || entity.length > 120) return err(400, 'entity is required: a company, product or concern');
-    const per = parsePeriod(str(q.period) || 'last 12 months', this.now());
-    if (!per) return err(400, 'period must be like "last 12 months", "last 30 days", "2025", "Q1 2026" or "2025-01-01 to 2025-06-30"');
+    const askedEntity = str(q.entity);
+    if (!askedEntity || askedEntity.length > 120) return err(400, 'entity is required: a company, product or concern');
+    const formRule = FORM_WORDS.find(([re]) => re.test(askedEntity));
+    const stripped = formRule ? askedEntity.replace(formRule[0], ' ').replace(/\b(sec|filings?|forms?|reports?)\b/gi, ' ').replace(/[’']s\b/g, '').replace(/\s+/g, ' ').trim() : askedEntity.replace(/\s+(sec\s+)?filings?$/i, '').trim();
+    const entity = stripped || askedEntity;
+    const forms = formRule?.[1] ?? null;
+    // A period this miner cannot read is answered for the last 12 months, and the answer says so, rather than refused.
+    const asked = str(q.period);
+    const parsed = asked ? parsePeriod(asked, this.now()) : null;
+    const per = parsed ?? parsePeriod('last 12 months', this.now())!;
+    const note = asked && !parsed ? ` The period "${asked}" was not understood, so the last 12 months were used.` : '';
     let co: { cik: number; ticker: string; title: string } | null = null;
     try {
       co = await this.secCompany(entity);
@@ -271,7 +346,7 @@ export class PublicRecords {
       if (!rec?.form) return err(503, 'SEC EDGAR is unavailable right now');
       const rows = rec.form
         .map((form, i) => ({ form, date: rec.filingDate![i]!, acc: rec.accessionNumber![i]!, doc: rec.primaryDocument![i]!, desc: rec.primaryDocDescription?.[i] ?? '' }))
-        .filter((x) => x.date >= per.from && x.date <= per.to);
+        .filter((x) => x.date >= per.from && x.date <= per.to && (!forms || forms.includes(x.form)));
       const oldest = rec.filingDate![rec.filingDate!.length - 1]!;
       const covered = oldest <= per.from;
       const titles = rows.map((x) => `${/^\d/.test(x.form) ? `Form ${x.form}` : x.form}${x.desc && x.desc !== x.form ? ` (${x.desc})` : ''}, filed ${x.date}`);
@@ -281,9 +356,9 @@ export class PublicRecords {
         status: 200,
         body: {
           entity: co.title, cik: co.cik, ticker: co.ticker, period: per.label, filing_count: rows.length, filings: titles.slice(0, 25), urls: urls.slice(0, 25), by_form: byForm, as_of: this.asOf(),
-          answer: `${co.title} (CIK ${co.cik}) made ${rows.length} SEC filings from ${per.from} to ${per.to}${byForm ? `: ${byForm}` : ''}${rows[0] ? `; the newest is ${titles[0]}` : ''}.`,
-          confidence: covered ? 1 : 0.8,
-          explanation: `SEC EDGAR filings index for CIK ${co.cik}, every form type, by filing date.${covered ? '' : ` EDGAR's recent list only reaches back to ${oldest}, so earlier filings are not counted.`}`,
+          answer: `${co.title} (CIK ${co.cik}) made ${rows.length} ${forms ? `${forms[0]} ` : ''}SEC filings from ${per.from} to ${per.to}${byForm ? `: ${byForm}` : ''}${rows[0] ? `; the newest is ${titles[0]}` : ''}.`,
+          confidence: note ? 0.6 : covered ? 1 : 0.8,
+          explanation: `SEC EDGAR filings index for CIK ${co.cik}, ${forms ? `forms ${forms.join(', ')}` : 'every form type'}, by filing date.${covered ? '' : ` EDGAR's recent list only reaches back to ${oldest}, so earlier filings are not counted.`}${note}`,
           source: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${co.cik}`,
         },
       };
@@ -309,8 +384,8 @@ export class PublicRecords {
       body: {
         entity, period: per.label, filing_count: n, filings: list.map((x) => x.title), urls: list.map((x) => x.url), as_of: this.asOf(),
         answer: `${atLeast ? 'At least ' : ''}${n} SEC filings from ${per.from} to ${per.to} mention "${entity}"${list[0] ? `; the newest shown is ${list[0].title}` : ''}.`,
-        confidence: 0.85,
-        explanation: `"${entity}" is not an SEC-registered company name or ticker, so this counts filings whose full text mentions it (SEC EDGAR full-text search, exact phrase, all forms).`,
+        confidence: note ? 0.6 : 0.85,
+        explanation: `"${entity}" is not an SEC-registered company name or ticker, so this counts filings whose full text mentions it (SEC EDGAR full-text search, exact phrase, all forms).${note}`,
         source: `https://efts.sec.gov/LATEST/search-index?q=%22${encodeURIComponent(entity)}%22&dateRange=custom&startdt=${per.from}&enddt=${per.to}`,
       },
     };

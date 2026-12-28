@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WorldData, countryCode, csvLine, nameScore, nameTokens, nameVariants, parseDate } from '../src/telegraph/worldData.js';
+import { WorldData, countryCode, csvLine, nameScore, nameTokens, nameVariants, parseDate, screenScore, unEntries } from '../src/telegraph/worldData.js';
 
 const NOW = Date.parse('2026-12-27T12:00:00Z');
 const fake = (h: (url: string) => unknown) =>
@@ -95,6 +95,21 @@ describe('sanctions', () => {
   it('does not match unrelated names', async () => {
     expect((await w().sanctions('Apple Inc')).body).toMatchObject({ matched: false, match_score: 0, matches: [] });
   });
+  it('matches a surname, a spelling variant and the UN list', async () => {
+    const un = '<CONSOLIDATED_LIST><INDIVIDUALS><INDIVIDUAL><DATAID>1</DATAID><FIRST_NAME>ERIC</FIRST_NAME><SECOND_NAME>BADEGE</SECOND_NAME><UN_LIST_TYPE>DRC</UN_LIST_TYPE><REFERENCE_NUMBER>CDi.001</REFERENCE_NUMBER><INDIVIDUAL_ALIAS><ALIAS_NAME/></INDIVIDUAL_ALIAS></INDIVIDUAL></INDIVIDUALS><ENTITIES><ENTITY><FIRST_NAME>HIZBALLAH</FIRST_NAME><UN_LIST_TYPE>Test</UN_LIST_TYPE><REFERENCE_NUMBER>X.1</REFERENCE_NUMBER></ENTITY></ENTITIES></CONSOLIDATED_LIST>';
+    const u = () => wd((x) => (x.endsWith('sdn.csv') ? sdn : x.endsWith('alt.csv') ? alt : x.includes('scsanctions') ? un : undefined));
+    expect((await u().sanctions('Putin')).body).toMatchObject({ matched: true });
+    const h = await u().sanctions('Hezbollah');
+    expect(h.body).toMatchObject({ matched: true, lists: ['UN Security Council'] });
+    expect((await u().sanctions('Eric Badege')).body.lists).toEqual(['UN Security Council']);
+    expect((await u().sanctions('Apple')).body).toMatchObject({ matched: false });
+    expect(unEntries(un).map((e) => e.name)).toEqual(['ERIC BADEGE', 'HIZBALLAH']);
+  });
+  it('lets one word match a person, never a business name', () => {
+    expect(screenScore(['putin'], ['putin', 'vladimir', 'vladimirovich'], 'individual')).toBe(0.9);
+    expect(screenScore(['apple'], ['oriental', 'apple'], 'entity')).toBeLessThan(0.9);
+    expect(screenScore(['maduro'], ['imidro'], 'entity')).toBe(0);
+  });
   it('says so when the list cannot be loaded', async () => {
     expect((await wd(() => undefined).sanctions('anyone')).status).toBe(503);
     expect((await w().sanctions('')).status).toBe(400);
@@ -144,6 +159,22 @@ describe('games', () => {
     const down = await wd(() => ({ raw: 'blocked', status: 403 })).game('Patriots at Chiefs 2026-12-21', 'result');
     expect(down.status).toBe(503);
     expect(down.body.error).toContain('HTTP 403');
+  });
+  it('finds the latest meeting this season from the team schedule', async () => {
+    const teams = { sports: [{ leagues: [{ teams: [{ team: { id: '12', displayName: 'Kansas City Chiefs', name: 'Chiefs', location: 'Kansas City', abbreviation: 'KC' } }, { team: { id: '17', displayName: 'New England Patriots', name: 'Patriots', location: 'New England', abbreviation: 'NE' } }] }] }] };
+    const old = { ...ev('post', true), id: '300', date: '2026-10-05T17:00Z', status: undefined, competitions: [{ status: { type: { state: 'post', completed: true } }, competitors: ev('post', true).competitions[0]!.competitors.map((c) => ({ ...c, score: { value: Number(c.score), displayValue: c.score } })) }] };
+    const r = await wd((u) => (u.includes('/nfl/teams?') ? teams : u.includes('/nfl/teams/12/schedule') ? { events: [old] } : u.includes('scoreboard') ? { events: [] } : { sports: [] })).game('Chiefs vs Patriots', 'result');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ home_score: 20, away_score: 23, winner: 'New England Patriots', date: '2026-10-05' });
+  });
+  it('does not take a city for a team, nor a city name for a month', async () => {
+    const heat = { ...ev('post', true), competitions: [{ competitors: [
+      { homeAway: 'home', score: '117', team: { displayName: 'Miami Heat', name: 'Heat', location: 'Miami', abbreviation: 'MIA' } },
+      { homeAway: 'away', score: '106', team: { displayName: 'LA Clippers', name: 'Clippers', location: 'LA', abbreviation: 'LAC' } },
+    ] }] };
+    const r = await wd((u) => (u.includes('dates=20261221') ? { events: [heat] } : { events: [] })).game('Inter Miami vs LA Galaxy 2026-12-21', 'result');
+    expect(r.status).toBe(404);
+    expect((await wd(board(ev('post', true))).game('PSG vs Marseille 2026-12-21', 'score')).status).toBe(404); // not 400: both sides kept
   });
   it('needs two teams and says when there is no game', async () => {
     expect((await wd(board(ev('post', true))).game('Chiefs', 'score')).status).toBe(400);

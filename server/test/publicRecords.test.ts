@@ -73,8 +73,28 @@ describe('SEC filings', () => {
     expect(r.body).toMatchObject({ filing_count: 59 });
     expect((r.body.filings as string[])[0]).toBe('S-4 by Some Corp, filed 2026-12-23');
   });
-  it('rejects unreadable periods', async () => {
-    expect((await pr(() => tickers).secFilings({ entity: 'Tesla', period: 'sometime' })).status).toBe(400);
+  const tsla = (u: string) => (u.includes('company_tickers') ? { ...tickers, 1: { cik_str: 1652044, ticker: 'GOOGL', title: 'Alphabet Inc.' } } : u.includes('CIK0001318605') ? subs : u.includes('CIK0001652044') ? subs : undefined);
+  it('answers an unreadable period for the last 12 months and says so', async () => {
+    const r = await pr(tsla).secFilings({ entity: 'Tesla', period: 'sometime' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ filing_count: 2, confidence: 0.6 });
+    expect(r.body.explanation).toContain('was not understood');
+  });
+  it('maps brands to registrants and filters by a form named in the question', async () => {
+    expect((await pr(tsla).secFilings({ entity: 'Google', period: 'last 12 months' })).body).toMatchObject({ entity: 'Alphabet Inc.' });
+    const k = await pr(tsla).secFilings({ entity: 'Tesla 10-K filings', period: 'last 3 years' });
+    expect(k.body).toMatchObject({ entity: 'Tesla, Inc.', filing_count: 1 });
+    expect((k.body.filings as string[])[0]).toContain('Form 10-K');
+  });
+  it('reads periods the way people write them', () => {
+    const N = Date.parse('2026-12-28T12:00:00Z');
+    expect(parsePeriod('last quarter', N)).toMatchObject({ from: '2026-07-01', to: '2026-09-30' });
+    expect(parsePeriod('past six months', N)).toMatchObject({ from: '2026-06-28' });
+    expect(parsePeriod('third quarter 2025', N)).toMatchObject({ from: '2025-07-01', to: '2025-09-30' });
+    expect(parsePeriod('fiscal 2025', N)).toMatchObject({ from: '2025-01-01', to: '2025-12-31' });
+    expect(parsePeriod('March 2026', N)).toMatchObject({ from: '2026-03-01', to: '2026-03-31' });
+    expect(parsePeriod('since 2024', N)).toMatchObject({ from: '2024-01-01', to: '2026-12-28' });
+    expect(parsePeriod('sometime', N)).toBeNull();
   });
 });
 
