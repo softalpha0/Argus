@@ -123,6 +123,17 @@ export function domainName(raw: unknown): string | null {
   return /^(?=.{1,253}$)([a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/.test(s) ? s : null;
 }
 
+/** A whole number as digits, also when it arrives as 1.1700573e+07 or 840000.0. */
+export function intText(raw: unknown): string {
+  const t = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw.trim().replace(/[,_\s]/g, '') : '';
+  if (/^\d+(\.0+)?$/.test(t)) return t.replace(/\.0+$/, '');
+  if (/^\d+(\.\d+)?e\+?\d+$/i.test(t)) {
+    const n = Number(t);
+    if (Number.isSafeInteger(n)) return String(n);
+  }
+  return t;
+}
+
 export class ChainNet {
   private readonly fetchFn: Fetch;
   private readonly now: () => number;
@@ -224,7 +235,7 @@ export class ChainNet {
     if (!isAddr(address)) return err(400, 'address must be a 0x-prefixed 40-hex-character address');
     const c = chainOf(q.chain ?? 'ethereum');
     if (!c || !c.archive) return err(400, 'chain must be ethereum, polygon or arbitrum');
-    const bs = typeof q.block === 'number' ? String(q.block) : typeof q.block === 'string' ? q.block.trim().replace(/[,_]/g, '') : '';
+    const bs = intText(q.block); // the node sends large numbers as 1.5221969e+07
     if (!/^\d{1,13}$/.test(bs)) return err(400, 'block must be a block number, e.g. 19000000');
     const block = Number(bs);
     const metric = typeof q.metric === 'string' && q.metric.trim() ? q.metric.trim().toLowerCase() : 'balance';

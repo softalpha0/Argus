@@ -3,7 +3,7 @@ kind: miner
 slug: argus-tx-lookup
 protocol: generic
 name: Argus Transaction Lookup
-description: "Looks up a transaction by hash on Ethereum, Base, Arbitrum, OP Mainnet, Polygon, BNB Smart Chain, Avalanche, Bitcoin or Solana, from the chain's own public nodes (eth_getTransactionByHash and the receipt; mempool.space for Bitcoin; getTransaction for Solana), by Argus (the execution layer for AI trading agents). Returns the block it was included in, its status, sender, recipient and value. Unknown hashes are a 404, never a guess."
+description: "Looks up a transaction by hash on Ethereum, Base, Arbitrum, OP Mainnet, Polygon, BNB Smart Chain, Avalanche, Bitcoin or Solana, from the chain's own public nodes (eth_getTransactionByHash and the receipt; mempool.space for Bitcoin; getTransaction for Solana), by Argus (the execution layer for AI trading agents). Returns the block it was included in, its status, sender, recipient and value. A hash no node has is answered with status not_found, never a guess."
 base_url: https://tradeargusio.xyz
 auth:
   type: none
@@ -34,7 +34,7 @@ output_schema:
   properties:
     tx_hash: { type: string }
     chain: { type: string }
-    status: { type: string }
+    status: { type: string, enum: [confirmed, reverted, pending, not_found] }
     block_number: { type: [integer, "null"] }
     from: { type: [string, "null"] }
     to: { type: [string, "null"] }
@@ -49,7 +49,7 @@ endpoints:
   - path: /tx-lookup
     external_path: /telegraph/miner/tx-lookup
     method: GET
-    description: "Transaction lookup by hash: block_number, status (success, failed or pending), from, to and the native value moved, with confidence and an explanation naming the node."
+    description: "Transaction lookup by hash: block_number, status (confirmed, reverted, pending or not_found), from, to and the native value moved, with confidence and an explanation naming the node."
     intents: [ONCHAIN_TX_LOOKUP_GENERAL]
     params:
       query:
@@ -71,9 +71,20 @@ intent_mapping:
       chain:
         from: chain
     output:
+      tx_hash:
+        path: tx_hash
+      status:
+        path: status
+      from:
+        path: from
+      to:
+        path: to
       block_number:
         path: block_number
         unit: "block height"
+      value_eth:
+        path: value_eth
+        unit: "whole native units"
 errors:
   message_path: error
 semantics:

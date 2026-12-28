@@ -3,7 +3,7 @@ import type { Logger } from 'pino';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeRateLimiter } from './miner.js';
-import { CHAINS, ChainNet, chainOf, units } from './chainNet.js';
+import { CHAINS, ChainNet, chainOf, intText, units } from './chainNet.js';
 
 /**
  * Argus chain and economic data miners: six more Telegraph intents, all keyless, all from the source.
@@ -43,6 +43,20 @@ export function splitToken(raw: string): { token: string; chain: string | null }
   const m = /^(.+?)\s*(?:\bon\b|\(|,|@)\s*([A-Za-z][A-Za-z .-]*?)\)?\s*$/i.exec(s);
   if (m && chainOf(m[2]!)) return { token: m[1]!.trim(), chain: chainOf(m[2]!)!.id };
   return { token: s, chain: null };
+}
+
+/** A transaction no node has: status not_found, which the intent lists as an answer. */
+function notFound(h: string, chain: string, name: string, node: string): Result {
+  return {
+    status: 200,
+    body: {
+      tx_hash: h, chain, status: 'not_found', block_number: null, from: null, to: null, value_eth: null, as_of: new Date().toISOString(),
+      answer: `Transaction ${h} was not found on ${name}.`,
+      confidence: 0.9,
+      explanation: `${node} has no transaction with this hash on ${name}; it may be on another chain, dropped, or mistyped.`,
+      source: node,
+    },
+  };
 }
 
 export class ChainData {
@@ -215,16 +229,17 @@ export class ChainData {
     const [tx, rc] = await Promise.all([this.rpcObj(c.rpcs, 'eth_getTransactionByHash', [h]), this.rpcObj(c.rpcs, 'eth_getTransactionReceipt', [h])]);
     if ('error' in tx) return err(503, `Could not look up the transaction on ${c.name}: ${tx.error}`);
     const t = tx.result as { blockNumber: string | null; from: string; to: string | null; value: string } | null;
-    if (!t) return err(404, `Transaction ${h} was not found on ${c.name}`);
+    // The intent's status is one of confirmed, reverted, pending or not_found: a hash no node knows is an answer, not an error.
+    if (!t) return notFound(h, c.id, c.name, tx.node);
     const r = 'error' in rc ? null : (rc.result as { status?: string; blockNumber?: string } | null);
     const block = t.blockNumber ? Number(BigInt(t.blockNumber)) : null;
-    const status = block === null ? 'pending' : r?.status === '0x1' ? 'success' : r?.status === '0x0' ? 'failed' : 'success';
+    const status = block === null ? 'pending' : r?.status === '0x0' ? 'reverted' : 'confirmed';
     const value = units(BigInt(t.value), 18);
     return {
       status: 200,
       body: {
         tx_hash: h, chain: c.id, status, block_number: block, from: t.from, to: t.to, value_eth: value, as_of: this.asOf(),
-        answer: block === null ? `Transaction ${h} on ${c.name} is pending.` : `Transaction ${h} on ${c.name} was included in block ${block} and ${status === 'failed' ? 'failed' : 'succeeded'}, sending ${value} ${c.native} from ${t.from}${t.to ? ` to ${t.to}` : ' (contract creation)'}.`,
+        answer: block === null ? `Transaction ${h} on ${c.name} is pending.` : `Transaction ${h} on ${c.name} is ${status} in block ${block}${status === 'reverted' ? ' (it was included but reverted)' : ''}, sending ${value} ${c.native} from ${t.from}${t.to ? ` to ${t.to}` : ' (contract creation)'}.`,
         confidence: 1,
         explanation: `eth_getTransactionByHash and eth_getTransactionReceipt from ${tx.node}.`,
         source: tx.node,
@@ -253,7 +268,7 @@ export class ChainData {
     for (const host of MEMPOOL) {
       try {
         const r = await this.json(`${host}/api/tx/${h.toLowerCase()}`);
-        if (r.status === 404 || r.status === 400) return err(404, `Transaction ${h} was not found on Bitcoin`);
+        if (r.status === 404 || r.status === 400) return notFound(h, 'bitcoin', 'Bitcoin', new URL(host).host);
         const b = r.body as { status?: { confirmed: boolean; block_height?: number; block_time?: number }; vout?: { value: number }[]; vin?: { prevout?: { scriptpubkey_address?: string } }[] } | null;
         if (r.status === 200 && b?.status) {
           const confirmed = b.status.confirmed;
@@ -261,7 +276,7 @@ export class ChainData {
           return {
             status: 200,
             body: {
-              tx_hash: h, chain: 'bitcoin', status: confirmed ? 'success' : 'pending', block_number: confirmed ? b.status.block_height ?? null : null,
+              tx_hash: h, chain: 'bitcoin', status: confirmed ? 'confirmed' : 'pending', block_number: confirmed ? b.status.block_height ?? null : null,
               from: b.vin?.[0]?.prevout?.scriptpubkey_address ?? null, to: null, value_eth: out, as_of: this.asOf(),
               answer: confirmed ? `Bitcoin transaction ${h} was confirmed in block ${b.status.block_height}, moving ${out} BTC in outputs.` : `Bitcoin transaction ${h} is unconfirmed (in the mempool).`,
               confidence: 1, explanation: `Transaction record from ${new URL(host).host}; value is the sum of outputs.`, source: new URL(host).host,
@@ -286,14 +301,14 @@ export class ChainData {
         });
         const b = r.body as { result?: { slot: number; meta?: { err: unknown }; transaction?: { message?: { accountKeys?: string[] } } } | null } | null;
         if (r.status === 200 && b && 'result' in b) {
-          if (!b.result) return err(404, `Transaction ${h} was not found on Solana`);
+          if (!b.result) return notFound(h, 'solana', 'Solana', new URL(node).host);
           const keys = b.result.transaction?.message?.accountKeys ?? [];
           const ok = !b.result.meta?.err;
           return {
             status: 200,
             body: {
-              tx_hash: h, chain: 'solana', status: ok ? 'success' : 'failed', block_number: b.result.slot, from: keys[0] ?? null, to: keys[1] ?? null, value_eth: null, as_of: this.asOf(),
-              answer: `Solana transaction ${h.slice(0, 12)}… ${ok ? 'succeeded' : 'failed'} in slot ${b.result.slot}.`,
+              tx_hash: h, chain: 'solana', status: ok ? 'confirmed' : 'reverted', block_number: b.result.slot, from: keys[0] ?? null, to: keys[1] ?? null, value_eth: null, as_of: this.asOf(),
+              answer: `Solana transaction ${h} is ${ok ? 'confirmed' : 'reverted (failed)'} in slot ${b.result.slot}.`,
               confidence: 1, explanation: `getTransaction from ${new URL(node).host}; block_number is the slot.`, source: new URL(node).host,
             },
           };
@@ -307,7 +322,7 @@ export class ChainData {
 
   // ---- MINING_HASHPRICE_VERIFY_GENERAL ----
   async hashprice(raw: unknown): Promise<Result> {
-    const s = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw.trim().replace(/[,_]/g, '') : '';
+    const s = intText(raw);
     if (!/^\d{1,8}$/.test(s)) return err(400, 'block_height must be a Bitcoin block height, e.g. 880000');
     const height = Number(s);
     for (const host of MEMPOOL) {
@@ -352,7 +367,7 @@ export class ChainData {
 
   // ---- VALIDATOR_PERFORMANCE_VERIFY_GENERAL ----
   async validator(raw: unknown): Promise<Result> {
-    const s = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw.trim().replace(/[,_]/g, '') : '';
+    const s = intText(raw);
     if (!/^\d{1,8}$/.test(s)) return err(400, 'validator_index must be an Ethereum beacon-chain validator index, e.g. 1');
     for (const base of BEACONS) {
       try {

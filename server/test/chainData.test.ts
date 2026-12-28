@@ -57,11 +57,19 @@ describe('token supply', () => {
 });
 
 describe('transaction lookup', () => {
-  it('returns the block and status for an EVM transaction, and 404 for a missing one', async () => {
+  it('reports a reverted transaction with the intent\'s word for it', async () => {
+    const tx = { blockNumber: '0x10', from: '0xaa', to: '0xbb', value: '0x0' };
+    const d = new ChainData({ fetchFn: fake((_u, b) => ({ jsonrpc: '2.0', id: 1, result: b.method === 'eth_getTransactionByHash' ? tx : { status: '0x0' } })) });
+    expect((await d.txLookup({ tx_hash: '0x' + 'b'.repeat(64), chain: 'base' })).body).toMatchObject({ status: 'reverted', block_number: 16 });
+  });
+  it('returns the block and status for an EVM transaction, and not_found for a missing one', async () => {
     const tx = { blockNumber: '0x1036640', from: '0xaa', to: '0xbb', value: '0xde0b6b3a7640000' };
     const d = new ChainData({ fetchFn: fake((_u, b) => ({ jsonrpc: '2.0', id: 1, result: b.params[0] === '0x' + '1'.repeat(64) ? null : b.method === 'eth_getTransactionByHash' ? tx : { status: '0x1' } })) });
-    expect((await d.txLookup({ tx_hash: '0x' + 'a'.repeat(64), chain: 'ethereum' })).body).toMatchObject({ block_number: 17000000, status: 'success', value_eth: 1 });
-    expect((await d.txLookup({ tx_hash: '0x' + '1'.repeat(64), chain: 'ethereum' })).status).toBe(404);
+    expect((await d.txLookup({ tx_hash: '0x' + 'a'.repeat(64), chain: 'ethereum' })).body).toMatchObject({ block_number: 17000000, status: 'confirmed', value_eth: 1 });
+    // A hash no node knows is answered with the intent's not_found status, not an error.
+    const miss = await d.txLookup({ tx_hash: '0x' + '1'.repeat(64), chain: 'ethereum' });
+    expect(miss.status).toBe(200);
+    expect(miss.body).toMatchObject({ status: 'not_found', block_number: null });
     expect((await d.txLookup({ tx_hash: 'zz', chain: 'ethereum' })).status).toBe(400);
   });
 });
@@ -75,6 +83,7 @@ describe('hashprice, validator and unemployment', () => {
   it('reads a validator effective balance', async () => {
     const d = new ChainData({ fetchFn: fake(() => ({ data: { index: '1', balance: '32203486283', status: 'active_ongoing', validator: { effective_balance: '32000000000', slashed: false, activation_epoch: '0' } } })) });
     expect((await d.validator('1')).body).toMatchObject({ effective_balance: 32e9, status: 'active_ongoing' });
+    expect((await d.validator('1.1700573e+07')).body).toMatchObject({ status: 'active_ongoing' }); // index sent in scientific notation
   });
   it('reads the World Bank unemployment rate by country name and year', async () => {
     const d = new ChainData({

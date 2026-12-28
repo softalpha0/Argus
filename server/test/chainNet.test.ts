@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ChainNet, chainOf, domainName, units } from '../src/telegraph/chainNet.js';
+import { ChainNet, chainOf, domainName, intText, units } from '../src/telegraph/chainNet.js';
 
 type Handler = (url: string, body: any) => unknown;
 const fake = (h: Handler) =>
@@ -57,6 +57,8 @@ describe('balance at a block', () => {
     const r = await c.onchainBalance({ address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045', block: '17000000' });
     expect(r.body).toMatchObject({ balance_gwei: 1e9, balance_native: 1, tx_count: 42, block: '17000000', chain: 'ethereum' });
     expect(seen.some((s) => s.includes('"0x1036640"'))).toBe(true);
+    // Telegraph's node sends large block numbers in scientific notation.
+    expect((await c.onchainBalance({ address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045', block: '1.7e+07' })).body).toMatchObject({ block: '17000000' });
     expect((await c.onchainBalance({ address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045', block: '99000000' })).status).toBe(400);
     expect((await c.onchainBalance({ address: '0x12', block: '1' })).status).toBe(400);
     expect((await c.onchainBalance({ address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045', block: '1', chain: 'base' })).status).toBe(400);
@@ -120,5 +122,16 @@ describe('IP geolocation', () => {
     expect((await b.ipGeo('81.2.69.142')).body).toMatchObject({ latitude: 51, country: 'UK' });
     expect((await b.ipGeo('192.168.1.1')).status).toBe(400);
     expect((await b.ipGeo('not-an-ip')).status).toBe(400);
+  });
+});
+
+describe('intText', () => {
+  it('reads whole numbers however they are written', () => {
+    expect(intText('1.5221969e+07')).toBe('15221969');
+    expect(intText('5.35461228e+08')).toBe('535461228');
+    expect(intText(840000)).toBe('840000');
+    expect(intText('19,000,000')).toBe('19000000');
+    expect(intText('840000.0')).toBe('840000');
+    expect(intText('1.5e+00')).toBe('1.5e+00'); // not whole: left for the caller to refuse
   });
 });
