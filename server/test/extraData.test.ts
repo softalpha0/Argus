@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ExtraData, caisoNode, eventTokens, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
+import { ExtraData, caisoNode, eventDate, eventTokens, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
 
 const NOW = Date.parse('2026-12-28T20:00:00Z');
 type Out = string | Uint8Array | { status: number; body: string } | undefined;
@@ -72,7 +72,7 @@ describe('grid price', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ lmp_usd_per_mwh: 43.18875, node_or_zone: 'TH_NP15_GEN-APND', market: 'day-ahead', currency: 'USD', interval_start: '2026-12-28T18:00:00Z' });
     expect(String(r.body.answer)).toContain('10:00 PST');
-    expect(seen[0]).toContain('startdatetime=20261228T18:00-0000');
+    expect(seen[0]).toContain('startdatetime=20261228T00:00-0000');
   });
   it('refuses other grids and reports a missing hour', async () => {
     expect((await xd(() => zip('x.csv', csv)).gridPrice({ node_or_zone: 'ERCOT HB_NORTH', interval_start: '2026-12-28T10:00' })).status).toBe(422);
@@ -160,5 +160,34 @@ describe('url threat feed fields', () => {
     const x = xd((u) => (u.includes('phishing.army') ? 'bad-bank.example\n' : u.includes('urlhaus') ? 'bad-bank.example\n' : u.includes('openphish') ? '' : undefined));
     expect((await x.urlScan({ url: 'http://bad-bank.example/login' })).body).toMatchObject({ detections: 2, url_verdict: 'Malicious' });
     expect((await x.urlScan({ url: 'https://wikipedia.org' })).body).toMatchObject({ detections: 0, url_verdict: 'Safe' });
+  });
+});
+
+describe('event outcome from other records', () => {
+  it('reads dates', () => {
+    expect(eventDate('on December 19, 2023?')).toBe('2023-12-19');
+    expect(eventDate('19 Dec 2023')).toBe('2023-12-19');
+    expect(eventDate('Ligue 1, 2024-02-18')).toBe('2024-02-18');
+    expect(eventDate('next week')).toBeNull();
+  });
+  it('checks a Fed rate threshold on a date against the target range', async () => {
+    const x = xd((u) => (u.includes('DFEDTARU') ? 'DATE,DFEDTARU\n2023-07-27,5.50\n2024-09-19,5.00\n' : u.includes('DFEDTARL') ? 'DATE,DFEDTARL\n2023-07-27,5.25\n2024-09-19,4.75\n' : undefined));
+    expect((await x.eventOutcome({ event: 'Did the Federal Reserve have its rate at 5.725% or higher on December 19, 2023?' })).body).toMatchObject({ outcome: 'no', resolved_yes: false });
+    expect((await x.eventOutcome({ event: 'Was the fed funds rate at 5.5% or higher on 2023-12-19?' })).body).toMatchObject({ outcome: 'yes' });
+  });
+  it('resolves a fixture through the game-result lookup', async () => {
+    const x = new ExtraData({ fetchFn: fake(() => undefined), now: () => NOW, game: async () => ({ status: 200, body: { home_team: 'Stade Rennais', away_team: 'Clermont Foot', home_score: 3, away_score: 1, winner: 'Stade Rennais', status: 'final', date: '2024-02-18' } }) });
+    expect((await x.eventOutcome({ event: 'Rennes v Clermont, Ligue 1, 2024-02-18' })).body).toMatchObject({ outcome: 'yes', winner: 'Stade Rennais' });
+  });
+  it('names a recorded champion and says no for another team', async () => {
+    const x = xd((u) => {
+      if (u.includes('gamma-api')) return JSON.stringify({ events: [] });
+      if (u.includes('wbsearchentities')) return JSON.stringify({ search: [{ id: 'Q1', label: '2020 World Series' }] });
+      if (u.includes('props=claims')) return JSON.stringify({ entities: { Q1: { claims: { P1346: [{ mainsnak: { datavalue: { value: { id: 'Q2' } } } }] } } } });
+      if (u.includes('props=labels')) return JSON.stringify({ entities: { Q2: { labels: { en: { value: 'Los Angeles Dodgers' } } } } });
+      return undefined;
+    });
+    expect((await x.eventOutcome({ event: 'Tampa Bay Rays win the 2020 MLB World Series championship' })).body).toMatchObject({ outcome: 'no', winner: 'Los Angeles Dodgers' });
+    expect((await x.eventOutcome({ event: 'Did the Los Angeles Dodgers win the 2020 World Series?' })).body).toMatchObject({ outcome: 'yes' });
   });
 });

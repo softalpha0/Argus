@@ -168,6 +168,10 @@ describe('headlines', () => {
     expect(r.body).toMatchObject({ count: 2 });
     expect(String(r.body.window)).toContain('most recent');
   });
+  it('adds Wikipedia background when a page title matches the query', async () => {
+    const r = await bd((u: string) => (u.includes('search/title') ? { status: 200, raw: JSON.stringify({ pages: [{ key: '2024_Hualien_earthquake', title: '2024 Hualien earthquake' }] }) } : u.includes('page/summary') ? { status: 200, raw: JSON.stringify({ extract: 'A magnitude 7.4 earthquake struck Hualien on 3 April 2024.', type: 'standard' }) } : rss(4))).newsSearch({ query: '2024 Hualien, Taiwan earthquake' });
+    expect(String(r.body.answer)).toContain('magnitude 7.4');
+  });
   it('answers a news search with a short brief', async () => {
     const r = await bd(() => rss(4)).newsSearch({ query: 'bitcoin' });
     expect(r.body).toMatchObject({ result_count: 4 });

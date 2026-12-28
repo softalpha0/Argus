@@ -240,7 +240,8 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
       logger: app.log as never,
     });
     // Lending yield, weather forecast, sanctions screening, company registry, game result and sports score.
-    registerWorldDataMiners(app, opts.worldData ?? new WorldData(), {
+    const worldData = opts.worldData ?? new WorldData();
+    registerWorldDataMiners(app, worldData, {
       yamls: loadWorldDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
@@ -255,7 +256,7 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
       logger: app.log as never,
     });
     // CAISO grid price, published interest rates, URL safety and threat indicators.
-    registerExtraDataMiners(app, opts.extraData ?? new ExtraData(), {
+    registerExtraDataMiners(app, opts.extraData ?? new ExtraData({ game: (g) => worldData.game(g, 'result') }), {
       yamls: loadExtraDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });

@@ -22,6 +22,7 @@ const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const OM_GEO = 'https://geocoding-api.open-meteo.com/v1/search';
 const OSRM = 'https://router.project-osrm.org/route/v1/driving';
 const GNEWS = 'https://news.google.com/rss/search';
+const NEWS_STOP = new Set(['the', 'a', 'an', 'of', 'on', 'in', 'for', 'to', 'and', 'or', 'about', 'news', 'latest', 'report', 'reports', 'including', 'it', 'its', 'gives', 'give', 'with', 'by', 'from', 'what', 'which', 'that', 'this', 'is', 'are', 'was']);
 
 type Fetch = typeof fetch;
 type Result = { status: number; body: Record<string, unknown> };
@@ -483,23 +484,63 @@ export class BusinessData {
     };
   }
 
-  /** NEWS_SEARCH_GENERAL: the same Google News search, answered as the latest coverage with a short brief. */
+  /** NEWS_SEARCH_GENERAL: Google News ranked by relevance (an event from 2024 is still found), with a Wikipedia background line when one page clearly matches. */
   async newsSearch(q: { query?: unknown }): Promise<Result> {
-    const r = await this.headlines({ topic: q.query });
-    if (r.status !== 200) return r;
-    const b = r.body as { topic: string; headlines: string[]; urls: string[]; sources: string[]; published: string[]; window: string; count: number };
-    const top = b.headlines[0] ?? '';
-    const brief = (top.length <= 80 ? top : `${top.slice(0, 77).replace(/\s+\S*$/, '')}...`) || `No recent news on ${b.topic}`;
-    const lines = b.headlines.slice(0, 5).map((h, i) => `"${h}" (${b.sources[i] || 'unknown source'}, ${String(b.published[i] ?? '').slice(0, 10)})`);
+    const query = str(q.query).replace(/\s+/g, ' ');
+    if (!query) return err(400, 'query is required, e.g. query=bitcoin or query=2024 Hualien earthquake');
+    if (query.length > 300) return err(400, 'query is too long; keep it under 300 characters');
+    const words = query.replace(/[^\p{L}\p{N}\s'-]/gu, ' ').split(/\s+/).filter((w) => w && !NEWS_STOP.has(w.toLowerCase()));
+    const tries = [...new Set([query, words.join(' '), words.slice(0, 5).join(' ')])].filter(Boolean);
+    let items: ReturnType<typeof parseRss> = [];
+    let used = query;
+    try {
+      for (const t of tries) {
+        const r = await this.get(`${GNEWS}?q=${encodeURIComponent(t)}&hl=en-US&gl=US&ceid=US:en`, { accept: 'application/rss+xml, application/xml' });
+        if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+        items = parseRss(r.text).filter((x) => x.title);
+        used = t;
+        if (items.length >= 3) break;
+      }
+    } catch {
+      return err(503, 'Google News did not answer; try again shortly');
+    }
+    items = items.slice(0, 10);
+    if (!items.length) return err(404, `No news coverage found for "${query}"`);
+    const background = await this.wikiBackground(words).catch(() => null);
+    const top = items[0]!.title;
+    const brief = top.length <= 80 ? top : `${top.slice(0, 77).replace(/\s+\S*$/, '')}...`;
+    const lines = items.slice(0, 5).map((x) => `"${x.title}" (${x.source || 'unknown source'}, ${x.published.slice(0, 10)})`);
     return {
       status: 200,
       body: {
-        query: b.topic, answer: `Latest news on ${b.topic} (${b.window}): ${lines.join('; ')}.`, result_count: b.count, sources: b.urls, publishers: b.sources, brief, headlines: b.headlines, window: b.window,
-        as_of: new Date(this.now()).toISOString(), confidence: 0.85,
-        explanation: `Google News search for "${b.topic}" over the ${b.window}, newest first; ${b.count} articles from ${new Set(b.sources.filter(Boolean)).size} publishers.`,
-        source: 'Google News',
+        query, answer: `${background ? `${background.extract} ` : ''}Most relevant coverage of ${query}: ${lines.join('; ')}.`, result_count: items.length, sources: items.map((x) => x.link), publishers: items.map((x) => x.source), published: items.map((x) => x.published), brief, headlines: items.map((x) => x.title),
+        background: background ? { title: background.title, extract: background.extract, url: background.url } : null,
+        as_of: new Date(this.now()).toISOString(), confidence: 0.8,
+        explanation: `Google News search for "${used}", ranked by relevance; ${items.length} articles from ${new Set(items.map((x) => x.source).filter(Boolean)).size} publishers.${background ? ` Background from the Wikipedia article "${background.title}".` : ''}`,
+        source: background ? `Google News; ${background.url}` : 'Google News',
       },
     };
+  }
+
+  /** The lead of the Wikipedia article whose title holds most of the query's words, or null. */
+  private async wikiBackground(words: string[]): Promise<{ title: string; extract: string; url: string } | null> {
+    if (!words.length) return null;
+    const r = await this.get(`https://en.wikipedia.org/w/rest.php/v1/search/title?q=${encodeURIComponent(words.slice(0, 8).join(' '))}&limit=3`, { accept: 'application/json' });
+    if (r.status !== 200) return null;
+    const pages = (JSON.parse(r.text) as { pages?: { key: string; title: string }[] }).pages ?? [];
+    const want = words.map((w) => w.toLowerCase());
+    const page = pages.find((p) => {
+      const have = new Set(p.title.toLowerCase().split(/[^\p{L}\p{N}]+/u));
+      const hit = want.filter((w) => have.has(w)).length;
+      return hit >= 2 && hit / want.length >= 0.6;
+    });
+    if (!page) return null;
+    const sum = await this.get(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page.key)}`, { accept: 'application/json' });
+    if (sum.status !== 200) return null;
+    const j = JSON.parse(sum.text) as { extract?: string; type?: string; content_urls?: { desktop?: { page?: string } } };
+    if (!j.extract || j.type === 'disambiguation') return null;
+    const extract = j.extract.length > 600 ? `${j.extract.slice(0, 600).replace(/\s+\S*$/, '')}...` : j.extract;
+    return { title: page.title, extract, url: j.content_urls?.desktop?.page ?? `https://en.wikipedia.org/wiki/${page.key}` };
   }
 }
 

@@ -3,7 +3,7 @@ kind: miner
 slug: argus-event-outcome
 protocol: generic
 name: Argus Event Outcome Resolver
-description: "Resolves a real-world event (an election, a fixture, a price target, a Fed decision) from the closest Polymarket market and its UMA oracle resolution: yes, no or unresolved, the winner when there is one, and the settlement date, by Argus (the execution layer for AI trading agents)."
+description: "Resolves a real-world event: a Fed rate level on a date from FRED, a fixture's final score from ESPN, a past champion from Wikidata, or anything else from the closest Polymarket market and its UMA oracle resolution. Yes, no or unresolved, the winner when there is one, and the date, by Argus (the execution layer for AI trading agents)."
 base_url: https://tradeargusio.xyz
 auth:
   type: none
@@ -42,7 +42,7 @@ endpoints:
   - path: /event-outcome
     external_path: /telegraph/miner/event-outcome
     method: GET
-    description: "Resolves a real-world event (an election, a fixture, a price target, a Fed decision) from the closest Polymarket market and its UMA oracle resolution: yes, no or unresolved, the winner when there is one, and the settlement date, by Argus (the execution layer for AI trading agents)."
+    description: "Resolves a real-world event: a Fed rate level on a date from FRED, a fixture's final score from ESPN, a past champion from Wikidata, or anything else from the closest Polymarket market and its UMA oracle resolution. Yes, no or unresolved, the winner when there is one, and the date, by Argus (the execution layer for AI trading agents)."
     intents: [EVENT_OUTCOME_RESOLUTION_GENERAL]
     params:
       query:

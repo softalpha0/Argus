@@ -22,6 +22,18 @@ const EVENT_STOP = new Set(['will', 'the', 'a', 'an', 'of', 'in', 'on', 'by', 'f
 export function eventTokens(s: string): string[] {
   return s.replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/\$?(\d+(?:\.\d+)?)\s*k\b/gi, (_m, n: string) => String(Math.round(Number(n) * 1000))).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((t) => t && !EVENT_STOP.has(t));
 }
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+/** The calendar day an event question names (2023-12-19, "December 19, 2023", "19 Dec 2023"), as YYYY-MM-DD. */
+export function eventDate(s: string): string | null {
+  const iso = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(s);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const mon = (w: string) => MONTHS.findIndex((m) => m.startsWith(w.toLowerCase().slice(0, 3)));
+  const a = /\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/.exec(s);
+  const b = /\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b/.exec(s);
+  const [mo, d, y] = a && mon(a[1]!) >= 0 ? [mon(a[1]!), +a[2]!, a[3]!] : b && mon(b[2]!) >= 0 ? [mon(b[2]!), +b[1]!, b[3]!] : [-1, 0, ''];
+  if (mo < 0 || d < 1 || d > 31) return null;
+  return `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
 /** Side markets on an event ("who will attend", "goal scorers") that a "who won" question is not about. */
 const SIDE_MARKET = /\b(attend|perform|halftime|commercial|announcer|sing|anthem|mvp|scorers?|goals?|cards?|corners?|assists?|props?|exact score|margin|spread|over\/under|o\/u)\b/i;
 const FEEDS = {
@@ -189,7 +201,10 @@ export class ExtraData {
   private feeds = new Map<FeedName, { at: number; text: string }>();
   private oasisNext = 0;
 
-  constructor(o: { fetchFn?: Fetch; now?: () => number; timeoutMs?: number } = {}) {
+  private readonly gameFn?: (game: string) => Promise<Result>;
+
+  constructor(o: { fetchFn?: Fetch; now?: () => number; timeoutMs?: number; game?: (game: string) => Promise<Result> } = {}) {
+    this.gameFn = o.game;
     this.fetchFn = o.fetchFn ?? fetch;
     this.now = o.now ?? Date.now;
     this.timeoutMs = o.timeoutMs ?? 20_000;
@@ -203,6 +218,23 @@ export class ExtraData {
     const r = await this.fetchFn(url, { headers: { 'user-agent': UA, accept }, redirect: 'follow', signal: AbortSignal.timeout(this.timeoutMs) });
     const buf = new Uint8Array(await r.arrayBuffer());
     return { status: r.status, buf, text: new TextDecoder().decode(buf) };
+  }
+
+  /** A FRED series as dated values, oldest first (cached for an hour). */
+  private async fred(id: string): Promise<{ date: string; value: number }[]> {
+    const hit = this.cache.get(`fred|${id}`);
+    if (hit && this.now() - hit.at < 3600_000) return hit.v as { date: string; value: number }[];
+    const r = await this.raw(`${FRED}?id=${id}`, 'text/csv');
+    if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+    const rows = r.text
+      .trim()
+      .split(/\r?\n/)
+      .slice(1)
+      .map((l) => l.split(','))
+      .filter((c) => c[1] && c[1] !== '.' && Number.isFinite(Number(c[1])))
+      .map((c) => ({ date: c[0]!, value: Number(c[1]) }));
+    this.cache.set(`fred|${id}`, { at: this.now(), v: rows });
+    return rows;
   }
 
   private async feed(name: FeedName): Promise<string> {
@@ -230,13 +262,19 @@ export class ExtraData {
     const key = `lmp|${node}|${start}`;
     let lmp = this.cache.get(key)?.v as { price: number; end: string } | undefined;
     if (!lmp) {
-      // OASIS allows about one request every five seconds.
-      const wait = Math.max(0, this.oasisNext - Date.now());
-      this.oasisNext = Math.max(this.oasisNext, Date.now()) + 5200;
-      if (wait) await new Promise((r) => setTimeout(r, wait));
+      // One request fetches the whole UTC day for the node, so other hours of that day come from the cache.
+      const day = Math.floor(start / 86_400_000) * 86_400_000;
       let csv: string;
       try {
-        const r = await this.raw(`${OASIS}?queryname=PRC_LMP&market_run_id=DAM&node=${encodeURIComponent(node)}&startdatetime=${oasisTime(start)}&enddatetime=${oasisTime(start + 3600_000)}&version=1&resultformat=6`);
+        let r: { status: number; buf: Uint8Array } = { status: 0, buf: new Uint8Array() };
+        for (let i = 0; i < 3; i++) {
+          // OASIS allows about one request every five seconds; a 429 waits for the next slot and tries again.
+          const wait = Math.max(0, this.oasisNext - Date.now());
+          this.oasisNext = Math.max(this.oasisNext, Date.now()) + 5200;
+          if (wait) await new Promise((res) => setTimeout(res, wait));
+          r = await this.raw(`${OASIS}?queryname=PRC_LMP&market_run_id=DAM&node=${encodeURIComponent(node)}&startdatetime=${oasisTime(day)}&enddatetime=${oasisTime(day + 86_400_000)}&version=1&resultformat=6`);
+          if (r.status !== 429) break;
+        }
         if (r.status !== 200) return err(503, `CAISO OASIS answered HTTP ${r.status}`);
         csv = await unzipFirst(r.buf);
       } catch (e) {
@@ -250,6 +288,10 @@ export class ExtraData {
         return err(/no data/i.test(msg) ? 404 : 503, `CAISO OASIS has no day-ahead LMP for ${node} at ${new Date(start).toISOString()}: ${msg}`);
       }
       const rows = lines.slice(1).map((l) => l.split(','));
+      for (const c of rows) {
+        if (c[col('LMP_TYPE')] !== 'LMP') continue;
+        this.cache.set(`lmp|${node}|${Date.parse(c[col('INTERVALSTARTTIME_GMT')]!)}`, { at: this.now(), v: { price: Number(c[col('MW')]), end: c[col('INTERVALENDTIME_GMT')]! } });
+      }
       const row = rows.find((c) => c[col('LMP_TYPE')] === 'LMP' && Date.parse(c[col('INTERVALSTARTTIME_GMT')]!) === start);
       if (!row) return err(404, `CAISO OASIS has no day-ahead LMP for ${node} at ${new Date(start).toISOString()}`);
       lmp = { price: Number(row[col('MW')]), end: row[col('INTERVALENDTIME_GMT')]! };
@@ -277,21 +319,12 @@ export class ExtraData {
     if (!asked || asked.length > 160) return err(400, 'rate is required: which published rate, e.g. "30-year fixed mortgage", "prime rate", "SOFR" or "10-year Treasury"');
     const s = rateSeries(asked);
     if (!s) return err(422, `"${asked}" is not a published rate this miner covers (US mortgage averages, prime, fed funds, SOFR, Treasury yields, card, auto and personal loan rates, ECB rates)`);
-    let rows = this.cache.get(`fred|${s.id}`)?.v as { date: string; value: number }[] | undefined;
-    if (!rows || this.now() - this.cache.get(`fred|${s.id}`)!.at > 3600_000) {
+    let rows: { date: string; value: number }[];
+    {
       try {
-        const r = await this.raw(`${FRED}?id=${s.id}`, 'text/csv');
-        if (r.status !== 200) return err(503, `FRED answered HTTP ${r.status}`);
-        rows = r.text
-          .trim()
-          .split(/\r?\n/)
-          .slice(1)
-          .map((l) => l.split(','))
-          .filter((c) => c[1] && c[1] !== '.' && Number.isFinite(Number(c[1])))
-          .map((c) => ({ date: c[0]!, value: Number(c[1]) }));
-        this.cache.set(`fred|${s.id}`, { at: this.now(), v: rows });
-      } catch {
-        return err(503, 'FRED is unavailable right now');
+        rows = await this.fred(s.id);
+      } catch (e) {
+        return err(503, `FRED is unavailable right now (${(e as Error).message})`);
       }
     }
     const last = rows[rows.length - 1];
@@ -378,6 +411,10 @@ export class ExtraData {
     if (!event || event.length > 300) return err(400, 'event is required: the event or question to resolve, e.g. "Will Donald Trump win the 2024 US Presidential Election?"');
     const want = eventTokens(event);
     if (!want.length) return err(400, `"${event}" names no event`);
+    const fed = await this.fedEvent(event);
+    if (fed) return fed;
+    const fixture = await this.fixtureEvent(event);
+    if (fixture) return fixture;
     type M = { question: string; outcomes?: string; outcomePrices?: string; closed?: boolean; umaResolutionStatus?: string; closedTime?: string; endDate?: string; groupItemTitle?: string; slug?: string };
     type E = { title: string; slug: string; closed?: boolean; endDate?: string; markets?: M[] };
     const events: E[] = [];
@@ -454,7 +491,11 @@ export class ExtraData {
         },
       };
     }
-    if (!best || best.s < 0.5) return err(404, `No prediction market on Polymarket matches "${event}" closely enough to resolve it`);
+    if (!best || best.s < 0.5) {
+      const champ = await this.championEvent(event);
+      if (champ) return champ;
+      return err(404, `No prediction market on Polymarket, fixture or recorded champion matches "${event}" closely enough to resolve it`);
+    }
     const { e, m } = best;
     const p = parse(m);
     const at = m.closedTime ? String(m.closedTime).slice(0, 10) : null;
@@ -475,6 +516,113 @@ export class ExtraData {
         source: url,
       },
     };
+  }
+
+  /** "Did the Federal Reserve have its rate at 5.725% or higher on December 19, 2023?": the target range from FRED on that day. */
+  private async fedEvent(event: string): Promise<Result | null> {
+    if (!/\b(fed|federal reserve|fomc|federal funds|fed funds)\b/i.test(event)) return null;
+    const pct = /(\d+(?:\.\d+)?)\s*%/.exec(event);
+    const day = eventDate(event);
+    if (!pct || !day) return null;
+    const x = Number(pct[1]);
+    const op = /\b(or (higher|more|above)|at least|above|over|exceed\w*|greater)\b/i.test(event) ? '>=' : /\b(or (lower|less|below)|at most|below|under|less than)\b/i.test(event) ? '<=' : '=';
+    let up: { date: string; value: number }[], lo: { date: string; value: number }[];
+    try {
+      [up, lo] = await Promise.all([this.fred('DFEDTARU'), this.fred('DFEDTARL')]);
+    } catch {
+      return null;
+    }
+    const on = (rows: { date: string; value: number }[]) => [...rows].reverse().find((r) => r.date <= day);
+    const u = on(up), l = on(lo);
+    if (!u || !l) return null;
+    const yes = op === '>=' ? u.value >= x : op === '<=' ? u.value <= x : x >= l.value && x <= u.value;
+    const words = op === '>=' ? `at or above ${x}%` : op === '<=' ? `at or below ${x}%` : `at ${x}%`;
+    const src = 'https://fred.stlouisfed.org/series/DFEDTARU';
+    return {
+      status: 200,
+      body: {
+        event, outcome: yes ? 'yes' : 'no', resolved_yes: yes, winner: null, resolved_at: u.date, sources: [src, 'https://fred.stlouisfed.org/series/DFEDTARL'], market: `Fed funds target range on ${day}`, as_of: this.asOf(),
+        answer: `${yes ? 'YES' : 'NO'}: on ${day} the Federal Reserve's federal funds target range was ${l.value.toFixed(2)}% to ${u.value.toFixed(2)}%, so the rate was ${yes ? '' : 'not '}${words}.`,
+        confidence: 0.95,
+        explanation: `FRED series DFEDTARU and DFEDTARL (Federal Reserve target range upper and lower limits), values in force on ${day}${u.date !== day ? ` (last change before it: ${u.date})` : ''}. ${op === '=' ? 'A rate inside the range counts as at that level.' : 'The comparison uses the upper limit of the range.'}`,
+        source: src,
+      },
+    };
+  }
+
+  /** "Rennes v Clermont, Ligue 1, 2024-02-18": the fixture's final score from the game-result miner. */
+  private async fixtureEvent(event: string): Promise<Result | null> {
+    if (!this.gameFn || !/\s(?:v\.?|vs\.?|versus|at|@)\s/i.test(event) || /^\s*(will|did|who|which|what|has|is)\b/i.test(event)) return null;
+    let r: Result;
+    try {
+      r = await this.gameFn(event);
+    } catch {
+      return null;
+    }
+    if (r.status !== 200) return null;
+    const g = r.body as { home_team: string; away_team: string; home_score: number | null; away_score: number | null; winner: string | null; status: string; date: string; league?: string; source?: string; answer?: string };
+    const final = g.status === 'final';
+    const src = g.source ?? 'https://www.espn.com';
+    return {
+      status: 200,
+      body: {
+        event, outcome: final ? 'yes' : 'unresolved', resolved_yes: final, winner: final ? g.winner : null, resolved_at: final ? g.date : null, sources: [src], market: `${g.away_team} at ${g.home_team}`, as_of: this.asOf(),
+        answer: final ? `${g.home_team} ${g.home_score}, ${g.away_team} ${g.away_score} on ${g.date}: ${g.winner === 'draw' ? 'a draw' : `${g.winner} won`}.` : `${g.away_team} at ${g.home_team} on ${g.date} has not finished (${g.status}).`,
+        confidence: final ? 0.9 : 0.6,
+        explanation: `Read as a fixture; final score from ESPN${g.league ? ` (${g.league})` : ''}.`,
+        source: src,
+      },
+    };
+  }
+
+  /** "Tampa Bay Rays win the 2020 MLB World Series championship": the recorded winner of that edition on Wikidata. */
+  private async championEvent(event: string): Promise<Result | null> {
+    const year = /\b(19\d{2}|20\d{2})\b/.exec(event)?.[1];
+    if (!year) return null;
+    const m = /^\s*(?:will|did|does)?\s*(?:the\s+)?(.+?)\s+(?:win|won|wins|take|took|claim|claimed)\s+(?:the\s+)?(.+?)\s*\??$/i.exec(event) ?? /^\s*(?:who|which \w+)\s+(?:won|wins|will win|win)\s+(?:the\s+)?(.+?)\s*\??$/i.exec(event);
+    if (!m) return null;
+    const subject = m.length === 3 && !/^\s*(who|which)/i.test(event) ? m[1]! : null;
+    const comp = (m.length === 3 && subject ? m[2]! : m[1]!).replace(/\b(championship|title|trophy|crown|final|finals)\b/gi, (w) => (/finals?/i.test(w) ? w : '')).replace(/\s+/g, ' ').trim();
+    const tries = [...new Set([comp, comp.replace(/\b(MLB|NBA|NFL|NHL|FIFA|UEFA|ATP|WTA|PGA)\b/g, '').replace(/\s+/g, ' ').trim(), `${year} ${comp.replace(year, '').replace(/\b(MLB|NBA|NFL|NHL)\b/g, '').replace(/\s+/g, ' ').trim()}`])];
+    const WD = 'https://www.wikidata.org/w/api.php';
+    let qid: string | null = null;
+    let label = '';
+    try {
+      for (const t of tries) {
+        const r = await this.raw(`${WD}?action=wbsearchentities&search=${encodeURIComponent(t)}&language=en&format=json&limit=5`, 'application/json');
+        if (r.status !== 200) return null;
+        const hit = ((JSON.parse(r.text) as { search?: { id: string; label?: string }[] }).search ?? []).find((h) => (h.label ?? '').includes(year));
+        if (hit) {
+          qid = hit.id;
+          label = hit.label ?? t;
+          break;
+        }
+      }
+      if (!qid) return null;
+      const r = await this.raw(`${WD}?action=wbgetentities&ids=${qid}&props=claims&format=json`, 'application/json');
+      const claims = (JSON.parse(r.text) as { entities: Record<string, { claims?: Record<string, { mainsnak?: { datavalue?: { value?: { id?: string } } } }[]> }> }).entities[qid]?.claims ?? {};
+      const ids = (claims.P1346 ?? []).map((c) => c.mainsnak?.datavalue?.value?.id).filter((x): x is string => !!x);
+      if (!ids.length) return null;
+      const n = await this.raw(`${WD}?action=wbgetentities&ids=${ids.join('|')}&props=labels&languages=en&format=json`, 'application/json');
+      const names = ids.map((id) => (JSON.parse(n.text) as { entities: Record<string, { labels?: { en?: { value: string } } }> }).entities[id]?.labels?.en?.value).filter((x): x is string => !!x);
+      if (!names.length) return null;
+      const winner = names.join(', ');
+      const src = `https://www.wikidata.org/wiki/${qid}`;
+      const said = subject ? eventTokens(subject).filter((t) => !/^(19|20)\d{2}$/.test(t)) : [];
+      const yes = subject ? names.some((nm) => { const have = new Set(eventTokens(nm)); return said.length > 0 && said.filter((t) => have.has(t)).length / said.length >= 0.5; }) : true;
+      return {
+        status: 200,
+        body: {
+          event, outcome: yes ? 'yes' : 'no', resolved_yes: yes, winner, resolved_at: null, sources: [src], market: label, as_of: this.asOf(),
+          answer: subject ? `${yes ? 'YES' : 'NO'}: the ${label} was won by ${winner}${yes ? '' : `, not ${subject.trim()}`}.` : `${winner} won the ${label}.`,
+          confidence: 0.85,
+          explanation: `Wikidata item ${qid} ("${label}"), property P1346 (winner).`,
+          source: src,
+        },
+      };
+    } catch {
+      return null;
+    }
   }
 
   // ---- THREAT_INTELLIGENCE_INDICATOR ----

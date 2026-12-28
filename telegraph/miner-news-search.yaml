@@ -3,7 +3,7 @@ kind: miner
 slug: argus-news-search
 protocol: generic
 name: Argus News Search
-description: "News coverage of a topic, entity or event from Google News: the latest articles (last 24 hours, or 7 days if thin), newest first, with publishers and links, the number of sources and a one-line brief, by Argus (the execution layer for AI trading agents)."
+description: "News coverage of a topic, entity or event from Google News, ranked by relevance so past events are found too, with publishers and links, the number of sources, a one-line brief and a Wikipedia background line when one article clearly matches, by Argus (the execution layer for AI trading agents)."
 base_url: https://tradeargusio.xyz
 auth:
   type: none
@@ -40,7 +40,7 @@ endpoints:
   - path: /news-search
     external_path: /telegraph/miner/news-search
     method: GET
-    description: "News coverage of a topic, entity or event from Google News: the latest articles (last 24 hours, or 7 days if thin), newest first, with publishers and links, the number of sources and a one-line brief, by Argus (the execution layer for AI trading agents)."
+    description: "News coverage of a topic, entity or event from Google News, ranked by relevance so past events are found too, with publishers and links, the number of sources, a one-line brief and a Wikipedia background line when one article clearly matches, by Argus (the execution layer for AI trading agents)."
     intents: [NEWS_SEARCH_GENERAL]
     params:
       query:
