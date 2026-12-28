@@ -76,6 +76,15 @@ describe('SEC filings', () => {
     const b = await pr(h).secFilings({ entity: 'Something (TSLA)', period: 'last 12 months' });
     expect(b.body).toMatchObject({ cik: 1318605 });
   });
+  it('reads a bare date as the period of report', async () => {
+    const withReport = { filings: { recent: { ...subs.filings.recent, reportDate: ['2026-11-28', '2026-05-30', '2025-09-30', '2023-12-31'] } } };
+    const h = (u: string) => (u.includes('company_tickers') ? tickers : u.includes('CIK0001318605') ? withReport : undefined);
+    const r = await pr(h).secFilings({ entity: 'Tesla', period: '2025-09-30' });
+    expect(r.body).toMatchObject({ filing_count: 1, period: 'period of report 2025-09-30' });
+    expect(String(r.body.answer)).toContain('1 SEC filing for the period of report');
+    const n = await pr(h).secFilings({ entity: 'Tesla', period: 'newest' });
+    expect(String(n.body.period)).not.toContain('2025-12');
+  });
   it('finds a registrant with no ticker through EDGAR names', async () => {
     const r = await pr((u) => (u.includes('company_tickers') ? tickers : u.includes('keysTyped') ? { hits: { hits: [{ _id: '1993004', _source: { entity: 'NorthWestern Energy Group, Inc.' } }] } } : u.includes('CIK0001993004') ? subs : undefined)).secFilings({ entity: 'NorthWestern Energy Group, Inc', period: 'last 12 months' });
     expect(r.status).toBe(200);

@@ -168,7 +168,7 @@ export function parsePeriod(raw: string, now: number): { from: string; to: strin
     if (unit === 'year') d.setUTCFullYear(d.getUTCFullYear() - n);
     return { from: day(d.getTime()), to: today, label: `${day(d.getTime())} to ${today}` };
   }
-  if (/^(recent|recently|latest|lately|recent months)$/.test(s)) return range(day(now - 90 * 86_400_000), today, `${day(now - 90 * 86_400_000)} to ${today}`);
+  if (/^(recent|recently|latest|newest|most recent|lately|recent months|current|latest filings?|newest filings?|most recent filings?)$/.test(s)) return range(day(now - 90 * 86_400_000), today, `${day(now - 90 * 86_400_000)} to ${today}`);
   if (/^(ytd|year to date|this year)$/.test(s)) {
     const y = new Date(now).getUTCFullYear();
     return { from: `${y}-01-01`, to: today, label: `${y}-01-01 to ${today}` };
@@ -385,7 +385,9 @@ export class PublicRecords {
     const forms = formRule?.[1] ?? null;
     // A period this miner cannot read is answered for the last 12 months, and the answer says so, rather than refused.
     const asked = str(q.period);
-    const parsed = asked ? parsePeriod(asked, this.now()) : null;
+    // A bare date ("2026-09-30") is a period of report, as EDGAR labels a 10-Q or 10-K: filings about that period, else the quarter ending on it.
+    const reportDay = asked ? /^(\d{4}-\d{2}-\d{2})$/.exec(isoDates(asked).trim())?.[1] ?? null : null;
+    const parsed = reportDay ? parsePeriod(`quarter ending ${reportDay}`, this.now()) : asked ? parsePeriod(asked, this.now()) : null;
     const per = parsed ?? parsePeriod('last 12 months', this.now())!;
     const note = asked && !parsed ? ` The period "${asked}" was not understood, so the last 12 months were used.` : '';
     let co: { cik: number; ticker: string; title: string } | null = null;
@@ -399,9 +401,11 @@ export class PublicRecords {
       const r = await this.get(`${SEC_SUBMISSIONS}/CIK${cik}.json`, { 'user-agent': SEC_UA }).catch(() => null);
       const rec = (r?.body as { filings?: { recent?: Record<string, string[]> } })?.filings?.recent;
       if (!rec?.form) return err(503, 'SEC EDGAR is unavailable right now');
-      const rows = rec.form
-        .map((form, i) => ({ form, date: rec.filingDate![i]!, acc: rec.accessionNumber![i]!, doc: rec.primaryDocument![i]!, desc: rec.primaryDocDescription?.[i] ?? '' }))
-        .filter((x) => x.date >= per.from && x.date <= per.to && (!forms || forms.includes(x.form)));
+      const all = rec.form
+        .map((form, i) => ({ form, date: rec.filingDate![i]!, report: rec.reportDate?.[i] ?? '', acc: rec.accessionNumber![i]!, doc: rec.primaryDocument![i]!, desc: rec.primaryDocDescription?.[i] ?? '' }))
+        .filter((x) => !forms || forms.includes(x.form));
+      const byReport = reportDay ? all.filter((x) => x.report === reportDay) : [];
+      const rows = byReport.length ? byReport : all.filter((x) => x.date >= per.from && x.date <= per.to);
       const oldest = rec.filingDate![rec.filingDate!.length - 1]!;
       const covered = oldest <= per.from;
       const titles = rows.map((x) => `${/^\d/.test(x.form) ? `Form ${x.form}` : x.form}${x.desc && x.desc !== x.form ? ` (${x.desc})` : ''}, filed ${x.date}`);
@@ -410,10 +414,10 @@ export class PublicRecords {
       return {
         status: 200,
         body: {
-          entity: co.title, cik: co.cik, ticker: co.ticker, period: per.label, filing_count: rows.length, filings: titles.slice(0, 25), urls: urls.slice(0, 25), by_form: byForm, as_of: this.asOf(),
-          answer: `${co.title} (CIK ${co.cik}) made ${rows.length} ${forms ? `${forms[0]} ` : ''}SEC filings from ${per.from} to ${per.to}${byForm ? `: ${byForm}` : ''}${rows[0] ? `; the newest is ${titles[0]}` : ''}.`,
+          entity: co.title, cik: co.cik, ticker: co.ticker, period: byReport.length ? `period of report ${reportDay}` : per.label, filing_count: rows.length, filings: titles.slice(0, 25), urls: urls.slice(0, 25), by_form: byForm, as_of: this.asOf(),
+          answer: `${co.title} (CIK ${co.cik}) made ${rows.length} ${forms ? `${forms[0]} ` : ''}SEC filing${rows.length === 1 ? '' : 's'} ${byReport.length ? `for the period of report ${reportDay}` : `from ${per.from} to ${per.to}`}${byForm ? `: ${byForm}` : ''}${rows[0] ? `; the newest is ${titles[0]}` : ''}.`,
           confidence: note ? 0.6 : covered ? 1 : 0.8,
-          explanation: `SEC EDGAR filings index for CIK ${co.cik}, ${forms ? `forms ${forms.join(', ')}` : 'every form type'}, by filing date.${covered ? '' : ` EDGAR's recent list only reaches back to ${oldest}, so earlier filings are not counted.`}${note}`,
+          explanation: `SEC EDGAR filings index for CIK ${co.cik}, ${forms ? `forms ${forms.join(', ')}` : 'every form type'}, ${byReport.length ? `whose period of report is ${reportDay}` : 'by filing date'}.${covered ? '' : ` EDGAR's recent list only reaches back to ${oldest}, so earlier filings are not counted.`}${note}`,
           source: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${co.cik}`,
         },
       };

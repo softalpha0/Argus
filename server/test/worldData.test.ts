@@ -176,6 +176,37 @@ describe('games', () => {
     expect(r.status).toBe(404);
     expect((await wd(board(ev('post', true))).game('PSG vs Marseille 2026-12-21', 'score')).status).toBe(404); // not 400: both sides kept
   });
+  it('reads 76ers, drops FC and picks the playoff game named', async () => {
+    const team = (id: string, displayName: string, name: string, location: string, abbreviation: string) => ({ id, displayName, name, location, abbreviation });
+    const okc = team('25', 'Oklahoma City Thunder', 'Thunder', 'Oklahoma City', 'OKC');
+    const ind = team('11', 'Indiana Pacers', 'Pacers', 'Indiana', 'IND');
+    const sixers = team('20', 'Philadelphia 76ers', '76ers', 'Philadelphia', 'PHI');
+    const lal = team('13', 'Los Angeles Lakers', 'Lakers', 'Los Angeles', 'LAL');
+    const g = (id: string, date: string, home: any, away: any, hs: number, as: number, extra: Record<string, unknown> = {}) => ({
+      id, date, ...extra,
+      competitions: [{ status: { type: { state: 'post', completed: true } }, notes: extra.note ? [{ headline: extra.note }] : [], competitors: [
+        { homeAway: 'home', team: home, score: { value: hs }, winner: hs > as },
+        { homeAway: 'away', team: away, score: { value: as }, winner: as > hs },
+      ] }],
+    });
+    const nba = { sports: [{ leagues: [{ teams: [okc, ind, sixers, lal].map((t) => ({ team: t })) }] }] };
+    const fetchFn = (u: string) => {
+      if (u.includes('/nba/teams?')) return nba;
+      if (u.includes('/nba/teams/25/schedule') && u.includes('season=2025'))
+        return { events: [
+          g('1', '2025-06-23T00:00Z', okc, ind, 103, 91, { seasonType: { type: 3 }, note: 'NBA Finals - Game 7' }),
+          g('2', '2025-06-06T00:00Z', okc, ind, 110, 111, { seasonType: { type: 3 }, note: 'NBA Finals - Game 1' }),
+          g('3', '2025-10-24T00:00Z', okc, ind, 141, 135, { seasonType: { type: 2 } }),
+        ] };
+      if (u.includes('/nba/teams/20/schedule')) return { events: [g('4', '2026-12-26T00:00Z', lal, sixers, 104, 126)] };
+      if (u.includes('/teams?')) return { sports: [] };
+      return { events: [] };
+    };
+    const seven = await wd(fetchFn).game('NBA Finals 2025 game 7, Oklahoma City Thunder vs Indiana Pacers', 'score');
+    expect(seven.body).toMatchObject({ home_score: 103, away_score: 91, date: '2025-06-22' });
+    const phi = await wd(fetchFn).game('Philadelphia 76ers vs Los Angeles Lakers', 'score');
+    expect(phi.body).toMatchObject({ home_team: 'Los Angeles Lakers', away_score: 126 });
+  });
   it('needs two teams and says when there is no game', async () => {
     expect((await wd(board(ev('post', true))).game('Chiefs', 'score')).status).toBe(400);
     expect((await wd(board(ev('post', true))).game('Lakers vs Celtics 2026-12-21', 'score')).status).toBe(404);

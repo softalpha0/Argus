@@ -180,7 +180,14 @@ export function unEntries(xml: string): SanctionEntry[] {
 const LEAGUES: [string, string][] = [
   ['football', 'nfl'], ['basketball', 'nba'], ['hockey', 'nhl'], ['baseball', 'mlb'], ['football', 'college-football'], ['basketball', 'mens-college-basketball'],
   ['soccer', 'eng.1'], ['soccer', 'esp.1'], ['soccer', 'ita.1'], ['soccer', 'ger.1'], ['soccer', 'fra.1'], ['soccer', 'uefa.champions'], ['soccer', 'usa.1'], ['basketball', 'wnba'],
+  ['soccer', 'eng.2'], ['soccer', 'sco.1'], ['soccer', 'ned.1'], ['soccer', 'por.1'], ['soccer', 'uefa.europa'], ['soccer', 'mex.1'], ['soccer', 'bra.1'],
 ];
+const LEAGUE_NAMES = 'NFL, NBA, NHL, MLB, WNBA, NCAA football and basketball, Premier League, Championship, La Liga, Serie A, Bundesliga, Ligue 1, Eredivisie, Primeira Liga, Scottish Premiership, Champions League, Europa League, MLS, Liga MX, Brasileirão';
+/** Club tags that one source writes and another drops ("Stoke City FC" is ESPN's "Stoke City"). */
+const CLUB_TAGS = new Set(['fc', 'cf', 'afc', 'sc', 'ac', 'club', 'ssc', 'calcio']);
+const teamTokens = (s: string) => nameTokens(s).filter((t) => !CLUB_TAGS.has(t));
+/** Competition words around the teams ("NBA Finals 2025 game 7, Thunder vs Pacers"). */
+const COMPETITION_WORDS = /\b(nba|nfl|nhl|mlb|wnba|mls|epl|ncaa|finals?|playoffs?|post ?season|semi ?finals?|quarter ?finals?|conference|championship|series|round|week|matchday|leg|regular season|season|match|game|fixture)\b/gi;
 
 export function parseDate(text: string, now: number): string | null {
   const iso = /\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/.exec(text);
@@ -517,22 +524,31 @@ export class WorldData {
   }
 
   /** Games between two teams from a team's season schedule (results and fixtures), for meetings outside the scoreboard days searched. */
-  private async scheduleGames(a: string[], b: string[], hit: (toks: string[], team: Record<string, any>) => boolean) {
+  private async scheduleGames(a: string[], b: string[], hit: (toks: string[], team: Record<string, any>) => boolean, yearHint?: number) {
     const out: { ev: Record<string, any>; league: string; day: string }[] = [];
     await Promise.all(
       LEAGUES.map(async ([sport, league]) => {
         const teams = await this.leagueTeams(sport!, league!).catch(() => [] as Record<string, any>[]);
-        const ta = teams.find((t) => hit(a, t));
-        if (!ta || !teams.some((t) => hit(b, t))) return;
+        // The other side may be in another league this season (relegated or promoted), so only the first side has to be here.
+        // Prefer a team whose full name holds the words ("AC Milan" over Inter, whose location is Milan).
+        const cands = teams.filter((t) => hit(a, t)).sort((x, y) => Number(teamTokens(String(y.displayName ?? '')).length === a.length) - Number(teamTokens(String(x.displayName ?? '')).length === a.length));
+        const ta = cands[0];
+        if (!ta) return;
         const soccer = sport === 'soccer';
         const y = new Date(this.now()).getUTCFullYear();
         const base = `${sport}/${league}/teams/${ta.id}/schedule`;
-        // Current results and fixtures, plus the last two season labels so a league in its off-season still has its latest meeting.
-        const pages = await Promise.all([base, soccer ? `${base}?fixture=true` : null, `${base}?season=${y}`, `${base}?season=${y - 1}`].map((u) => (u ? this.espn(u) : null)));
+        // Current results and fixtures, the last three season labels (a team just back in its league last met the other two seasons ago)
+        // and their playoffs; or, when the question names a year, that year's seasons.
+        const seasons = yearHint ? [yearHint, yearHint + 1, yearHint - 1] : [y, y - 1, y - 2];
+        const urls = yearHint ? [] : [base, soccer ? `${base}?fixture=true` : null];
+        for (const sy of seasons) urls.push(`${base}?season=${sy}`, soccer ? null : `${base}?season=${sy}&seasontype=3`);
+        const pages = await Promise.all(urls.map((u) => (u ? this.espn(u) : null)));
         for (const p of pages)
           for (const ev of (p?.events ?? []) as Record<string, any>[]) {
             const cs = ev.competitions?.[0]?.competitors ?? [];
-            if (cs.length === 2 && cs.some((c: any) => hit(b, c.team ?? {})) && !out.some((o) => o.ev.id === ev.id))
+            const mine = cs.find((c: any) => String(c.team?.id ?? c.id) === String(ta.id)) ?? cs.find((c: any) => hit(a, c.team ?? {}));
+            const other = cs.find((c: any) => c !== mine);
+            if (cs.length === 2 && mine && other && hit(b, other.team ?? {}) && !out.some((o) => o.ev.id === ev.id))
               out.push({ ev, league: league!, day: ymd(Date.parse(ev.date) - 5 * 3600_000) });
           }
       }),
@@ -544,15 +560,23 @@ export class WorldData {
     const g = str(raw);
     if (!g || g.length > 160) return err(400, 'game is required: the teams and, ideally, the date, e.g. "Patriots at Chiefs, 21 Dec 2026"');
     const date = parseDate(g, this.now());
-    const teamPart = g.replace(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/, ' ').replace(/\b(on|game|match|final|score|result|of|the|today|yesterday|tonight)\b/gi, ' ');
-    const sides = teamPart.split(/\s+(?:vs\.?|v\.?|versus|at|@|-|–)\s+/i).map((s) => nameTokens(s.replace(/\d+/g, ' ')).filter((t) => !/^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)$/.test(t)));
+    const yearM = date ? null : /\b(19[5-9]\d|20\d{2})\b/.exec(g);
+    const yearHint = yearM ? Number(yearM[1]) : undefined;
+    const teamPart = g.replace(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/, ' ').replace(COMPETITION_WORDS, ' ').replace(/\b(on|game|match|final|score|result|of|the|today|yesterday|tonight)\b/gi, ' ');
+    // "NBA Finals 2025 game 7, Thunder vs Pacers, June 22": the teams sit next to the "vs"; text across a comma is context.
+    const rawSides = teamPart.split(/\s+(?:vs\.?|v\.?|versus|at|@|-|–)\s+/i);
+    if (rawSides.length >= 2) {
+      rawSides[0] = rawSides[0]!.split(/[,;:(]/).pop()!;
+      rawSides[rawSides.length - 1] = rawSides[rawSides.length - 1]!.split(/[,;:(]/)[0]!;
+    }
+    const sides = rawSides.map((s) => teamTokens(s.replace(/\b\d+\b/g, ' ')).filter((t) => !/^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)$/.test(t)));
     if (sides.length < 2 || !sides[0]!.length || !sides[1]!.length) return err(400, 'game must name two teams, e.g. "Arsenal vs Chelsea" or "Lakers at Celtics"');
     const [a, b] = [sides[0]!, sides[1]!];
     const shift = (d: string, n: number) => ymd(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)) + n * 86_400_000);
     // A date in the question is the local game day; ESPN files late games under that US day, so the day itself comes first, then either side.
     const days = date ? [date, shift(date, -1), shift(date, 1)] : [0, 1, 2, 3].map((d) => ymd(this.now() - d * 86_400_000));
     const teamHit = (toks: string[], team: Record<string, any>) => {
-      const names = [team.displayName, team.shortDisplayName, team.name, team.location, team.abbreviation].filter(Boolean).map((x: string) => nameTokens(x)).filter((n: string[]) => n.length);
+      const names = [team.displayName, team.shortDisplayName, team.name, team.location, team.abbreviation].filter(Boolean).map((x: string) => teamTokens(x)).filter((n: string[]) => n.length);
       // Every word asked for is in one of the team's names, or a name is exactly the words asked for ("Miami" alone does not match "Inter Miami").
       return names.some((n: string[]) => toks.every((t) => n.includes(t)) || (n.length === toks.length && n.every((t) => toks.includes(t))));
     };
@@ -560,7 +584,7 @@ export class WorldData {
     let reached = 0;
     let failed = 0;
     let why = '';
-    for (const day of days) {
+    for (const day of yearHint ? [] : days) {
       const boards = await Promise.all(
         LEAGUES.map(([s, l]) =>
           this.board(s, l, day)
@@ -589,18 +613,32 @@ export class WorldData {
     }
     if (!found && !date) {
       // Not in the last four days: the latest finished meeting this season, else (for a score) one under way or the next one scheduled.
-      const games = await this.scheduleGames(a, b, teamHit).catch(() => []);
+      const all = await this.scheduleGames(a, b, teamHit, yearHint).catch(() => []);
+      // A named year narrows to games played in it.
+      let games = yearHint ? all.filter((x) => x.day.startsWith(String(yearHint))) : all;
+      // "Finals game 7", "playoffs": only postseason games, and the one whose note names that game number.
+      const post = /\b(finals?|playoffs?|post ?season|semi ?finals?|quarter ?finals?|conference finals?)\b/i.test(g);
+      const gameNo = /\bgame\s*(\d{1,2})\b/i.exec(g)?.[1];
+      const note = (e: Record<string, any>) => String(e.competitions?.[0]?.notes?.map((n: any) => n.headline).join(' ') ?? '');
+      if (post) {
+        const p = games.filter((x) => Number(x.ev.seasonType?.type ?? x.ev.season?.type) === 3 || /final|playoff|round/i.test(note(x.ev)));
+        if (p.length) games = p;
+      }
+      if (gameNo) {
+        const n = games.filter((x) => new RegExp(`\\bgame\\s*${gameNo}\\b`, 'i').test(note(x.ev)));
+        if (n.length) games = n;
+      }
       const stOf = (e: Record<string, any>) => e.status?.type ?? e.competitions?.[0]?.status?.type ?? {};
       const done = games.filter((g) => stOf(g.ev).completed).sort((x, y) => Date.parse(y.ev.date) - Date.parse(x.ev.date));
       const live = games.filter((g) => stOf(g.ev).state === 'in');
       const next = games.filter((g) => stOf(g.ev).state === 'pre' && Date.parse(g.ev.date) > this.now()).sort((x, y) => Date.parse(x.ev.date) - Date.parse(y.ev.date));
       found = (mode === 'score' ? live[0] : undefined) ?? done[0] ?? (mode === 'score' ? next[0] : undefined) ?? null;
-      if (found) reached++;
+      if (found || yearHint) reached++;
     }
     if (!found) {
       if (!reached) return err(503, `ESPN scoreboards are unavailable right now (${why})`);
       const partial = failed ? ` (${failed} of ${failed + reached} scoreboards could not be read: ${why})` : '';
-      return err(failed > reached ? 503 : 404, `No ${date ? `game on ${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}` : 'game this season'} between those teams in the leagues covered (NFL, NBA, NHL, MLB, WNBA, NCAA football and basketball, Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Champions League, MLS)${partial}`);
+      return err(failed > reached ? 503 : 404, `No ${date ? `game on ${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6)}` : yearHint ? `game in ${yearHint}` : 'recent game'} between those teams in the leagues covered (${LEAGUE_NAMES})${partial}`);
     }
     const e = found.ev;
     const comps = e.competitions[0].competitors;
@@ -620,7 +658,7 @@ export class WorldData {
         home_team: h.team.displayName, away_team: w.team.displayName, home_score: hs, away_score: as, winner, status, date: dt, league: found.league, as_of: this.asOf(),
         answer: hs === null ? `${w.team.displayName} at ${h.team.displayName} on ${dt} is scheduled (${st.shortDetail ?? ''}).` : `${h.team.displayName} ${hs}, ${w.team.displayName} ${as} (${status}${status === 'in progress' && st.shortDetail ? `, ${st.shortDetail}` : ''}) on ${dt}${winner && winner !== 'draw' ? `; ${winner} won` : winner === 'draw' ? '; a draw' : ''}.`,
         confidence: 1,
-        explanation: `ESPN ${found.league} ${date || found.day >= ymd(this.now() - 4 * 86_400_000) ? 'scoreboard' : 'team schedule (latest meeting this season)'} for ${dt} (US day; kick-off ${e.date} UTC), game ${e.id}: home ${h.team.displayName}, away ${w.team.displayName}.`,
+        explanation: `ESPN ${found.league} ${date || found.day >= ymd(this.now() - 4 * 86_400_000) ? 'scoreboard' : `team schedule (latest meeting${yearHint ? ` in ${yearHint}` : ''})`} for ${dt} (US day; kick-off ${e.date} UTC), game ${e.id}: home ${h.team.displayName}, away ${w.team.displayName}.`,
         source: `https://www.espn.com/${found.league.includes('.') ? 'soccer/match/_/gameId' : `${found.league}/game/_/gameId`}/${e.id}`,
       },
     };
