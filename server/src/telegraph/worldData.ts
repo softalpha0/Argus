@@ -137,6 +137,19 @@ const COUNTRY: Map<string, string> = (() => {
   return m;
 })();
 
+const US_STATES: Record<string, string> = { alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE', florida: 'FL', georgia: 'GA', hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC', 'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT', virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY', 'district of columbia': 'DC' };
+const CA_PROVINCES: Record<string, string> = { ontario: 'ON', quebec: 'QC', 'british columbia': 'BC', alberta: 'AB', manitoba: 'MB', saskatchewan: 'SK', 'nova scotia': 'NS', 'new brunswick': 'NB', 'newfoundland and labrador': 'NL', 'prince edward island': 'PE', yukon: 'YT', 'northwest territories': 'NT', nunavut: 'NU' };
+const AU_STATES: Record<string, string> = { 'new south wales': 'NSW', victoria: 'VIC', queensland: 'QLD', 'western australia': 'WA', 'south australia': 'SA', tasmania: 'TAS', 'australian capital territory': 'ACT', 'northern territory': 'NT' };
+
+/** A state or province ("Delaware", "Ontario", "Delaware, USA") as its country and the GLEIF sub-jurisdiction ("US-DE"). */
+export function subJurisdiction(raw: string): { cc: string; sub: string | null } | null {
+  const s = raw.toLowerCase().replace(/\b(state of|province of|usa|u\.s\.a?\.?|united states|us|canada|australia)\b/g, ' ').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (US_STATES[s]) return { cc: 'US', sub: `US-${US_STATES[s]}` };
+  if (CA_PROVINCES[s]) return { cc: 'CA', sub: `CA-${CA_PROVINCES[s]}` };
+  if (AU_STATES[s]) return { cc: 'AU', sub: null };
+  return null;
+}
+
 export function countryCode(raw: string): string | null {
   const s = raw.trim();
   if (/^[A-Za-z]{2}$/.test(s)) return s.toUpperCase() === 'UK' ? 'GB' : s.toUpperCase();
@@ -428,12 +441,43 @@ export class WorldData {
   }
 
   // ---- CORPORATE_REGISTRY_LOOKUP_GENERAL ----
+  /** Australian Business Register search (public page): an exact entity name, its ABN, status and state. */
+  private async abr(company: string): Promise<Result | null> {
+    const want = nameTokens(company).join(' ');
+    for (const kind of ['ResultsActive', 'ResultsCancelled']) {
+      const r = await this.get(`https://abr.business.gov.au/Search/${kind}?SearchText=${encodeURIComponent(company)}`, { accept: 'text/html' });
+      if (r.status !== 200) continue;
+      for (const row of r.text.match(/<tr>[\s\S]*?<\/tr>/g) ?? []) {
+        const cells = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim());
+        if (cells.length < 4 || nameTokens(cells[1]!).join(' ') !== want || !/entity name/i.test(cells[2]!)) continue;
+        const abn = /^([\d ]{11,14})/.exec(cells[0]!)?.[1]?.trim() ?? '';
+        const active = /active/i.test(cells[0]!) && kind === 'ResultsActive';
+        const [postcode, state] = cells[3]!.split(' ');
+        const address = [state, postcode, 'AU'].filter(Boolean).join(', ');
+        return {
+          status: 200,
+          body: {
+            legal_name: cells[1], registration_id: `ABN ${abn}`, active, entity_status: active ? 'ACTIVE' : 'CANCELLED', lei_status: null, jurisdiction: state ? `AU-${state}` : 'AU', registered_address: address, incorporated: null, registry: 'Australian Business Register', as_of: this.asOf(),
+            answer: `${cells[1]} (ABN ${abn}, Australia) is ${active ? 'ACTIVE' : 'CANCELLED'} on the Australian Business Register; main business location ${address}.`,
+            confidence: 0.9,
+            explanation: `Not in the GLEIF LEI register; Australian Business Register entry ABN ${abn} (${cells[0]}). The ABR publishes the state and postcode, not the street address.`,
+            source: `https://abr.business.gov.au/ABN/View?abn=${abn.replace(/\s/g, '')}`,
+          },
+        };
+      }
+    }
+    return null;
+  }
+
   async companyRegistry(q: { company?: unknown; jurisdiction?: unknown }): Promise<Result> {
     const company = str(q.company);
     if (!company || company.length > 150) return err(400, 'company is required: a company name or LEI');
     const jur = str(q.jurisdiction);
-    const cc = jur ? countryCode(jur) : null;
-    if (jur && !cc) return err(400, `"${jur}" is not a country or jurisdiction code this miner recognises (use a country name or ISO code, e.g. US, GB, DE)`);
+    const subJ = jur ? subJurisdiction(jur) : null;
+    const cc = subJ?.cc ?? (jur ? countryCode(jur) : null);
+    const sub = subJ?.sub ?? (jur && /^[A-Za-z]{2}-[A-Za-z0-9]{1,3}$/.test(jur.trim()) ? jur.trim().toUpperCase() : null);
+    // A jurisdiction this miner can't place is searched worldwide rather than refused; the answer says so.
+    const jurNote = jur && !cc ? ` The jurisdiction "${jur}" was not recognised, so every country was searched.` : '';
     let rows: Record<string, any>[] = [];
     try {
       if (/^[A-Z0-9]{18}\d{2}$/i.test(company)) {
@@ -457,8 +501,13 @@ export class WorldData {
     const qt = nameTokens(company);
     const ranked = rows
       .map((d) => ({ d, s: nameScore(qt, nameTokens(String(d.attributes?.entity?.legalName?.name ?? ''))) }))
-      .sort((a, b) => b.s - a.s || (a.d.attributes.entity.status === 'ACTIVE' ? -1 : 1) - (b.d.attributes.entity.status === 'ACTIVE' ? -1 : 1) || (a.d.attributes.entity.entityCategory === 'BRANCH' ? 1 : 0) - (b.d.attributes.entity.entityCategory === 'BRANCH' ? 1 : 0));
+      .sort((a, b) => b.s - a.s || Number(b.d.attributes?.entity?.jurisdiction === sub) - Number(a.d.attributes?.entity?.jurisdiction === sub) || (a.d.attributes.entity.status === 'ACTIVE' ? -1 : 1) - (b.d.attributes.entity.status === 'ACTIVE' ? -1 : 1) || (a.d.attributes.entity.entityCategory === 'BRANCH' ? 1 : 0) - (b.d.attributes.entity.entityCategory === 'BRANCH' ? 1 : 0));
     const top = ranked[0];
+    if ((!top || top.s < 0.6) && (cc === 'AU' || (!cc && /\b(pty|limited|ltd)\b/i.test(company)))) {
+      // Many Australian companies hold no LEI: the Australian Business Register lists every registered entity.
+      const au = await this.abr(company).catch(() => null);
+      if (au) return au;
+    }
     if (!top || (top.s < 0.6 && !/^[A-Z0-9]{20}$/i.test(company))) return err(404, `"${company}" was not found in the GLEIF register${cc ? ` for ${cc}` : ''}`);
     const a = top.d.attributes;
     const e = a.entity;
@@ -473,7 +522,7 @@ export class WorldData {
         registry: e.registeredAs ? `${e.registeredAs}${e.registeredAt?.id ? ` (${e.registeredAt.id})` : ''}` : null, as_of: this.asOf(),
         answer: `${e.legalName?.name} (LEI ${a.lei}, ${e.jurisdiction ?? addr.country}) is ${active ? 'ACTIVE' : e.status}${e.creationDate ? `, created ${String(e.creationDate).slice(0, 10)}` : ''}; registered address ${address}.`,
         confidence: top.s === 1 ? 1 : 0.85,
-        explanation: `GLEIF Legal Entity Identifier register record ${a.lei}; active means the entity status is ACTIVE (LEI registration status ${a.registration?.status ?? 'n/a'}).${top.s < 1 ? ` Closest name match to "${company}".` : ''}`,
+        explanation: `GLEIF Legal Entity Identifier register record ${a.lei}; active means the entity status is ACTIVE (LEI registration status ${a.registration?.status ?? 'n/a'}).${top.s < 1 ? ` Closest name match to "${company}".` : ''}${jurNote}`,
         source: `https://search.gleif.org/#/record/${a.lei}`,
       },
     };

@@ -66,7 +66,7 @@ export class ChainData {
   private readonly net: ChainNet;
   private protocols: { at: number; list: { name: string; slug: string; tvl: number }[] } | null = null;
   private chainsTvl: { at: number; list: { name: string; tvl: number }[] } | null = null;
-  private wbCountries: { at: number; list: { id: string; iso2: string; name: string }[] } | null = null;
+  private wbCountries: { at: number; list: { id: string; iso2: string; name: string; agg?: boolean }[] } | null = null;
 
   constructor(opts: { fetchFn?: Fetch; now?: () => number; timeoutMs?: number; net?: ChainNet } = {}) {
     this.fetchFn = opts.fetchFn ?? fetch;
@@ -166,6 +166,10 @@ export class ChainData {
     const chainId = (typeof rawChain === 'string' && chainOf(rawChain)?.id) || split.chain;
     const token = split.token;
     const onChain = isAddr(token) || (chainId && CHAINS.find((c) => c.id === chainId)!.tokens[token.toUpperCase()]);
+    const named = typeof rawChain === 'string' && rawChain.trim() ? rawChain.trim().toLowerCase() : (/\b(?:on|@)\s+([a-z][a-z ]*?)\s*\)?$/i.exec(t)?.[1]?.toLowerCase() ?? '');
+    const bare = token.replace(/\s*(?:\bon\b|@|\(|,)\s*[A-Za-z][A-Za-z .-]*\)?\s*$/i, '').trim();
+    if (!onChain && (/^sol(ana)?$/.test(named) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(bare))) return this.solSupply(bare);
+    if (!onChain && (/^(tron|trx|trc ?20)$/.test(named) || /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(bare))) return this.tronSupply(bare);
     if (onChain) {
       const c = CHAINS.find((x) => x.id === (chainId ?? 'ethereum'))!;
       const contract = isAddr(token) ? token : c.tokens[token.toUpperCase()]!;
@@ -189,7 +193,12 @@ export class ChainData {
         },
       };
     }
-    // No chain named: the token's total supply across chains from CoinGecko.
+    // No chain named, or one not read on-chain here: the token's total supply across chains from CoinGecko.
+    const chainNote = named && !chainId ? ` ${named} is not read on-chain by this miner, so this is the supply across all chains.` : '';
+    return this.geckoSupply(chainId ? token : bare || token, chainNote);
+  }
+
+  private async geckoSupply(token: string, chainNote: string): Promise<Result> {
     try {
       const s = await this.json(`${COINGECKO}/search?query=${encodeURIComponent(token)}`);
       const coins = ((s.body as { coins?: { id: string; symbol: string; name: string; market_cap_rank: number | null }[] })?.coins ?? []).filter(
@@ -207,13 +216,72 @@ export class ChainData {
           token: pick.symbol.toUpperCase(), chain: null, total_supply: row.total_supply, circulating_supply: row.circulating_supply ?? null, max_supply: row.max_supply ?? null,
           as_of: this.asOf(),
           answer: `${pick.name} (${pick.symbol.toUpperCase()}) has a total supply of ${row.total_supply.toLocaleString('en-US')} tokens across all chains.`,
-          confidence: 0.9,
-          explanation: `Total supply across chains from CoinGecko (${pick.id}). Name a chain ("USDC on base") for that chain's contract supply read on-chain.`,
+          confidence: chainNote ? 0.5 : 0.9,
+          explanation: `Total supply across chains from CoinGecko (${pick.id}). Name a chain ("USDC on base") for that chain's contract supply read on-chain.${chainNote}`,
           source: `https://www.coingecko.com/en/coins/${pick.id}`,
         },
       };
     } catch {
       return err(503, 'CoinGecko is unavailable right now');
+    }
+  }
+
+  private static SOL_MINTS: Record<string, string> = { USDC: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', USDT: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', JUP: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', BONK: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', WIF: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm', PYTH: 'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3', JTO: 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL', RAY: '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R', MSOL: 'mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So', JITOSOL: 'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn' };
+  private static TRON_TOKENS: Record<string, string> = { USDT: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', USDC: 'TEkxiTehnzSmSe2XqrBj4w32RUN966rdz8', USDD: 'TPYmHEhy5n8TCEfYGqW2rPxsghSfzghPDn', WTRX: 'TNUC9Qb1rRpS5CbWLmNMxXBjyFoydXjWFR', BTT: 'TAFjULxiVgT4qWk6UZwjqwZXTSaGaqnVp4', JST: 'TCFLL5dx5ZJdKnWuesXxi1VPwjLVmWZZy9', SUN: 'TSSMHYeV2uE9qYH95DqyoCuNCzEL1NvU3S', WIN: 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7' };
+
+  /** SPL token supply (mint address or a known symbol) from Solana RPC. */
+  private async solSupply(token: string): Promise<Result> {
+    const mint = ChainData.SOL_MINTS[token.toUpperCase()] ?? (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(token) ? token : null);
+    if (!mint) return this.geckoSupply(token, ` ${token} has no known Solana mint here, so this is the supply across all chains; give the mint address for its Solana supply.`);
+    for (const node of ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com']) {
+      try {
+        const r = await this.json(node, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTokenSupply', params: [mint] }) });
+        const b = r.body as { result?: { value?: { uiAmountString?: string; decimals?: number } }; error?: { message?: string } } | null;
+        if (b?.error) return err(404, `${mint} is not an SPL token mint on Solana (${b.error.message ?? 'RPC error'})`);
+        const v = b?.result?.value;
+        if (r.status !== 200 || !v?.uiAmountString) continue;
+        const supply = Number(v.uiAmountString);
+        const sym = Object.entries(ChainData.SOL_MINTS).find(([, m]) => m === mint)?.[0] ?? token.toUpperCase();
+        const label = sym === mint.toUpperCase() ? mint : sym;
+        return {
+          status: 200,
+          body: {
+            token: label, chain: 'solana', contract: mint, total_supply: supply, decimals: v.decimals ?? null, as_of: this.asOf(),
+            answer: `${label} on Solana has a total supply of ${supply.toLocaleString('en-US')} tokens.`,
+            confidence: 1,
+            explanation: `getTokenSupply for mint ${mint} via ${new URL(node).host}, decimals applied.`,
+            source: `https://solscan.io/token/${mint}`,
+          },
+        };
+      } catch {
+        /* next node */
+      }
+    }
+    return err(503, 'Could not reach a Solana RPC node');
+  }
+
+  /** TRC-20 token supply (contract address or a known symbol) from Tronscan. */
+  private async tronSupply(token: string): Promise<Result> {
+    const contract = ChainData.TRON_TOKENS[token.toUpperCase()] ?? (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(token) ? token : null);
+    if (!contract) return this.geckoSupply(token, ` ${token} has no known Tron contract here, so this is the supply across all chains; give the TRC-20 contract address for its Tron supply.`);
+    try {
+      const r = await this.json(`https://apilist.tronscanapi.com/api/token_trc20?contract=${contract}`);
+      const t = (r.body as { trc20_tokens?: { symbol?: string; name?: string; decimals?: number; total_supply_with_decimals?: string }[] })?.trc20_tokens?.[0];
+      if (!t?.total_supply_with_decimals) return err(r.status === 200 ? 404 : 503, `Tronscan has no TRC-20 token ${contract}`);
+      const supply = units(BigInt(t.total_supply_with_decimals), Number(t.decimals ?? 0));
+      const sym = t.symbol ?? token.toUpperCase();
+      return {
+        status: 200,
+        body: {
+          token: sym, chain: 'tron', contract, total_supply: supply, decimals: t.decimals ?? null, as_of: this.asOf(),
+          answer: `${sym} on Tron has a total supply of ${supply.toLocaleString('en-US')} tokens.`,
+          confidence: 1,
+          explanation: `TRC-20 total supply of ${contract} from Tronscan, decimals applied.`,
+          source: `https://tronscan.org/#/token20/${contract}`,
+        },
+      };
+    } catch {
+      return err(503, 'Tronscan is unavailable right now');
     }
   }
 
@@ -407,8 +475,12 @@ export class ChainData {
     let country: { id: string; iso2: string; name: string } | undefined;
     try {
       const list = await this.countries();
-      const k = cr.toLowerCase();
-      country = list.find((c) => c.iso2.toLowerCase() === k || c.id.toLowerCase() === k || c.name.toLowerCase() === k) ?? list.find((c) => c.name.toLowerCase().startsWith(k)) ?? list.find((c) => c.name.toLowerCase().includes(k));
+      const alias: Record<string, string> = { eurozone: 'euro area', 'euro zone': 'euro area', eu: 'european union', global: 'world', 'the world': 'world', worldwide: 'world', oecd: 'oecd members' };
+      const k0 = cr.toLowerCase().replace(/^the\s+/, '').replace(/\s+/g, ' ').trim();
+      const k = alias[k0] ?? k0;
+      const real = list.filter((c) => !c.agg);
+      // Exact names and codes include groupings (World, Euro area, European Union); partial names only match countries.
+      country = list.find((c) => c.iso2.toLowerCase() === k || c.id.toLowerCase() === k || c.name.toLowerCase() === k) ?? real.find((c) => c.name.toLowerCase().startsWith(k)) ?? real.find((c) => c.name.toLowerCase().includes(k));
     } catch {
       return err(503, 'The World Bank API is unavailable right now');
     }
@@ -416,7 +488,14 @@ export class ChainData {
     const r = await this.json(`${WORLD_BANK}/country/${country.id}/indicator/SL.UEM.TOTL.ZS?format=json&per_page=80`).catch(() => null);
     const rows = r && Array.isArray(r.body) ? ((r.body[1] as { date: string; value: number | null }[] | null) ?? []) : null;
     if (!rows) return err(503, 'The World Bank API is unavailable right now');
-    const pick = ys ? rows.find((x) => x.date === ys) : rows.find((x) => typeof x.value === 'number');
+    const latest = rows.find((x) => typeof x.value === 'number');
+    let pick = ys ? rows.find((x) => x.date === ys) : latest;
+    // A year not published yet (the World Bank lags a year or two) is answered with the latest figure, and the answer says so.
+    let lagNote = '';
+    if (ys && latest && (!pick || typeof pick.value !== 'number') && Number(ys) > Number(latest.date)) {
+      lagNote = ` The World Bank has not published ${ys} yet; ${latest.date} is the latest year.`;
+      pick = latest;
+    }
     if (!pick || typeof pick.value !== 'number') {
       const have = rows.filter((x) => typeof x.value === 'number').map((x) => x.date);
       return err(404, `No World Bank unemployment figure for ${country.name}${ys ? ` in ${ys}` : ''}${have.length ? `; years available ${have[have.length - 1]}-${have[0]}` : ''}`);
@@ -424,9 +503,9 @@ export class ChainData {
     return {
       status: 200,
       body: {
-        indicator: 'SL.UEM.TOTL.ZS', country: country.iso2, country_name: country.name, year: Number(pick.date), rate_pct: pick.value, as_of: this.asOf(),
-        answer: `${country.name}'s unemployment rate in ${pick.date} was ${pick.value}% of the total labour force (World Bank, modelled ILO estimate).`,
-        confidence: 1,
+        indicator: 'SL.UEM.TOTL.ZS', country: country.iso2, country_name: country.name, year: Number(pick.date), rate_pct: Math.round(pick.value * 1000) / 1000, as_of: this.asOf(),
+        answer: `${country.name}'s unemployment rate in ${pick.date} was ${Math.round(pick.value * 1000) / 1000}% of the total labour force (World Bank, modelled ILO estimate).${lagNote}`,
+        confidence: lagNote ? 0.7 : 1,
         explanation: `World Bank indicator SL.UEM.TOTL.ZS, Unemployment, total (% of total labor force) (modeled ILO estimate), for ${country.id}, ${pick.date}.`,
         source: `https://data.worldbank.org/indicator/SL.UEM.TOTL.ZS?locations=${country.iso2}`,
       },
@@ -438,7 +517,7 @@ export class ChainData {
     const r = await this.json(`${WORLD_BANK}/country?format=json&per_page=400`);
     const rows = Array.isArray(r.body) ? ((r.body[1] as { id: string; iso2Code: string; name: string; region: { value: string } }[]) ?? []) : [];
     if (!rows.length) throw new Error('no country list');
-    const list = rows.filter((c) => c.region?.value !== 'Aggregates').map((c) => ({ id: c.id, iso2: c.iso2Code, name: c.name }));
+    const list = rows.map((c) => ({ id: c.id, iso2: c.iso2Code, name: c.name, agg: c.region?.value === 'Aggregates' }));
     const extra: Record<string, string> = { USA: 'United States of America', GBR: 'UK', KOR: 'South Korea', RUS: 'Russia', IRN: 'Iran', EGY: 'Egypt', VNM: 'Vietnam', TUR: 'Turkey' };
     for (const [id, alias] of Object.entries(extra)) {
       const c = list.find((x) => x.id === id);

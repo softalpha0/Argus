@@ -97,5 +97,18 @@ describe('hashprice, validator and unemployment', () => {
     expect((await d.unemployment({ country: 'DE' })).body).toMatchObject({ rate_pct: 3.4, year: 2024 });
     expect((await d.unemployment({ country: 'DE', year: '1999' })).status).toBe(404);
     expect((await d.unemployment({ country: 'DE', indicator: 'inflation' })).status).toBe(400);
+    const lag = await d.unemployment({ country: 'the Germany', year: '2026' });
+    expect(lag.body).toMatchObject({ rate_pct: 3.4, year: 2024 });
+    expect(String(lag.body.answer)).toContain('not published 2026');
+  });
+  it('reads Solana and Tron token supply', async () => {
+    const d = new ChainData({
+      fetchFn: fake((url) =>
+        url.includes('tronscan') ? { trc20_tokens: [{ symbol: 'USDT', decimals: 6, total_supply_with_decimals: '91178109622661687' }] }
+        : url.includes('solana') ? { jsonrpc: '2.0', id: 1, result: { value: { uiAmountString: '7906889013.555425', decimals: 6 } } } : undefined,
+      ),
+    });
+    expect((await d.tokenSupply('USDT on tron')).body).toMatchObject({ chain: 'tron', total_supply: 91178109622.661687 });
+    expect((await d.tokenSupply('USDC on solana')).body).toMatchObject({ chain: 'solana', total_supply: 7906889013.555425, contract: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' });
   });
 });

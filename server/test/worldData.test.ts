@@ -129,7 +129,20 @@ describe('company registry', () => {
     const r = await wd(() => ({ data: [rec('Old Co GmbH', 'ABCDEFGHIJKLMNOPQR12', 'INACTIVE')] })).companyRegistry({ company: 'Old Co GmbH', jurisdiction: 'DE' });
     expect(r.body).toMatchObject({ active: false });
     expect((await wd(() => ({ data: [] })).companyRegistry({ company: 'Nobody Ltd', jurisdiction: 'GB' })).status).toBe(404);
-    expect((await wd(() => ({ data: [] })).companyRegistry({ company: 'X', jurisdiction: 'Atlantis' })).status).toBe(400);
+    expect((await wd(() => ({ data: [] })).companyRegistry({ company: 'X', jurisdiction: 'Atlantis' })).status).toBe(404); // searched worldwide, not refused
+  });
+});
+
+describe('company registry jurisdictions', () => {
+  it('takes a US state and falls back to the Australian Business Register', async () => {
+    const cipher = { id: '549300ZANE5JIDHDQM73', attributes: { lei: '549300ZANE5JIDHDQM73', entity: { legalName: { name: 'CIPHER MINING TECHNOLOGIES INC.' }, jurisdiction: 'US-DE', status: 'ACTIVE', legalAddress: { country: 'US', city: 'Wilmington' } }, registration: { status: 'ISSUED' } } };
+    const us = await wd((u) => (u.includes('gleif') ? { data: u.includes('country%5D=US') || u.includes('country]=US') ? [cipher] : [] } : undefined)).companyRegistry({ company: 'Cipher Mining Technologies Inc.', jurisdiction: 'Delaware' });
+    expect(us.status).toBe(200);
+    expect(us.body).toMatchObject({ active: true, jurisdiction: 'US-DE' });
+    const abrPage = '<table><tr><td>50 155 231 619 Active</td><td>JUBILEE METALS LIMITED</td><td>Entity Name</td><td>4000 QLD</td></tr></table>';
+    const au = await wd((u) => (u.includes('gleif') ? { data: [] } : u.includes('ResultsActive') ? { raw: abrPage } : u.includes('abr.') ? { raw: '' } : undefined)).companyRegistry({ company: 'JUBILEE METALS LIMITED', jurisdiction: 'AU' });
+    expect(au.status).toBe(200);
+    expect(au.body).toMatchObject({ active: true, registration_id: 'ABN 50 155 231 619', jurisdiction: 'AU-QLD' });
   });
 });
 
