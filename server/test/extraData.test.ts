@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ExtraData, caisoNode, eventDate, eventTokens, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
+import { ExtraData, caisoNode, eventDate, eventTokens, reserveKey, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
 
 const NOW = Date.parse('2026-12-28T20:00:00Z');
 type Out = string | Uint8Array | { status: number; body: string } | undefined;
@@ -189,5 +189,39 @@ describe('event outcome from other records', () => {
     });
     expect((await x.eventOutcome({ event: 'Tampa Bay Rays win the 2020 MLB World Series championship' })).body).toMatchObject({ outcome: 'no', winner: 'Los Angeles Dodgers' });
     expect((await x.eventOutcome({ event: 'Did the Los Angeles Dodgers win the 2020 World Series?' })).body).toMatchObject({ outcome: 'yes' });
+  });
+});
+
+describe('malware hash', () => {
+  it('flags known malware, clears known software, and is honest about unknown hashes', async () => {
+    const bad = 'ed01ebfbc9eb5bbea545af4d01bf5f1071661840480439c6e5babe8e080e41aa';
+    const good = '01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b';
+    const x = xd((u) => (u.includes(bad) ? JSON.stringify({ KnownMalicious: 'malshare.com', 'hashlookup:trust': 30 }) : u.includes(good) ? JSON.stringify({ FileName: 'ls', 'hashlookup:trust': 90 }) : u.includes('hashlookup') ? { status: 404, body: '{}' } : undefined));
+    expect((await x.malwareHash({ indicator: bad })).body).toMatchObject({ malicious: true, verdict: 'malicious' });
+    expect((await x.malwareHash({ indicator: good })).body).toMatchObject({ malicious: false, verdict: 'known software' });
+    expect((await x.malwareHash({ indicator: 'a'.repeat(64) })).body).toMatchObject({ malicious: false, verdict: 'unknown', confidence: 0.35 });
+    expect((await x.malwareHash({ indicator: '275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f' })).body).toMatchObject({ malicious: true });
+  });
+});
+
+describe('proof of reserve', () => {
+  it('names feeds by asset', () => {
+    expect(reserveKey('WBTC Proof of Reserves')).toBe('wbtc');
+    expect(reserveKey('TUSD Reserves')).toBe('tusd');
+  });
+  it('reads latestRoundData in micro-units', async () => {
+    const dir = JSON.stringify([{ name: 'WBTC Proof of Reserves', proxyAddress: '0xa81F', decimals: 8 }, { name: 'ETH / USD', proxyAddress: '0x1', decimals: 8 }]);
+    const w = (n: bigint) => n.toString(16).padStart(64, '0');
+    const x = new ExtraData({
+      now: () => NOW,
+      fetchFn: (async (url: string | URL, init?: RequestInit) => {
+        if (String(url).includes('reference-data-directory')) return new Response(dir);
+        const m = JSON.parse(String(init?.body)).method;
+        return new Response(JSON.stringify({ result: m === 'eth_blockNumber' ? '0x10' : `0x${w(7n)}${w(11749924841613n)}${w(1n)}${w(1798480000n)}${w(7n)}` }));
+      }) as typeof fetch,
+    });
+    const r = await x.reserve({ asset: 'Wrapped Bitcoin' });
+    expect(r.body).toMatchObject({ attested_reserve: 117499248416, block: '16', feed: 'WBTC Proof of Reserves' });
+    expect((await x.reserve({ asset: 'USDT' })).status).toBe(404);
   });
 });

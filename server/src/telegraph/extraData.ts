@@ -16,6 +16,16 @@ import { makeRateLimiter } from './miner.js';
 const UA = 'ArgusMiner/1.0 (+https://github.com/softalpha0/Argus)';
 const OASIS = 'https://oasis.caiso.com/oasisapi/SingleZip';
 const FRED = 'https://fred.stlouisfed.org/graph/fredgraph.csv';
+const HASHLOOKUP = 'https://hashlookup.circl.lu/lookup';
+const POR_DIRECTORY = 'https://reference-data-directory.vercel.app/feeds-mainnet.json';
+const ETH_RPCS = ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://cloudflare-eth.com'];
+/** The EICAR anti-virus test file: every scanner flags it on purpose. */
+const EICAR = new Set(['275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f', '3395856ce81f2b7382dee72602f798b642f14140', '44d88612fea8a8f36de82e1278abb02f']);
+const RESERVE_ALIASES: Record<string, string> = { 'wrapped bitcoin': 'wbtc', 'wrapped btc': 'wbtc', 'coinbase wrapped btc': 'cbbtc', 'lido staked eth': 'steth', 'lido staked ether': 'steth', trueusd: 'tusd', 'true usd': 'tusd', 'kinesis gold': 'kau', 'kinesis silver': 'kag', 'ether.fi eeth': 'eeth', 'ether.fi': 'eeth', 'swell eth': 'swell eth', sweth: 'swell eth', rsweth: 'swell restaked eth', 'lombard btc': 'lombard', lbtc: 'lombard', 'solv btc': 'solvbtc' };
+/** The asset a Chainlink reserve feed name covers ("WBTC Proof of Reserves" -> wbtc). */
+export function reserveKey(name: string): string {
+  return name.toLowerCase().replace(/\b(proof of reserves?|total reserves?|reserves?|por)\b/g, ' ').replace(/\s+/g, ' ').trim();
+}
 const POLYMARKET = 'https://gamma-api.polymarket.com/public-search';
 const EVENT_STOP = new Set(['will', 'the', 'a', 'an', 'of', 'in', 'on', 'by', 'for', 'to', 'be', 'is', 'was', 'did', 'does', 'do', 'who', 'which', 'what', 'won', 'win', 'wins', 'winner', 'happen', 'happened', 'resolve', 'resolved', 'outcome', 'event', 'and', 'or', 'at', 'it', 'yes', 'no', 'before', 'after']);
 /** The words of an event question that identify it ("Will Donald Trump win the 2024 US election?" -> donald trump 2024 election). */
@@ -625,6 +635,127 @@ export class ExtraData {
     }
   }
 
+  private async rpc(method: string, params: unknown[]): Promise<string> {
+    let last = 'no node answered';
+    for (const url of ETH_RPCS) {
+      try {
+        const r = await this.fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': UA }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(this.timeoutMs) });
+        const j = (await r.json()) as { result?: string; error?: { message?: string } };
+        if (typeof j.result === 'string') return j.result;
+        last = j.error?.message ?? `HTTP ${r.status}`;
+      } catch (e) {
+        last = (e as Error).message;
+      }
+    }
+    throw new Error(last);
+  }
+
+  // ---- MALWARE_DETECTION_HASH ----
+  async malwareHash(q: { indicator?: unknown }): Promise<Result> {
+    const ind = str(q.indicator).toLowerCase();
+    if (!ind || ind.length > 300) return err(400, 'indicator is required: a file hash (MD5, SHA-1 or SHA-256), a domain or an IP address');
+    const kind = /^[a-f0-9]{64}$/.test(ind) ? 'sha256' : /^[a-f0-9]{40}$/.test(ind) ? 'sha1' : /^[a-f0-9]{32}$/.test(ind) ? 'md5' : null;
+    if (!kind) {
+      // A domain or IP: the threat-intel lists answer it.
+      const r = await this.threatIntel({ indicator: ind });
+      if (r.status !== 200) return r;
+      const b = r.body as { malicious?: boolean; answer?: string; sources?: string[]; explanation?: string; source?: string; confidence?: number };
+      return { status: 200, body: { indicator: ind, type: 'network', malicious: !!b.malicious, sources: b.sources ?? [], as_of: this.asOf(), answer: b.answer, confidence: b.confidence ?? 0.7, explanation: b.explanation, source: b.source } };
+    }
+    if (EICAR.has(ind)) {
+      return { status: 200, body: { indicator: ind, hash_type: kind, malicious: true, verdict: 'test file', known_as: 'EICAR anti-virus test file', as_of: this.asOf(), answer: `${ind} is the EICAR anti-virus test file, which every scanner flags as malicious on purpose.`, confidence: 0.99, explanation: 'Matched the published EICAR test file hashes.', source: 'https://www.eicar.org' } };
+    }
+    let r: { status: number; text: string };
+    try {
+      r = await this.raw(`${HASHLOOKUP}/${kind}/${ind}`, 'application/json');
+    } catch {
+      return err(503, 'CIRCL hashlookup is unavailable right now');
+    }
+    const src = `https://hashlookup.circl.lu/lookup/${kind}/${ind}`;
+    if (r.status === 404) {
+      return { status: 200, body: { indicator: ind, hash_type: kind, malicious: false, verdict: 'unknown', as_of: this.asOf(), answer: `${ind} is not in CIRCL hashlookup's known-malware or known-software sets, so nothing flags it; an unknown file is not proof it is safe.`, confidence: 0.35, explanation: `CIRCL hashlookup has no record of this ${kind.toUpperCase()} hash.`, source: src } };
+    }
+    if (r.status !== 200) return err(503, `CIRCL hashlookup answered HTTP ${r.status}`);
+    const j = JSON.parse(r.text) as Record<string, unknown>;
+    const bad = typeof j.KnownMalicious === 'string' && j.KnownMalicious ? String(j.KnownMalicious) : null;
+    const name = String(j.FileName ?? j['FileName'] ?? '') || null;
+    const trust = Number(j['hashlookup:trust'] ?? NaN);
+    const product = String(j.ProductName ?? '') || null;
+    return {
+      status: 200,
+      body: {
+        indicator: ind, hash_type: kind, malicious: !!bad, verdict: bad ? 'malicious' : 'known software', known_as: bad ? `listed by ${bad}` : name ?? product, trust: Number.isFinite(trust) ? trust : null, as_of: this.asOf(),
+        answer: bad ? `${ind} is a known malicious file (listed by ${bad} in CIRCL hashlookup).` : `${ind} is a known software file${name ? ` (${name}${product ? `, ${product}` : ''})` : ''} in CIRCL hashlookup's catalogue of legitimate software, not flagged as malicious.`,
+        confidence: bad ? 0.9 : 0.8,
+        explanation: `CIRCL hashlookup record for the ${kind.toUpperCase()} hash${bad ? `: KnownMalicious source ${bad}` : ', found in its known-software sets (NSRL and distribution packages)'}${Number.isFinite(trust) ? `, trust ${trust}/100` : ''}.`,
+        source: src,
+      },
+    };
+  }
+
+  // ---- ASSET_RESERVE_ATTESTATION_GENERAL ----
+  async reserve(q: { asset?: unknown }): Promise<Result> {
+    const asked = str(q.asset);
+    if (!asked || asked.length > 120) return err(400, 'asset is required: a tokenized asset symbol or Ethereum contract address, e.g. WBTC, cbBTC, TUSD or stETH');
+    let feeds = this.cache.get('por')?.v as { name: string; proxy: string; decimals: number }[] | undefined;
+    if (!feeds || this.now() - this.cache.get('por')!.at > 6 * 3600_000) {
+      try {
+        const r = await this.raw(POR_DIRECTORY, 'application/json');
+        if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+        const all = JSON.parse(r.text) as { name?: string; proxyAddress?: string; decimals?: number; docs?: { assetClass?: string; hidden?: boolean } }[];
+        feeds = all
+          .filter((f) => f.proxyAddress && f.name && (/reserve/i.test(f.name) || f.docs?.assetClass === 'Proof of Reserve'))
+          .map((f) => ({ name: f.name!, proxy: f.proxyAddress!, decimals: Number(f.decimals ?? 18) }));
+        this.cache.set('por', { at: this.now(), v: feeds });
+      } catch (e) {
+        return err(503, `The Chainlink feed directory is unavailable right now (${(e as Error).message})`);
+      }
+    }
+    let want = asked.toLowerCase();
+    let via = '';
+    if (/^0x[0-9a-f]{40}$/i.test(asked)) {
+      try {
+        const hex = (await this.rpc('eth_call', [{ to: asked, data: '0x95d89b41' }, 'latest'])).slice(2);
+        const len = parseInt(hex.slice(64, 128), 16);
+        const sym = Buffer.from(hex.slice(128, 128 + len * 2), 'hex').toString('utf8').replace(/\0/g, '').trim();
+        if (!sym) throw new Error('no symbol');
+        want = sym.toLowerCase();
+        via = ` (contract ${asked} is ${sym} on Ethereum)`;
+      } catch {
+        return err(404, `${asked} is not an ERC-20 token on Ethereum with a symbol this miner can read`);
+      }
+    }
+    want = reserveKey(want.replace(/\s+/g, ' ').trim());
+    want = RESERVE_ALIASES[want] ?? want;
+    const scored = feeds.map((f) => ({ f, k: reserveKey(f.name) }));
+    const hit = scored.find((x) => x.k === want) ?? scored.find((x) => x.k.split(' ')[0] === want) ?? scored.find((x) => want.length >= 3 && x.k.includes(want));
+    if (!hit) return err(404, `No Chainlink Proof of Reserve feed on Ethereum covers "${asked}"${via}. Covered: ${[...new Set(scored.map((x) => x.k))].slice(0, 30).join(', ')}`);
+    let data: string, blockHex: string;
+    try {
+      [data, blockHex] = await Promise.all([this.rpc('eth_call', [{ to: hit.f.proxy, data: '0xfeaf968c' }, 'latest']), this.rpc('eth_blockNumber', [])]);
+    } catch (e) {
+      return err(503, `Could not read the reserve feed from an Ethereum node (${(e as Error).message})`);
+    }
+    const word = (i: number) => BigInt(`0x${data.slice(2 + i * 64, 2 + (i + 1) * 64) || '0'}`);
+    const raw = word(1);
+    const updated = Number(word(3));
+    const units = Number(raw) / 10 ** hit.f.decimals;
+    const micro = Math.round(units * 1e6);
+    const block = String(parseInt(blockHex, 16));
+    const at = updated ? new Date(updated * 1000).toISOString() : null;
+    const src = `https://data.chain.link/feeds/ethereum/mainnet/${hit.f.proxy}`;
+    return {
+      status: 200,
+      body: {
+        asset: asked, feed: hit.f.name, attested_reserve: micro, reserve_units: units, block, round_id: word(0).toString(), updated_at: at, feed_address: hit.f.proxy, as_of: this.asOf(),
+        answer: `${hit.f.name}: ${units.toLocaleString('en-US', { maximumFractionDigits: 6 })} attested in reserve, last updated ${at ?? 'unknown'} (read at Ethereum block ${block}).`,
+        confidence: 0.9,
+        explanation: `Chainlink Proof of Reserve feed "${hit.f.name}" (${hit.f.proxy})${via}, latestRoundData read at block ${block}; ${hit.f.decimals} decimals, reported in micro-units (×1,000,000).`,
+        source: src,
+      },
+    };
+  }
+
   // ---- THREAT_INTELLIGENCE_INDICATOR ----
   async threatIntel(q: { indicator?: unknown }): Promise<Result> {
     const ind = str(q.indicator).replace(/\[\.\]/g, '.');
@@ -711,7 +842,7 @@ export class ExtraData {
   }
 }
 
-export const EXTRA_DATA_YAMLS = ['miner-grid-price.yaml', 'miner-loan-rate.yaml', 'miner-url-scan.yaml', 'miner-threat-intel.yaml', 'miner-url-safe.yaml', 'miner-event-outcome.yaml'] as const;
+export const EXTRA_DATA_YAMLS = ['miner-grid-price.yaml', 'miner-loan-rate.yaml', 'miner-url-scan.yaml', 'miner-threat-intel.yaml', 'miner-url-safe.yaml', 'miner-event-outcome.yaml', 'miner-malware-hash.yaml', 'miner-reserve.yaml'] as const;
 
 export function loadExtraDataYamls(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -746,12 +877,14 @@ export function registerExtraDataMiners(
   route('/telegraph/miner/grid-price', (q) => p.gridPrice({ node_or_zone: pick(q, 'node_or_zone', 'node', 'zone', 'hub'), interval_start: pick(q, 'interval_start', 'start', 'time') }));
   route('/telegraph/miner/loan-rate', (q) => p.loanRate({ rate: pick(q, 'rate', 'query', 'name') }));
   route('/telegraph/miner/url-scan', (q) => p.urlScan({ url: pick(q, 'url', 'link') }));
+  route('/telegraph/miner/malware-hash', (q) => p.malwareHash({ indicator: pick(q, 'indicator', 'hash', 'sha256') }));
+  route('/telegraph/miner/reserve', (q) => p.reserve({ asset: pick(q, 'asset', 'symbol', 'token') }));
   route('/telegraph/miner/event-outcome', (q) => p.eventOutcome({ event: pick(q, 'event', 'question', 'query') }));
   route('/telegraph/miner/threat-intel', (q) => p.threatIntel({ indicator: pick(q, 'indicator', 'ioc', 'ip', 'domain') }));
 
   app.get('/telegraph/miner/extra-data/health', async () => ({
     ok: true,
-    intents: ['GRID_POWER_PRICE_GENERAL', 'LOAN_INTEREST_RATE_QUOTE_GENERAL', 'URL_SCAN_VERDICT', 'URL_SAFE_GENERAL', 'THREAT_INTELLIGENCE_INDICATOR', 'EVENT_OUTCOME_RESOLUTION_GENERAL'],
+    intents: ['GRID_POWER_PRICE_GENERAL', 'LOAN_INTEREST_RATE_QUOTE_GENERAL', 'URL_SCAN_VERDICT', 'URL_SAFE_GENERAL', 'THREAT_INTELLIGENCE_INDICATOR', 'EVENT_OUTCOME_RESOLUTION_GENERAL', 'MALWARE_DETECTION_HASH', 'ASSET_RESERVE_ATTESTATION_GENERAL'],
     auth: 'none',
   }));
 
