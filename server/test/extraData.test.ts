@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ExtraData, caisoNode, eventDate, eventTokens, reserveKey, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
+import { ExtraData, caisoNode, euZone, eventDate, eventTokens, localStart, reserveKey, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
 
 const NOW = Date.parse('2026-12-28T20:00:00Z');
 type Out = string | Uint8Array | { status: number; body: string } | undefined;
@@ -223,5 +223,37 @@ describe('proof of reserve', () => {
     const r = await x.reserve({ asset: 'Wrapped Bitcoin' });
     expect(r.body).toMatchObject({ attested_reserve: 117499248416, block: '16', feed: 'WBTC Proof of Reserves' });
     expect((await x.reserve({ asset: 'USDT' })).status).toBe(404);
+  });
+});
+
+describe('european grid prices', () => {
+  it('reads zone names and codes', () => {
+    expect(euZone('Switzerland (CH)')).toBe('CH');
+    expect(euZone('DE-LU')).toBe('DE-LU');
+    expect(euZone('GB')).toBe('GB');
+    expect(euZone('SE4')).toBe('SE4');
+    expect(euZone('NP15')).toBeNull();
+  });
+  it('reads local times', () => {
+    expect(new Date(localStart('2026-04-30', NOW, 'Europe/London')!).toISOString()).toBe('2026-04-29T23:00:00.000Z');
+    expect(new Date(localStart('2026-01-14T16:30:00Z', NOW, 'Europe/Berlin')!).toISOString()).toBe('2026-01-14T16:30:00.000Z');
+    expect(new Date(localStart('00:15', NOW, 'Europe/Berlin')!).toISOString().slice(11, 16)).toBe('23:15');
+  });
+  it('answers a European day-ahead price in euros', async () => {
+    const t0 = Date.parse('2026-01-14T16:00:00Z') / 1000;
+    const x = xd((u) => (u.includes('energy-charts') ? JSON.stringify({ unix_seconds: [t0, t0 + 900, t0 + 1800, t0 + 2700], price: [164.99, 203.99, 224.16, 206.95] }) : undefined));
+    const r = await x.gridPrice({ node_or_zone: 'DE-LU', interval_start: '2026-01-14T16:30:00Z' });
+    expect(r.body).toMatchObject({ lmp_usd_per_mwh: 224.16, currency: 'EUR', interval_minutes: 15 });
+  });
+  it('answers GB from the Elexon market index', async () => {
+    const x = xd((u) => (u.includes('elexon') ? JSON.stringify({ data: [{ startTime: '2026-04-29T23:00:00Z', price: 86.12, volume: 1000 }, { startTime: '2026-04-29T23:30:00Z', price: 80, volume: 900 }] }) : undefined));
+    expect((await x.gridPrice({ node_or_zone: 'GB', interval_start: '2026-04-30' })).body).toMatchObject({ lmp_usd_per_mwh: 86.12, currency: 'GBP' });
+  });
+});
+
+describe('reserve fallbacks', () => {
+  it('reads USDC from Circle, not the bridged USDC.e feed', async () => {
+    const x = xd((u) => (u.includes('reference-data-directory') ? JSON.stringify([{ name: 'USDC.e Proof of Reserves', proxyAddress: '0x1', decimals: 6 }]) : u.includes('api.circle.com') ? JSON.stringify({ data: [{ symbol: 'USDC', name: 'USD Coin', totalAmount: '100.5', chains: [{ updateDate: '2026-12-28T00:00:00Z' }] }] }) : undefined));
+    expect((await x.reserve({ asset: 'USDC' })).body).toMatchObject({ attested_reserve: 100500000, feed: 'Circle USDC circulation' });
   });
 });

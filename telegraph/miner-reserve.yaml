@@ -3,7 +3,7 @@ kind: miner
 slug: argus-proof-of-reserve
 protocol: generic
 name: Argus Proof of Reserve Reader
-description: "Attested reserve of a tokenized asset (WBTC, cbBTC, TUSD, stETH, eETH, FBTC, SolvBTC, Lombard, Kinesis gold and silver and more) read live from its Chainlink Proof of Reserve feed on Ethereum, in micro-units, with the block it was read at, by Argus (the execution layer for AI trading agents)."
+description: "Attested reserve of a tokenized asset read live from its Chainlink Proof of Reserve feed on Ethereum, Arbitrum, Base, BNB Chain, Avalanche, Polygon or Optimism (WBTC, cbBTC, TUSD, stETH, eETH, HBTC, FBTC, SolvBTC, tokenized stocks and more), in micro-units, with the block it was read at; USDC and EURC from Circle's published circulation, which its attestations say reserves cover 1:1 by Argus (the execution layer for AI trading agents)."
 base_url: https://tradeargusio.xyz
 auth:
   type: none
@@ -41,7 +41,7 @@ endpoints:
   - path: /reserve
     external_path: /telegraph/miner/reserve
     method: GET
-    description: "Attested reserve of a tokenized asset (WBTC, cbBTC, TUSD, stETH, eETH, FBTC, SolvBTC, Lombard, Kinesis gold and silver and more) read live from its Chainlink Proof of Reserve feed on Ethereum, in micro-units, with the block it was read at, by Argus (the execution layer for AI trading agents)."
+    description: "Attested reserve of a tokenized asset read live from its Chainlink Proof of Reserve feed on Ethereum, Arbitrum, Base, BNB Chain, Avalanche, Polygon or Optimism (WBTC, cbBTC, TUSD, stETH, eETH, HBTC, FBTC, SolvBTC, tokenized stocks and more), in micro-units, with the block it was read at; USDC and EURC from Circle's published circulation, which its attestations say reserves cover 1:1 by Argus (the execution layer for AI trading agents)."
     intents: [ASSET_RESERVE_ATTESTATION_GENERAL]
     params:
       query:

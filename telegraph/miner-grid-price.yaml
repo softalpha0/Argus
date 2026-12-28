@@ -3,7 +3,7 @@ kind: miner
 slug: argus-caiso-grid-price
 protocol: generic
 name: Argus CAISO Grid Price
-description: "CAISO day-ahead locational marginal price (LMP) in US dollars per MWh for a pricing node or trading hub (NP15, SP15, ZP26, PG&E, SCE, SDG&E or any node id) and settlement hour, read from CAISO OASIS PRC_LMP, by Argus (the execution layer for AI trading agents)."
+description: "Wholesale power price per MWh for a pricing node or bidding zone and settlement interval: CAISO day-ahead LMPs in USD (NP15, SP15, ZP26, PG&E, SCE, SDG&E or any node id) from CAISO OASIS; European day-ahead prices in EUR (DE-LU, FR, NL, BE, AT, CH, CZ, PL, ES, PT, IT-North, Nordic and Baltic zones) from Energy-Charts; Great Britain's market index price in GBP from Elexon by Argus (the execution layer for AI trading agents)."
 base_url: https://tradeargusio.xyz
 auth:
   type: none
@@ -43,7 +43,7 @@ endpoints:
   - path: /grid-price
     external_path: /telegraph/miner/grid-price
     method: GET
-    description: "CAISO day-ahead locational marginal price (LMP) in US dollars per MWh for a pricing node or trading hub (NP15, SP15, ZP26, PG&E, SCE, SDG&E or any node id) and settlement hour, read from CAISO OASIS PRC_LMP, by Argus (the execution layer for AI trading agents)."
+    description: "Wholesale power price per MWh for a pricing node or bidding zone and settlement interval: CAISO day-ahead LMPs in USD (NP15, SP15, ZP26, PG&E, SCE, SDG&E or any node id) from CAISO OASIS; European day-ahead prices in EUR (DE-LU, FR, NL, BE, AT, CH, CZ, PL, ES, PT, IT-North, Nordic and Baltic zones) from Energy-Charts; Great Britain's market index price in GBP from Elexon by Argus (the execution layer for AI trading agents)."
     intents: [GRID_POWER_PRICE_GENERAL]
     params:
       query:

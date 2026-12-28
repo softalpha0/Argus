@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeRateLimiter } from './miner.js';
+import { CHAINS } from './chainNet.js';
 
 /**
  * Argus rates and threat miners: four Telegraph judgment intents answered from official or community public sources, keyless.
@@ -17,14 +18,18 @@ const UA = 'ArgusMiner/1.0 (+https://github.com/softalpha0/Argus)';
 const OASIS = 'https://oasis.caiso.com/oasisapi/SingleZip';
 const FRED = 'https://fred.stlouisfed.org/graph/fredgraph.csv';
 const HASHLOOKUP = 'https://hashlookup.circl.lu/lookup';
-const POR_DIRECTORY = 'https://reference-data-directory.vercel.app/feeds-mainnet.json';
+const POR_DIRECTORIES: [string, string][] = [
+  ['ethereum', 'feeds-mainnet'], ['arbitrum', 'feeds-ethereum-mainnet-arbitrum-1'], ['base', 'feeds-ethereum-mainnet-base-1'], ['bsc', 'feeds-bsc-mainnet'],
+  ['avalanche', 'feeds-avalanche-mainnet'], ['polygon', 'feeds-matic-mainnet'], ['optimism', 'feeds-ethereum-mainnet-optimism-1'],
+];
 const ETH_RPCS = ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://cloudflare-eth.com'];
 /** The EICAR anti-virus test file: every scanner flags it on purpose. */
 const EICAR = new Set(['275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f', '3395856ce81f2b7382dee72602f798b642f14140', '44d88612fea8a8f36de82e1278abb02f']);
 const RESERVE_ALIASES: Record<string, string> = { 'wrapped bitcoin': 'wbtc', 'wrapped btc': 'wbtc', 'coinbase wrapped btc': 'cbbtc', 'lido staked eth': 'steth', 'lido staked ether': 'steth', trueusd: 'tusd', 'true usd': 'tusd', 'kinesis gold': 'kau', 'kinesis silver': 'kag', 'ether.fi eeth': 'eeth', 'ether.fi': 'eeth', 'swell eth': 'swell eth', sweth: 'swell eth', rsweth: 'swell restaked eth', 'lombard btc': 'lombard', lbtc: 'lombard', 'solv btc': 'solvbtc' };
 /** The asset a Chainlink reserve feed name covers ("WBTC Proof of Reserves" -> wbtc). */
 export function reserveKey(name: string): string {
-  return name.toLowerCase().replace(/\b(proof of reserves?|total reserves?|reserves?|por)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const base = /POR-Datalink/i.test(name) ? name.split('/')[0]! : name.replace(/\s*\/\s*proof of reserves?/i, ' ');
+  return base.toLowerCase().replace(/\b(proof of reserves?|total reserves?|reserves?|por)\b/g, ' ').replace(/\s+/g, ' ').trim();
 }
 const POLYMARKET = 'https://gamma-api.polymarket.com/public-search';
 const EVENT_STOP = new Set(['will', 'the', 'a', 'an', 'of', 'in', 'on', 'by', 'for', 'to', 'be', 'is', 'was', 'did', 'does', 'do', 'who', 'which', 'what', 'won', 'win', 'wins', 'winner', 'happen', 'happened', 'resolve', 'resolved', 'outcome', 'event', 'and', 'or', 'at', 'it', 'yes', 'no', 'before', 'after']);
@@ -88,6 +93,60 @@ function laOffsetMin(utcMs: number): number {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(utcMs));
   const g = (t: string) => Number(parts.find((p) => p.type === t)!.value);
   return Math.round((Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')) - utcMs) / 60000);
+}
+
+/** Minutes a time zone is ahead of UTC at an instant. */
+export function tzOffsetMin(utcMs: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(utcMs));
+  const g = (t: string) => Number(parts.find((p) => p.type === t)!.value);
+  return Math.round((Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')) - utcMs) / 60000);
+}
+
+/** European day-ahead bidding zones (Energy-Charts codes), and Great Britain (Elexon). */
+const EU_ZONES: [RegExp, string][] = [
+  [/\b(gb|uk|great britain|united kingdom|britain|england|n2ex|apx)\b/i, 'GB'],
+  [/\b(de[-_ ]?lu|de|germany|deutschland|german|luxembourg|lu)\b/i, 'DE-LU'],
+  [/\b(at|austria)\b/i, 'AT'], [/\b(be|belgium)\b/i, 'BE'], [/\b(ch|switzerland|swiss)\b/i, 'CH'], [/\b(cz|czech\w*)\b/i, 'CZ'],
+  [/\bdk2\b/i, 'DK2'], [/\b(dk1?|denmark)\b/i, 'DK1'], [/\b(fr|france)\b/i, 'FR'], [/\b(hu|hungary)\b/i, 'HU'],
+  [/\b(it[-_ ]?north|it[-_ ]?nord|italy|it)\b/i, 'IT-North'], [/\b(nl|netherlands|holland|dutch)\b/i, 'NL'],
+  [/\bno([1-5])\b/i, 'NO$1'], [/\b(no|norway)\b/i, 'NO1'], [/\b(pl|poland)\b/i, 'PL'], [/\bse([1-4])\b/i, 'SE$1'], [/\b(se|sweden)\b/i, 'SE3'],
+  [/\b(si|slovenia)\b/i, 'SI'], [/\b(es|spain)\b/i, 'ES'], [/\b(pt|portugal)\b/i, 'PT'], [/\b(fi|finland)\b/i, 'FI'], [/\b(ee|estonia)\b/i, 'EE'],
+];
+/** The European zone a name or code stands for, or null. */
+export function euZone(raw: string): string | null {
+  const paren = /\(([A-Za-z]{2}(?:[-_][A-Za-z]{2,5})?\d?)\)/.exec(raw)?.[1];
+  for (const t of [paren, raw].filter((x): x is string => !!x)) {
+    for (const [re, code] of EU_ZONES) {
+      const m = re.exec(t);
+      if (m) return code.replace('$1', m[1] ?? '');
+    }
+  }
+  return null;
+}
+
+/** A start time in a zone's local clock (a bare date is local midnight, a bare "HH:MM" is today), as a UTC instant. */
+export function localStart(raw: string, now: number, timeZone: string): number | null {
+  const s = raw.trim();
+  if (!s || /^(now|current|latest|today)$/i.test(s)) return now;
+  const toUtc = (y: number, mo: number, d: number, h: number, mi: number) => {
+    const guess = Date.UTC(y, mo, d, h, mi);
+    return guess - tzOffsetMin(guess - tzOffsetMin(guess, timeZone) * 60_000, timeZone) * 60_000;
+  };
+  const hm = /^(\d{1,2}):(\d{2})$/.exec(s);
+  if (hm) {
+    const local = new Date(now + tzOffsetMin(now, timeZone) * 60_000);
+    return toUtc(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), +hm[1]!, +hm[2]!);
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2})(?::(\d{2}))?(?::\d{2}(?:\.\d+)?)?)?\s*(Z|UTC|GMT|[+-]\d{2}:?\d{2})?$/i.exec(s);
+  if (!m) {
+    const t = Date.parse(s);
+    return Number.isFinite(t) ? t : null;
+  }
+  if (!m[6]) return toUtc(+m[1]!, +m[2]! - 1, +m[3]!, +(m[4] ?? 0), +(m[5] ?? 0));
+  const local = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +(m[4] ?? 0), +(m[5] ?? 0));
+  if (/^(z|utc|gmt)$/i.test(m[6])) return local;
+  const sign = m[6].startsWith('-') ? -1 : 1;
+  return local - sign * (Number(m[6].slice(1, 3)) * 60 + Number(m[6].replace(':', '').slice(3, 5))) * 60_000;
 }
 
 /** An interval start as a UTC instant, on the hour. A time without a zone is Pacific time, CAISO's operating clock. */
@@ -263,6 +322,8 @@ export class ExtraData {
   async gridPrice(q: { node_or_zone?: unknown; interval_start?: unknown }): Promise<Result> {
     const zone = str(q.node_or_zone);
     if (!zone || zone.length > 80) return err(400, 'node_or_zone is required: a CAISO node or hub, e.g. TH_NP15_GEN-APND, NP15 or SP15');
+    const eu = caisoNode(zone) ? null : euZone(zone);
+    if (eu) return this.euPrice(zone, eu, str(q.interval_start));
     const node = caisoNode(zone);
     if (!node) return err(422, `"${zone}" is not a CAISO pricing node or hub this miner knows; it answers CAISO day-ahead LMPs (NP15, SP15, ZP26, PG&E, SCE, SDG&E or a node id like TH_NP15_GEN-APND)`);
     const asked = str(q.interval_start);
@@ -319,6 +380,59 @@ export class ExtraData {
         confidence: 1,
         explanation: `CAISO OASIS PRC_LMP, market DAM, node ${node}, LMP component, interval ${iso} to ${lmp.end}.${node !== zone.toUpperCase() ? ` "${zone}" read as ${node}.` : ''}${asked ? '' : ' No interval given, so the current hour was used.'}`,
         source: 'https://oasis.caiso.com',
+      },
+    };
+  }
+
+  /** European day-ahead price (Energy-Charts) or the GB market index price (Elexon), in the zone's own currency. */
+  private async euPrice(asked: string, zone: string, when: string): Promise<Result> {
+    const gb = zone === 'GB';
+    const tz = gb ? 'Europe/London' : 'Europe/Berlin';
+    const t = localStart(when, this.now(), tz);
+    if (t === null) return err(400, `interval_start "${when}" is not a date and time (use ISO 8601, e.g. 2026-04-30T14:00:00Z)`);
+    if (t > this.now() + 36 * 3600_000) return err(404, `The ${zone} day-ahead market has not cleared ${new Date(t).toISOString()} yet`);
+    const localDay = new Date(t + tzOffsetMin(t, tz) * 60_000).toISOString().slice(0, 10);
+    let slots = this.cache.get(`eu|${zone}|${localDay}`)?.v as { start: number; price: number }[] | undefined;
+    if (!slots) {
+      try {
+        if (gb) {
+          const from = new Date(t - 2 * 3600_000).toISOString().slice(0, 16) + 'Z';
+          const to = new Date(t + 2 * 3600_000).toISOString().slice(0, 16) + 'Z';
+          const r = await this.raw(`https://data.elexon.co.uk/bmrs/api/v1/balancing/pricing/market-index?from=${from}&to=${to}&dataProviders=APXMIDP`, 'application/json');
+          if (r.status !== 200) return err(503, `Elexon answered HTTP ${r.status}`);
+          slots = ((JSON.parse(r.text) as { data?: { startTime: string; price: number; volume: number }[] }).data ?? []).filter((d) => d.volume > 0).map((d) => ({ start: Date.parse(d.startTime), price: d.price }));
+        } else {
+          const url = `https://api.energy-charts.info/price?bzn=${encodeURIComponent(zone)}&start=${localDay}&end=${localDay}`;
+          let r = await this.raw(url, 'application/json').catch(() => this.raw(url, 'application/json'));
+          if (r.status === 429) {
+            await new Promise((res) => setTimeout(res, 2000));
+            r = await this.raw(`https://api.energy-charts.info/price?bzn=${encodeURIComponent(zone)}&start=${localDay}&end=${localDay}`, 'application/json');
+          }
+          if (r.status !== 200) return err(r.status === 404 ? 404 : 503, `Energy-Charts answered HTTP ${r.status} for ${zone}`);
+          const j = JSON.parse(r.text) as { unix_seconds?: number[]; price?: (number | null)[] };
+          slots = (j.unix_seconds ?? []).map((u, i) => ({ start: u * 1000, price: j.price?.[i] as number })).filter((x) => typeof x.price === 'number');
+          this.cache.set(`eu|${zone}|${localDay}`, { at: this.now(), v: slots });
+        }
+      } catch (e) {
+        return err(503, `${gb ? 'Elexon' : 'Energy-Charts'} is unavailable right now (${(e as Error).message})`);
+      }
+    }
+    const slot = [...slots].sort((a, b) => b.start - a.start).find((x) => x.start <= t);
+    if (!slot) return err(404, `No ${zone} price published for ${new Date(t).toISOString()}`);
+    const gaps = slots.slice(1).map((x, i) => x.start - slots![i]!.start).filter((d) => d > 0);
+    const step = gaps.length ? Math.min(...gaps) : gb ? 1800_000 : 3600_000;
+    const cur = gb ? 'GBP' : 'EUR';
+    const sym = gb ? '£' : '€';
+    const iso = new Date(slot.start).toISOString().replace('.000Z', 'Z');
+    const src = gb ? 'https://bmrs.elexon.co.uk/market-index-prices' : `https://energy-charts.info/charts/price_spot_market/chart.htm?c=${zone}`;
+    return {
+      status: 200,
+      body: {
+        lmp_usd_per_mwh: slot.price, price_per_mwh: slot.price, node_or_zone: zone, market: gb ? 'GB market index (APX, half-hourly)' : 'day-ahead (EPEX/Nord Pool auction)', interval_start: iso, interval_minutes: Math.round(step / 60_000), currency: cur, as_of: this.asOf(),
+        answer: `The ${zone} ${gb ? 'market index' : 'day-ahead'} price for the ${Math.round(step / 60_000)}-minute interval starting ${iso} is ${sym}${slot.price} per MWh.`,
+        confidence: gb ? 0.8 : 0.95,
+        explanation: `${gb ? 'Elexon BMRS market index data (APX provider), the half-hourly GB wholesale reference price' : `Energy-Charts (Fraunhofer ISE) day-ahead auction prices for bidding zone ${zone}, sourced from Bundesnetzagentur / SMARD`}; quoted in ${cur} per MWh as the market publishes it, not converted.${zone !== asked.toUpperCase() ? ` "${asked}" read as ${zone}.` : ''}`,
+        source: src,
       },
     };
   }
@@ -635,9 +749,9 @@ export class ExtraData {
     }
   }
 
-  private async rpc(method: string, params: unknown[]): Promise<string> {
+  private async rpc(method: string, params: unknown[], chain = 'ethereum'): Promise<string> {
     let last = 'no node answered';
-    for (const url of ETH_RPCS) {
+    for (const url of chain === 'ethereum' ? ETH_RPCS : CHAINS.find((c) => c.id === chain)?.rpcs ?? []) {
       try {
         const r = await this.fetchFn(url, { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': UA }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(this.timeoutMs) });
         const j = (await r.json()) as { result?: string; error?: { message?: string } };
@@ -697,19 +811,26 @@ export class ExtraData {
   async reserve(q: { asset?: unknown }): Promise<Result> {
     const asked = str(q.asset);
     if (!asked || asked.length > 120) return err(400, 'asset is required: a tokenized asset symbol or Ethereum contract address, e.g. WBTC, cbBTC, TUSD or stETH');
-    let feeds = this.cache.get('por')?.v as { name: string; proxy: string; decimals: number }[] | undefined;
+    type Feed = { name: string; proxy: string; decimals: number; chain: string };
+    let feeds = this.cache.get('por')?.v as Feed[] | undefined;
     if (!feeds || this.now() - this.cache.get('por')!.at > 6 * 3600_000) {
-      try {
-        const r = await this.raw(POR_DIRECTORY, 'application/json');
-        if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
-        const all = JSON.parse(r.text) as { name?: string; proxyAddress?: string; decimals?: number; docs?: { assetClass?: string; hidden?: boolean } }[];
-        feeds = all
-          .filter((f) => f.proxyAddress && f.name && (/reserve/i.test(f.name) || f.docs?.assetClass === 'Proof of Reserve'))
-          .map((f) => ({ name: f.name!, proxy: f.proxyAddress!, decimals: Number(f.decimals ?? 18) }));
-        this.cache.set('por', { at: this.now(), v: feeds });
-      } catch (e) {
-        return err(503, `The Chainlink feed directory is unavailable right now (${(e as Error).message})`);
-      }
+      const lists = await Promise.all(
+        POR_DIRECTORIES.map(async ([chain, file]) => {
+          try {
+            const r = await this.raw(`https://reference-data-directory.vercel.app/${file}.json`, 'application/json');
+            if (r.status !== 200) return [];
+            const all = JSON.parse(r.text) as { name?: string; proxyAddress?: string; decimals?: number; docs?: { assetClass?: string } }[];
+            return all
+              .filter((f) => f.proxyAddress && f.name && !/staging/i.test(f.name) && (/reserve/i.test(f.name) || f.docs?.assetClass === 'Proof of Reserve'))
+              .map((f) => ({ name: f.name!, proxy: f.proxyAddress!, decimals: Number(f.decimals ?? 18), chain }));
+          } catch {
+            return [];
+          }
+        }),
+      );
+      feeds = lists.flat();
+      if (!feeds.length) return err(503, 'The Chainlink feed directory is unavailable right now');
+      this.cache.set('por', { at: this.now(), v: feeds });
     }
     let want = asked.toLowerCase();
     let via = '';
@@ -728,11 +849,12 @@ export class ExtraData {
     want = reserveKey(want.replace(/\s+/g, ' ').trim());
     want = RESERVE_ALIASES[want] ?? want;
     const scored = feeds.map((f) => ({ f, k: reserveKey(f.name) }));
-    const hit = scored.find((x) => x.k === want) ?? scored.find((x) => x.k.split(' ')[0] === want) ?? scored.find((x) => want.length >= 3 && x.k.includes(want));
-    if (!hit) return err(404, `No Chainlink Proof of Reserve feed on Ethereum covers "${asked}"${via}. Covered: ${[...new Set(scored.map((x) => x.k))].slice(0, 30).join(', ')}`);
+    const hit = scored.find((x) => x.k === want) ?? scored.find((x) => x.k.split(' ')[0] === want) ?? scored.find((x) => want.length >= 3 && x.k.split(' ').includes(want));
+    if (!hit && /^(usdc|eurc)$/.test(want)) return this.circleReserve(want.toUpperCase(), asked);
+    if (!hit) return err(404, `No Chainlink Proof of Reserve feed covers "${asked}"${via}. Covered: ${[...new Set(scored.map((x) => x.k))].slice(0, 40).join(', ')}`);
     let data: string, blockHex: string;
     try {
-      [data, blockHex] = await Promise.all([this.rpc('eth_call', [{ to: hit.f.proxy, data: '0xfeaf968c' }, 'latest']), this.rpc('eth_blockNumber', [])]);
+      [data, blockHex] = await Promise.all([this.rpc('eth_call', [{ to: hit.f.proxy, data: '0xfeaf968c' }, 'latest'], hit.f.chain), this.rpc('eth_blockNumber', [], hit.f.chain)]);
     } catch (e) {
       return err(503, `Could not read the reserve feed from an Ethereum node (${(e as Error).message})`);
     }
@@ -743,15 +865,42 @@ export class ExtraData {
     const micro = Math.round(units * 1e6);
     const block = String(parseInt(blockHex, 16));
     const at = updated ? new Date(updated * 1000).toISOString() : null;
-    const src = `https://data.chain.link/feeds/ethereum/mainnet/${hit.f.proxy}`;
+    const chainName = CHAINS.find((c) => c.id === hit.f.chain)?.name ?? hit.f.chain;
+    const src = `https://data.chain.link/feeds/${hit.f.chain}/mainnet/${hit.f.proxy}`;
     return {
       status: 200,
       body: {
         asset: asked, feed: hit.f.name, attested_reserve: micro, reserve_units: units, block, round_id: word(0).toString(), updated_at: at, feed_address: hit.f.proxy, as_of: this.asOf(),
-        answer: `${hit.f.name}: ${units.toLocaleString('en-US', { maximumFractionDigits: 6 })} attested in reserve, last updated ${at ?? 'unknown'} (read at Ethereum block ${block}).`,
+        answer: `${hit.f.name}: ${units.toLocaleString('en-US', { maximumFractionDigits: 6 })} attested in reserve, last updated ${at ?? 'unknown'} (read at ${chainName} block ${block}).`,
         confidence: 0.9,
-        explanation: `Chainlink Proof of Reserve feed "${hit.f.name}" (${hit.f.proxy})${via}, latestRoundData read at block ${block}; ${hit.f.decimals} decimals, reported in micro-units (×1,000,000).`,
+        explanation: `Chainlink Proof of Reserve feed "${hit.f.name}" on ${chainName} (${hit.f.proxy})${via}, latestRoundData read at block ${block}; ${hit.f.decimals} decimals, reported in micro-units (×1,000,000).`,
         source: src,
+      },
+    };
+  }
+
+  /** USDC and EURC: Circle publishes no on-chain reserve feed; its monthly attestations state reserves cover every token in circulation, which Circle's API reports live. */
+  private async circleReserve(sym: string, asked: string): Promise<Result> {
+    let coins: { symbol: string; name: string; totalAmount: string; chains?: { updateDate?: string }[] }[];
+    try {
+      const r = await this.raw('https://api.circle.com/v1/stablecoins', 'application/json');
+      if (r.status !== 200) return err(503, `Circle answered HTTP ${r.status}`);
+      coins = (JSON.parse(r.text) as { data?: typeof coins }).data ?? [];
+    } catch {
+      return err(503, 'Circle is unavailable right now');
+    }
+    const c = coins.find((x) => x.symbol.toUpperCase() === sym);
+    if (!c) return err(404, `Circle does not list ${sym}`);
+    const units = Number(c.totalAmount);
+    const at = (c.chains ?? []).map((x) => x.updateDate ?? '').sort().pop() || null;
+    return {
+      status: 200,
+      body: {
+        asset: asked, feed: `Circle ${sym} circulation`, attested_reserve: Math.round(units * 1e6), reserve_units: units, block: at ?? 'n/a', updated_at: at, as_of: this.asOf(),
+        answer: `${c.name} (${sym}): ${units.toLocaleString('en-US', { maximumFractionDigits: 2 })} in circulation as of ${at ?? 'now'}; Circle's monthly attestations state reserves are at least equal to circulation, so that is the attested reserve floor. ${sym} has no Chainlink Proof of Reserve feed.`,
+        confidence: 0.6,
+        explanation: `Circle's public stablecoin API (total ${sym} across chains). Circle publishes reserve attestations monthly (circle.com/transparency) rather than an on-chain feed, so this is the issuer-reported circulation that the reserves cover 1:1, not a live reserve reading.`,
+        source: 'https://www.circle.com/transparency',
       },
     };
   }
