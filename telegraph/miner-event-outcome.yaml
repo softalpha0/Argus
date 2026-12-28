@@ -1,0 +1,82 @@
+version: "1"
+kind: miner
+slug: argus-event-outcome
+protocol: generic
+name: Argus Event Outcome Resolver
+description: "Resolves a real-world event (an election, a fixture, a price target, a Fed decision) from the closest Polymarket market and its UMA oracle resolution: yes, no or unresolved, the winner when there is one, and the settlement date, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#rates-and-threat-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [event]
+  properties:
+    event:
+      type: string
+      description: "The event or question to resolve"
+output_schema:
+  type: object
+  properties:
+    event: { type: string }
+    outcome: { type: string }
+    resolved_yes: { type: boolean }
+    winner: { type: [string, "null"] }
+    resolved_at: { type: [string, "null"] }
+    sources: { type: array }
+    market: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /event-outcome
+    external_path: /telegraph/miner/event-outcome
+    method: GET
+    description: "Resolves a real-world event (an election, a fixture, a price target, a Fed decision) from the closest Polymarket market and its UMA oracle resolution: yes, no or unresolved, the winner when there is one, and the settlement date, by Argus (the execution layer for AI trading agents)."
+    intents: [EVENT_OUTCOME_RESOLUTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: event
+            type: string
+            intents: [EVENT_OUTCOME_RESOLUTION_GENERAL]
+            description: "The event or question to resolve"
+intent_mapping:
+  EVENT_OUTCOME_RESOLUTION_GENERAL:
+    endpoint: /event-outcome
+    input:
+      event:
+        from: event
+    output:
+      event:
+        path: event
+      outcome:
+        path: outcome
+      resolved_yes:
+        path: resolved_yes
+      winner:
+        path: winner
+      resolved_at:
+        path: resolved_at
+      sources:
+        path: sources
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - EVENT_OUTCOME_RESOLUTION_GENERAL

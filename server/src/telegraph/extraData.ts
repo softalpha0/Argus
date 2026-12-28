@@ -16,6 +16,14 @@ import { makeRateLimiter } from './miner.js';
 const UA = 'ArgusMiner/1.0 (+https://github.com/softalpha0/Argus)';
 const OASIS = 'https://oasis.caiso.com/oasisapi/SingleZip';
 const FRED = 'https://fred.stlouisfed.org/graph/fredgraph.csv';
+const POLYMARKET = 'https://gamma-api.polymarket.com/public-search';
+const EVENT_STOP = new Set(['will', 'the', 'a', 'an', 'of', 'in', 'on', 'by', 'for', 'to', 'be', 'is', 'was', 'did', 'does', 'do', 'who', 'which', 'what', 'won', 'win', 'wins', 'winner', 'happen', 'happened', 'resolve', 'resolved', 'outcome', 'event', 'and', 'or', 'at', 'it', 'yes', 'no', 'before', 'after']);
+/** The words of an event question that identify it ("Will Donald Trump win the 2024 US election?" -> donald trump 2024 election). */
+export function eventTokens(s: string): string[] {
+  return s.replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/\$?(\d+(?:\.\d+)?)\s*k\b/gi, (_m, n: string) => String(Math.round(Number(n) * 1000))).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((t) => t && !EVENT_STOP.has(t));
+}
+/** Side markets on an event ("who will attend", "goal scorers") that a "who won" question is not about. */
+const SIDE_MARKET = /\b(attend|perform|halftime|commercial|announcer|sing|anthem|mvp|scorers?|goals?|cards?|corners?|assists?|props?|exact score|margin|spread|over\/under|o\/u)\b/i;
 const FEEDS = {
   openphish: 'https://openphish.com/feed.txt',
   phishingArmy: 'https://phishing.army/download/phishing_army_blocklist.txt',
@@ -353,13 +361,118 @@ export class ExtraData {
     return {
       status: 200,
       body: {
-        url, host, safe, verdict: safe ? 'no threat listed' : 'unsafe', reasons, as_of: this.asOf(),
+        url, host, safe, verdict: safe ? 'no threat listed' : 'unsafe', reasons, detections: reasons.length, url_verdict: safe ? 'Safe' : 'Malicious', as_of: this.asOf(),
         answer: safe
           ? `${url} is not listed as phishing or malware in OpenPhish, Phishing Army or URLhaus (malware-filter), so it is treated as safe to visit.`
           : `${url} is NOT safe: ${reasons.join('; ')}.`,
         confidence: safe ? 0.75 : 0.95,
         explanation: `Checked ${host} and its parent domains against the OpenPhish feed, the Phishing Army blocklist and the URLhaus online malware domains list (refreshed hourly). A URL on none of them is treated as safe; these lists do not prove a page is harmless.`,
         source: 'https://openphish.com, https://phishing.army, https://urlhaus.abuse.ch',
+      },
+    };
+  }
+
+  // ---- EVENT_OUTCOME_RESOLUTION_GENERAL ----
+  async eventOutcome(q: { event?: unknown }): Promise<Result> {
+    const event = str(q.event);
+    if (!event || event.length > 300) return err(400, 'event is required: the event or question to resolve, e.g. "Will Donald Trump win the 2024 US Presidential Election?"');
+    const want = eventTokens(event);
+    if (!want.length) return err(400, `"${event}" names no event`);
+    type M = { question: string; outcomes?: string; outcomePrices?: string; closed?: boolean; umaResolutionStatus?: string; closedTime?: string; endDate?: string; groupItemTitle?: string; slug?: string };
+    type E = { title: string; slug: string; closed?: boolean; endDate?: string; markets?: M[] };
+    const events: E[] = [];
+    const short = want.join(' ');
+    try {
+      for (const qs of [...new Set([event.replace(/[?]/g, ''), short])]) {
+        for (const status of ['closed', 'active']) {
+          const r = await this.raw(`${POLYMARKET}?q=${encodeURIComponent(qs)}&limit_per_type=10&events_status=${status}`, 'application/json');
+          if (r.status !== 200) continue;
+          const list = (JSON.parse(r.text) as { events?: E[] }).events ?? [];
+          for (const e of list) if (!events.some((x) => x.slug === e.slug)) events.push(e);
+        }
+      }
+    } catch {
+      return err(503, 'Polymarket is unavailable right now');
+    }
+    // Score every market by how many of the question's words it holds (and how few others), plus its event's title.
+    const years = want.filter((w) => /^(19|20)\d{2}$/.test(w));
+    const asksWho = /^\s*(who|which)\b/i.test(event);
+    const score = (text: string, ctxYears: string[] = []) => {
+      const have = new Set(eventTokens(text));
+      const hit = want.filter((w) => have.has(w)).length;
+      let sc = hit / want.length - 0.02 * Math.max(0, have.size - hit);
+      // A year in the question must be the market's year: "Fed cut in December 2024" is not the 2026 market.
+      const theirs = [...new Set([...[...have].filter((w) => /^(19|20)\d{2}$/.test(w)), ...ctxYears])];
+      if (years.length && theirs.length && !years.some((y) => theirs.includes(y))) sc -= 1;
+      // Other numbers in the question (a price target, a seat count) must appear too.
+      if (want.some((w) => /^\d+$/.test(w) && !/^(19|20)\d{2}$/.test(w) && !have.has(w))) sc -= 0.5;
+      // "Who won X" is about the winner, not side markets on the same event (who attends, who performs).
+      if (asksWho && SIDE_MARKET.test(text) && !SIDE_MARKET.test(event)) sc -= 0.5;
+      if (asksWho && /\b(champion|winner|win|wins)\b/i.test(text)) sc += 0.1;
+      return sc;
+    };
+    let best: { e: E; m: M; s: number } | null = null;
+    let bestEvent: { e: E; s: number } | null = null;
+    const yearsOf = (...xs: (string | undefined)[]) => [...new Set(xs.flatMap((x) => (x ?? '').match(/\b(19|20)\d{2}\b/g) ?? []))];
+    for (const e of events) {
+      const ms = e.markets ?? [];
+      // For "who won", an event holding the candidates (several markets, or one market whose outcomes are the names) is the one to read.
+      const multi = ms.length > 1 || (ms.length === 1 && !/yes/i.test(ms[0]!.outcomes ?? ''));
+      const es = score(e.title, yearsOf(e.endDate?.slice(0, 4), e.title)) + (asksWho && !multi ? -0.5 : 0);
+      if (!bestEvent || es > bestEvent.s) bestEvent = { e, s: es };
+      for (const m of ms) {
+        const ctx = yearsOf(m.question, e.title, m.groupItemTitle, (m.endDate ?? e.endDate)?.slice(0, 4));
+        const s0 = Math.max(score(m.question, ctx), 0.9 * score(`${e.title} ${m.groupItemTitle ?? ''}`, ctx));
+        if (!best || s0 > best.s) best = { e, m, s: s0 };
+      }
+    }
+    const parse = (m: M) => {
+      const outs = JSON.parse(m.outcomes ?? '[]') as string[];
+      const px = (JSON.parse(m.outcomePrices ?? '[]') as string[]).map(Number);
+      const resolved = m.umaResolutionStatus === 'resolved' || (!!m.closed && px.some((p) => p === 1));
+      const yesIdx = outs.findIndex((o) => /^yes$/i.test(o));
+      return { outs, px, resolved, yes: yesIdx >= 0 ? px[yesIdx] === 1 : null, yesPx: yesIdx >= 0 ? px[yesIdx] : null, winnerIdx: px.findIndex((p) => p === 1) };
+    };
+    // "Who won X": the market in the best event that resolved Yes names the winner.
+    if (asksWho && bestEvent && bestEvent.s >= 0.5) {
+      const e = bestEvent.e;
+      const ms = e.markets ?? [];
+      const w = ms.find((m) => parse(m).resolved && parse(m).yes === true);
+      const named = ms.find((m) => parse(m).resolved && parse(m).yes === null && parse(m).winnerIdx >= 0);
+      const done = ms.length > 0 && ms.every((m) => parse(m).resolved);
+      const name = w ? w.groupItemTitle || w.question : named ? parse(named).outs[parse(named).winnerIdx]! : null;
+      const at0 = (w ?? named)?.closedTime;
+      const at = at0 ? String(at0).slice(0, 10) : null;
+      return {
+        status: 200,
+        body: {
+          event, outcome: name ? 'yes' : done ? 'no' : 'unresolved', resolved_yes: !!name, winner: name, resolved_at: at, sources: [`https://polymarket.com/event/${e.slug}`], market: e.title, as_of: this.asOf(),
+          answer: name ? `${e.title}: ${name} won (resolved on Polymarket${at ? ` ${at}` : ''}).` : `${e.title} has not resolved yet on Polymarket.`,
+          confidence: name ? 0.9 : 0.6,
+          explanation: `Polymarket event "${e.title}" (${(e.markets ?? []).length} markets); the winner is the market that resolved Yes through UMA's oracle.`,
+          source: `https://polymarket.com/event/${e.slug}`,
+        },
+      };
+    }
+    if (!best || best.s < 0.5) return err(404, `No prediction market on Polymarket matches "${event}" closely enough to resolve it`);
+    const { e, m } = best;
+    const p = parse(m);
+    const at = m.closedTime ? String(m.closedTime).slice(0, 10) : null;
+    const winner = p.resolved && p.yes === null && p.winnerIdx >= 0 ? p.outs[p.winnerIdx]! : p.resolved && p.yes ? m.groupItemTitle || null : null;
+    const outcome = !p.resolved ? 'unresolved' : p.yes === null ? (winner ? 'yes' : 'unresolved') : p.yes ? 'yes' : 'no';
+    const url = `https://polymarket.com/event/${e.slug}`;
+    return {
+      status: 200,
+      body: {
+        event, outcome, resolved_yes: outcome === 'yes', winner, resolved_at: p.resolved ? at : null, sources: [url], market: m.question, as_of: this.asOf(),
+        answer: !p.resolved
+          ? `"${m.question}" has not resolved yet; Polymarket prices it at ${p.yesPx !== null ? `${Math.round((p.yesPx ?? 0) * 100)}% Yes` : p.outs.map((o, i) => `${o} ${Math.round((p.px[i] ?? 0) * 100)}%`).join(', ')}.`
+          : p.yes === null
+            ? `"${m.question}" resolved to ${winner} on Polymarket${at ? ` (${at})` : ''}.`
+            : `"${m.question}" resolved ${p.yes ? 'YES' : 'NO'} on Polymarket${at ? ` (${at})` : ''}.`,
+        confidence: p.resolved ? (best.s >= 0.8 ? 0.95 : 0.8) : 0.6,
+        explanation: `Closest Polymarket market to the question: "${m.question}" in event "${e.title}" (word match ${Math.round(best.s * 100)}%). Resolution comes from UMA's optimistic oracle; a final price of 1 marks the winning outcome.`,
+        source: url,
       },
     };
   }
@@ -450,7 +563,7 @@ export class ExtraData {
   }
 }
 
-export const EXTRA_DATA_YAMLS = ['miner-grid-price.yaml', 'miner-loan-rate.yaml', 'miner-url-scan.yaml', 'miner-threat-intel.yaml'] as const;
+export const EXTRA_DATA_YAMLS = ['miner-grid-price.yaml', 'miner-loan-rate.yaml', 'miner-url-scan.yaml', 'miner-threat-intel.yaml', 'miner-url-safe.yaml', 'miner-event-outcome.yaml'] as const;
 
 export function loadExtraDataYamls(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -485,11 +598,12 @@ export function registerExtraDataMiners(
   route('/telegraph/miner/grid-price', (q) => p.gridPrice({ node_or_zone: pick(q, 'node_or_zone', 'node', 'zone', 'hub'), interval_start: pick(q, 'interval_start', 'start', 'time') }));
   route('/telegraph/miner/loan-rate', (q) => p.loanRate({ rate: pick(q, 'rate', 'query', 'name') }));
   route('/telegraph/miner/url-scan', (q) => p.urlScan({ url: pick(q, 'url', 'link') }));
+  route('/telegraph/miner/event-outcome', (q) => p.eventOutcome({ event: pick(q, 'event', 'question', 'query') }));
   route('/telegraph/miner/threat-intel', (q) => p.threatIntel({ indicator: pick(q, 'indicator', 'ioc', 'ip', 'domain') }));
 
   app.get('/telegraph/miner/extra-data/health', async () => ({
     ok: true,
-    intents: ['GRID_POWER_PRICE_GENERAL', 'LOAN_INTEREST_RATE_QUOTE_GENERAL', 'URL_SCAN_VERDICT', 'THREAT_INTELLIGENCE_INDICATOR'],
+    intents: ['GRID_POWER_PRICE_GENERAL', 'LOAN_INTEREST_RATE_QUOTE_GENERAL', 'URL_SCAN_VERDICT', 'URL_SAFE_GENERAL', 'THREAT_INTELLIGENCE_INDICATOR', 'EVENT_OUTCOME_RESOLUTION_GENERAL'],
     auth: 'none',
   }));
 

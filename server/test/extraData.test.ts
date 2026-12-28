@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ExtraData, caisoNode, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
+import { ExtraData, caisoNode, eventTokens, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
 
 const NOW = Date.parse('2026-12-28T20:00:00Z');
 type Out = string | Uint8Array | { status: number; body: string } | undefined;
@@ -119,5 +119,46 @@ describe('url and threat checks', () => {
     expect((await x.threatIntel({ indicator: 'CVE-2021-44228' })).body).toMatchObject({ malicious: true, type: 'cve' });
     expect((await x.threatIntel({ indicator: 'CVE-2020-00001' })).body).toMatchObject({ malicious: false });
     expect((await x.threatIntel({ indicator: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' })).status).toBe(422);
+  });
+});
+
+describe('event outcome', () => {
+  const mk = (question: string, prices: [string, string], extra: Record<string, unknown> = {}) => ({ question, outcomes: '["Yes", "No"]', outcomePrices: JSON.stringify(prices), closed: true, umaResolutionStatus: 'resolved', closedTime: '2024-11-06 15:17:41+00', ...extra });
+  const pm = (u: string): Out => {
+    if (!u.includes('gamma-api')) return undefined;
+    if (u.includes('events_status=active')) return JSON.stringify({ events: [] });
+    return JSON.stringify({ events: [
+      { title: 'Presidential Election Winner 2024', slug: 'presidential-election-winner-2024', endDate: '2024-11-05T12:00:00Z', markets: [
+        mk('Will Donald Trump win the 2024 US Presidential Election?', ['1', '0'], { groupItemTitle: 'Donald Trump' }),
+        mk('Will Kamala Harris win the 2024 US Presidential Election?', ['0', '1'], { groupItemTitle: 'Kamala Harris' }),
+      ] },
+      { title: 'French Presidential Election 2022', slug: 'fr-2022', endDate: '2022-04-24T12:00:00Z', markets: [mk('Will Emmanuel Macron win the 2022 French presidential election?', ['1', '0'])] },
+      { title: 'Super Bowl LIX Winner', slug: 'sb-lix', endDate: '2025-02-16T12:00:00Z', markets: [{ question: 'Super Bowl LIX Winner', outcomes: '["Chiefs", "Eagles"]', outcomePrices: '["0", "1"]', closed: true, umaResolutionStatus: 'resolved', closedTime: '2025-02-10' }] },
+      { title: 'Who will attend Super Bowl LIX?', slug: 'sb-attend', endDate: '2025-02-16T12:00:00Z', markets: [mk('Will Taylor Swift attend Super Bowl LIX?', ['1', '0'], { groupItemTitle: 'Taylor Swift' }), mk('Will Jay-Z attend Super Bowl LIX?', ['0', '1'], { groupItemTitle: 'Jay-Z' })] },
+    ] });
+  };
+  it('tokenizes numbers whole', () => {
+    expect(eventTokens('Will Bitcoin reach $100,000 in 2024?')).toEqual(['bitcoin', 'reach', '100000', '2024']);
+    expect(eventTokens('BTC above 150k')).toEqual(['btc', 'above', '150000']);
+  });
+  it('resolves yes/no markets and who-won events', async () => {
+    const x = xd(pm);
+    expect((await x.eventOutcome({ event: 'Will Donald Trump win the 2024 US Presidential Election?' })).body).toMatchObject({ outcome: 'yes', resolved_yes: true });
+    expect((await x.eventOutcome({ event: 'Did Kamala Harris win the 2024 presidential election?' })).body).toMatchObject({ outcome: 'no', resolved_yes: false });
+    expect((await x.eventOutcome({ event: 'Who won the 2024 US presidential election?' })).body).toMatchObject({ winner: 'Donald Trump', resolved_yes: true });
+    expect((await x.eventOutcome({ event: 'Who won Super Bowl LIX?' })).body).toMatchObject({ winner: 'Eagles' });
+  });
+  it('does not take another year or an unrelated market', async () => {
+    const x = xd(pm);
+    expect((await x.eventOutcome({ event: 'Who won the 2028 US presidential election?' })).status).toBe(404);
+    expect((await x.eventOutcome({ event: 'Will it rain in Lagos tomorrow?' })).status).toBe(404);
+  });
+});
+
+describe('url threat feed fields', () => {
+  it('counts detections', async () => {
+    const x = xd((u) => (u.includes('phishing.army') ? 'bad-bank.example\n' : u.includes('urlhaus') ? 'bad-bank.example\n' : u.includes('openphish') ? '' : undefined));
+    expect((await x.urlScan({ url: 'http://bad-bank.example/login' })).body).toMatchObject({ detections: 2, url_verdict: 'Malicious' });
+    expect((await x.urlScan({ url: 'https://wikipedia.org' })).body).toMatchObject({ detections: 0, url_verdict: 'Safe' });
   });
 });

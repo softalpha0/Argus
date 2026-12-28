@@ -482,9 +482,28 @@ export class BusinessData {
       },
     };
   }
+
+  /** NEWS_SEARCH_GENERAL: the same Google News search, answered as the latest coverage with a short brief. */
+  async newsSearch(q: { query?: unknown }): Promise<Result> {
+    const r = await this.headlines({ topic: q.query });
+    if (r.status !== 200) return r;
+    const b = r.body as { topic: string; headlines: string[]; urls: string[]; sources: string[]; published: string[]; window: string; count: number };
+    const top = b.headlines[0] ?? '';
+    const brief = (top.length <= 80 ? top : `${top.slice(0, 77).replace(/\s+\S*$/, '')}...`) || `No recent news on ${b.topic}`;
+    const lines = b.headlines.slice(0, 5).map((h, i) => `"${h}" (${b.sources[i] || 'unknown source'}, ${String(b.published[i] ?? '').slice(0, 10)})`);
+    return {
+      status: 200,
+      body: {
+        query: b.topic, answer: `Latest news on ${b.topic} (${b.window}): ${lines.join('; ')}.`, result_count: b.count, sources: b.urls, publishers: b.sources, brief, headlines: b.headlines, window: b.window,
+        as_of: new Date(this.now()).toISOString(), confidence: 0.85,
+        explanation: `Google News search for "${b.topic}" over the ${b.window}, newest first; ${b.count} articles from ${new Set(b.sources.filter(Boolean)).size} publishers.`,
+        source: 'Google News',
+      },
+    };
+  }
 }
 
-export const BUSINESS_DATA_YAMLS = ['miner-card-bin.yaml', 'miner-vat-check.yaml', 'miner-route-eta.yaml', 'miner-headlines.yaml'] as const;
+export const BUSINESS_DATA_YAMLS = ['miner-card-bin.yaml', 'miner-vat-check.yaml', 'miner-route-eta.yaml', 'miner-headlines.yaml', 'miner-news-search.yaml'] as const;
 
 export function loadBusinessDataYamls(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -521,11 +540,12 @@ export function registerBusinessDataMiners(
   route('/telegraph/miner/card-bin', (q) => p.cardBin({ bin: pick(q, 'bin', 'card', 'iin') }), redactBin);
   route('/telegraph/miner/vat-check', (q) => p.vatCheck({ vendor: pick(q, 'vendor', 'company', 'name'), vat_number: pick(q, 'vat_number', 'vat', 'tax_id'), country: pick(q, 'country') }));
   route('/telegraph/miner/route-eta', (q) => p.routeEta({ origin: pick(q, 'origin', 'from', 'start'), destination: pick(q, 'destination', 'to', 'end') }));
+  route('/telegraph/miner/news-search', (q) => p.newsSearch({ query: pick(q, 'query', 'topic', 'q') }));
   route('/telegraph/miner/headlines', (q) => p.headlines({ topic: pick(q, 'topic', 'query', 'region') }));
 
   app.get('/telegraph/miner/business-data/health', async () => ({
     ok: true,
-    intents: ['PAYMENT_METHOD_VERIFY_GENERAL', 'VENDOR_VERIFY_GENERAL', 'ROUTE_ETA_GENERAL', 'NEWS_HEADLINES_GENERAL'],
+    intents: ['PAYMENT_METHOD_VERIFY_GENERAL', 'VENDOR_VERIFY_GENERAL', 'ROUTE_ETA_GENERAL', 'NEWS_HEADLINES_GENERAL', 'NEWS_SEARCH_GENERAL'],
     auth: 'none',
   }));
 

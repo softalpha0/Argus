@@ -680,7 +680,7 @@ Live check on 28 Dec 2026:
 
 ## Rates and threat miners
 
-Four more keyless miners on the same server, for intents a fact-checking model grades, so each answer is one sentence that holds the figure and names the source:
+Seven more keyless miners on the same server, for intents a fact-checking model grades, so each answer is one sentence that holds the figure and names the source:
 
 | Intent | Endpoint | YAML | Answer and sources |
 |---|---|---|---|
@@ -688,12 +688,16 @@ Four more keyless miners on the same server, for intents a fact-checking model g
 | `LOAN_INTEREST_RATE_QUOTE_GENERAL` | `GET /telegraph/miner/loan-rate?rate=30-year fixed mortgage` | [`miner-loan-rate.yaml`](telegraph/miner-loan-rate.yaml) | `rate_pct`, the latest published value from FRED: Freddie Mac mortgage averages, jumbo/FHA/VA rates, prime, fed funds, SOFR, IORB, Treasury yields, card, auto and personal loan rates, ECB rates |
 | `URL_SCAN_VERDICT` | `GET /telegraph/miner/url-scan?url=https://example.com` | [`miner-url-scan.yaml`](telegraph/miner-url-scan.yaml) | `safe`, from the OpenPhish feed, the Phishing Army blocklist and URLhaus online malware domains. A URL on none of them is called safe, which these lists can't prove, so confidence is lower |
 | `THREAT_INTELLIGENCE_INDICATOR` | `GET /telegraph/miner/threat-intel?indicator=CVE-2021-44228` | [`miner-threat-intel.yaml`](telegraph/miner-threat-intel.yaml) | `malicious`: IPs against IPsum (3+ blocklists), Spamhaus DROP and Tor exits; domains against the phishing and malware lists; CVEs against CISA's Known Exploited Vulnerabilities. File hashes and actor names are refused |
+| `URL_SAFE_GENERAL` | `GET /telegraph/miner/url-scan?url=https://example.com` | [`miner-url-safe.yaml`](telegraph/miner-url-safe.yaml) | `detections`, the number of those threat feeds that list the URL or its domain, and a `Safe` or `Malicious` verdict |
+| `EVENT_OUTCOME_RESOLUTION_GENERAL` | `GET /telegraph/miner/event-outcome?event=Who won Super Bowl LIX?` | [`miner-event-outcome.yaml`](telegraph/miner-event-outcome.yaml) | `resolved_yes`, the outcome and the winner, from the closest Polymarket market and its UMA oracle resolution. A year or number in the question must match the market's; with no close market the miner says so rather than guess |
+| `NEWS_SEARCH_GENERAL` | `GET /telegraph/miner/news-search?query=Federal Reserve` | [`miner-news-search.yaml`](telegraph/miner-news-search.yaml) | the latest coverage from Google News, the source count, links and a one-line brief (at most 80 characters) |
 
 Live check on 28 Dec 2026:
 - **Grid price:** NP15 at 10:00 PST on 28 Dec $43.19/MWh; SP15 at 09:00 PST on 27 Dec −$6.50/MWh.
 - **Rates:** 30-year mortgage 7.21% (24 Dec), SOFR 4.22%, 10-year Treasury 5.02%, ECB deposit rate 2.75%.
 - **URL safety:** Google's Safe Browsing test page is unsafe; google.com is safe.
 - **Threats:** CVE-2021-44228 (Log4Shell) exploited; 8.8.8.8 clean; a Tor exit on 2 blocklists is reported as a Tor exit, not as malicious.
+- **Event outcomes:** "Who won the 2024 US presidential election?" Donald Trump; "Who won Super Bowl LIX?" Eagles; "Did Joe Biden win the 2024 presidential election?" no.
 
 **Registration:** not registered yet.
 

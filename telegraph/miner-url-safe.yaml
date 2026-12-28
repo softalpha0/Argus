@@ -1,0 +1,74 @@
+version: "1"
+kind: miner
+slug: argus-url-safe
+protocol: generic
+name: Argus URL Threat Feed Check
+description: "Whether a URL or domain is listed as malicious across live threat feeds (OpenPhish, Phishing Army, URLhaus online malware domains), with the number of feeds flagging it and a Safe or Malicious verdict, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#rates-and-threat-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 900
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [url]
+  properties:
+    url:
+      type: string
+      description: "The URL"
+output_schema:
+  type: object
+  properties:
+    url: { type: string }
+    url_verdict: { type: string }
+    detections: { type: number }
+    answer: { type: string }
+    safe: { type: boolean }
+    reasons: { type: array }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /url-safe
+    external_path: /telegraph/miner/url-scan
+    method: GET
+    description: "Whether a URL or domain is listed as malicious across live threat feeds (OpenPhish, Phishing Army, URLhaus online malware domains), with the number of feeds flagging it and a Safe or Malicious verdict, by Argus (the execution layer for AI trading agents)."
+    intents: [URL_SAFE_GENERAL]
+    params:
+      query:
+        required:
+          - name: url
+            type: string
+            intents: [URL_SAFE_GENERAL]
+            description: "The URL"
+intent_mapping:
+  URL_SAFE_GENERAL:
+    endpoint: /url-safe
+    input:
+      url:
+        from: url
+    output:
+      url:
+        path: url
+      verdict:
+        path: url_verdict
+      detections:
+        path: detections
+      summary:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - URL_SAFE_GENERAL

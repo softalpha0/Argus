@@ -168,6 +168,12 @@ describe('headlines', () => {
     expect(r.body).toMatchObject({ count: 2 });
     expect(String(r.body.window)).toContain('most recent');
   });
+  it('answers a news search with a short brief', async () => {
+    const r = await bd(() => rss(4)).newsSearch({ query: 'bitcoin' });
+    expect(r.body).toMatchObject({ result_count: 4 });
+    expect(String(r.body.brief).length).toBeLessThanOrEqual(80);
+    expect((r.body.sources as string[]).length).toBe(4);
+  });
   it('404s with no news', async () => {
     expect((await bd(() => rss(0)).headlines({ topic: 'zzzz' })).status).toBe(404);
   });
