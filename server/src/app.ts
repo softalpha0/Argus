@@ -43,6 +43,7 @@ import { ExtraData, loadExtraDataYamls, registerExtraDataMiners } from './telegr
 import { OpsData, loadOpsDataYamls, registerOpsDataMiners } from './telegraph/opsData.js';
 import { SecData, loadSecDataYamls, registerSecDataMiners } from './telegraph/secData.js';
 import { TextData, loadTextDataYamls, registerTextDataMiners } from './telegraph/textData.js';
+import { KnowledgeData, loadKnowledgeDataYamls, registerKnowledgeDataMiners } from './telegraph/knowledgeData.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -86,6 +87,7 @@ export interface AppDeps {
   opsData?: OpsData;
   secData?: SecData;
   textData?: TextData;
+  knowledgeData?: KnowledgeData;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -280,6 +282,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     // Translation (MyMemory, Google Translate) and sentiment (AFINN word list).
     registerTextDataMiners(app, opts.textData ?? new TextData(), {
       yamls: loadTextDataYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    // Questions about Telegraph, answered by quoting Telegraph's own docs.
+    registerKnowledgeDataMiners(app, opts.knowledgeData ?? new KnowledgeData(), {
+      yamls: loadKnowledgeDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
   }

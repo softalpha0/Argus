@@ -744,6 +744,16 @@ Live check on 29 Dec 2026: "Please send the invoice by Friday." into Japanese is
 
 Registration: not registered yet.
 
+## Telegraph knowledge miner
+
+`TELEGRAPH_KNOWLEDGE_GENERAL`: `GET /telegraph/miner/telegraph-knowledge?question=How does miner validation work?` ([`miner-telegraph-knowledge.yaml`](telegraph/miner-telegraph-knowledge.yaml), [`server/src/telegraph/knowledgeData.ts`](server/src/telegraph/knowledgeData.ts)).
+
+It answers questions about Telegraph by quoting Telegraph's own documentation. The docs at anjoman.ai/docs (44 pages), the Telegraph guide and the main site's "why", "earn" and whitepaper pages are fetched every 12 hours and split into about 490 sections by heading. The sections are ranked against the question with BM25, and the sentences that best match it are quoted with links to their pages. Navigation, link stubs and code samples are filtered out. Nothing is generated, so an answer is only as good as the docs: Alexandria is barely described there, and the Explorer not at all. A question that isn't about Telegraph (`knowledge_topic: general`) gets the opening of the best-matching Wikipedia article.
+
+Live check on 29 Dec 2026: "What is the native token of Telegraph?" gives "MACHINA is the native token of the Telegraph protocol" from the tokenomics page; "What is the bond required to register a miner?" quotes "$1 for the first, $0.10 each up to 9, then $0.07 each" from the registration page.
+
+Registration: not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.
