@@ -668,8 +668,7 @@ Live check on 28 Dec 2026:
 **Registration.** 28 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`:
 - `7540` news headlines: passed (3 of 3 graded good)
 - `7539` driving ETA: **live** after a resubmit. The first test failed on "Banff Townsite" and "Zocalo to Chapultepec Park" (read as two towns 400 km apart); unindexed words are now dropped and ambiguous names resolve to nearby places
-- `7536` card BIN: queued for testing
-- `7537` VAT check: queued for testing
+- `7536` card BIN and `7537` VAT check: **live** (activated on 29 Dec)
 
 
 ## Rates and threat miners
@@ -697,11 +696,11 @@ Live check on 28 Dec 2026:
 
 **Registration.** 28 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`:
 - `7573` interest rates, `7574` URL scan, `7578` URL threat feeds: **live**
-- `7575` threat intelligence, `7583` malware hash: queued for testing
-- `7572` grid price: rejected. The test asked for European zones (GB, DE-LU, Switzerland) and CAISO OASIS throttled parallel requests; European day-ahead prices (Energy-Charts) and GB (Elexon) were added and OASIS now fetches a day at a time with retries. To be resubmitted
+- `7575` threat intelligence (4 of 4 passed), `7583` malware hash (2 of 2): **live**
+- `7572` grid price: **live** after a resubmit (4 of 4 graded good). The first test asked for European zones (GB, DE-LU, Switzerland) and CAISO OASIS throttled parallel requests; European day-ahead prices (Energy-Charts) and GB (Elexon) were added and OASIS now fetches a day at a time with retries
 - `7576` event outcome: rejected. Most questions weren't prediction markets (a Fed rate level on a date, a Ligue 1 fixture, the 2020 World Series); FRED, ESPN and Wikidata were added. To be resubmitted
 - `7577` news search: rejected (2 of 5 graded good). It searched only the last 24 hours, so "2024 Hualien earthquake" got unrelated news; it now ranks by relevance. To be resubmitted
-- `7584` proof of reserve: rejected. The test asked for USDC and BAUSD, which have no Chainlink feed on Ethereum; feeds on six more chains and Circle's USDC/EURC figures were added. To be resubmitted
+- `7584` proof of reserve: rejected twice. The first test asked for USDC and BAUSD, which have no Chainlink feed on Ethereum; feeds on six more chains and Circle's USDC/EURC figures were added. The retest on 29 Dec answered 0 of 4, so it asked for assets that still have no feed; being diagnosed from the server logs
 
 ## Operations miners
 
@@ -727,7 +726,7 @@ Live check on 29 Dec 2026:
 - **Triage:** CVE-2021-44228 scores 10, EPSS 100%, on CISA's list; CVE-2023-4863 scores 8.8, also exploited.
 - **Review:** lodash 4.17.20 is Insecure with 4 advisories; Django 3.2 Insecure with 44; express 4.17.1 Needs changes with 2; serde 1.0.200 Secure; log4j-core 2.14.1 Insecure with 8, Log4Shell among them.
 
-Registration: registered on 29 Dec 2026, waiting for Telegraph's test.
+**Registration.** 29 Dec 2026: `7598` CVE triage **live** (3 of 3 passed). `7599` security review rejected: it answered 1 of 5, so most questions weren't package releases or websites; being diagnosed from the server logs.
 
 ## Text miners
 
@@ -742,7 +741,7 @@ Texts sent to these two are never logged, only their length.
 
 Live check on 29 Dec 2026: "Please send the invoice by Friday." into Japanese is 金曜日までに請求書を送ってください。; "Wo ist der Bahnhof?" is detected as German. "The service was not good at all" is Negative; "The package arrived on Tuesday" Neutral.
 
-Registration: not registered yet.
+**Registration.** 29 Dec 2026: `7645` translation **live** (5 of 5 passed). `7648` sentiment rejected: it answered 5 of 5 but only 1 was graded good, which is the limit of word-list scoring against a model's reading. Left as is.
 
 ## Telegraph knowledge miner
 
@@ -752,7 +751,7 @@ It answers questions about Telegraph by quoting Telegraph's own documentation. T
 
 Live check on 29 Dec 2026: "What is the native token of Telegraph?" gives "MACHINA is the native token of the Telegraph protocol" from the tokenomics page; "What is the bond required to register a miner?" quotes "$1 for the first, $0.10 each up to 9, then $0.07 each" from the registration page.
 
-Registration: not registered yet.
+**Registration.** 29 Dec 2026 as `7653`: rejected, 5 of 5 answered and 1 graded good. Quoting the docs isn't enough for most of the test's questions.
 
 ## Trading miners
 
@@ -762,7 +761,7 @@ Two more miners that fit what Argus does ([`server/src/telegraph/routeData.ts`](
 
 **Wash trading, `WASH_TRADING_DETECTION_GENERAL`:** `GET /telegraph/miner/wash-trading?subject=PEPE` ([`miner-wash-trading.yaml`](telegraph/miner-wash-trading.yaml)). The subject (symbol, pair or address) is matched to its deepest pool on GeckoTerminal; ranking by volume would pick exactly the pools that wash trading inflates. Argus reads the pool's last 300 trades and groups them by the wallet that sent each one. `wash_volume_pct` is the volume that went round trip, twice the smaller of each wallet's buys and sells. The signals also count same-block buy and sell pairs and the share of volume from the 5 busiest wallets. Arbitrage bots round-trip in every busy pool, so the thresholds are high: at least 50% round trips, or 35% with the top 5 wallets above 60%, for "likely". The summary says when bots could explain the pattern. It's a heuristic on public trades, not proof of intent.
 
-Registration: not registered yet.
+**Registration.** 29 Dec 2026: `7654` best route rejected (answered 1 of 5) and `7655` wash trading rejected (answered 3 of 5, 1 graded good). Both answer on the live site, so the failed questions are being read from the server logs.
 
 ## Research miner
 
@@ -770,7 +769,7 @@ Registration: not registered yet.
 
 The answer quotes sources instead of writing new text. Argus searches Wikipedia on the question's subject words, ranks articles whose titles name the subject first, and reads the full text of the top three. It also reads the abstracts of the five most relevant papers on OpenAlex. The answer opens with the subject article's first two sentences, adds the sentences anywhere that share the most question words, and ends with at most one paper finding ("found", "suggests", ...). All sources are listed. When the answer sits under a different topic than the question's words (for example "Why is the sky blue?", which needs Rayleigh scattering), it misses.
 
-Registration: not registered yet.
+**Registration.** 29 Dec 2026 as `7656`: rejected, 2 of 5 answered, both graded good. The other three found no matching sentence; being diagnosed from the server logs.
 
 ## Run it yourself
 
