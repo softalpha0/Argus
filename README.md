@@ -727,6 +727,21 @@ Live check on 29 Dec 2026:
 - **Triage:** CVE-2021-44228 scores 10, EPSS 100%, on CISA's list; CVE-2023-4863 scores 8.8, also exploited.
 - **Review:** lodash 4.17.20 is Insecure with 4 advisories; Django 3.2 Insecure with 44; express 4.17.1 Needs changes with 2; serde 1.0.200 Secure; log4j-core 2.14.1 Insecure with 8, Log4Shell among them.
 
+Registration: registered on 29 Dec 2026, waiting for Telegraph's test.
+
+## Text miners
+
+Two keyless miners that don't use an AI model ([`server/src/telegraph/textData.ts`](server/src/telegraph/textData.ts)):
+
+| Intent | Endpoint | YAML | Answer |
+|---|---|---|---|
+| `LANGUAGE_TRANSLATION_GENERAL` | `GET /telegraph/miner/translate?text=Where is the station?&target_language=French` | [`miner-translate.yaml`](telegraph/miner-translate.yaml) | `translation`, with the source language detected. MyMemory (translated.net) first; Google Translate's public endpoint when MyMemory has no good match, the text is over 480 bytes, or its free daily quota is spent. About 70 languages, named in English or by ISO code |
+| `SENTIMENT_ANALYSIS_GENERAL` | `GET /telegraph/miner/sentiment?text=The food was great but the waiter was rude` | [`miner-sentiment.yaml`](telegraph/miner-sentiment.yaml) | `sentiment` (Positive, Negative, Neutral, Mixed), `score` from -1 to 1 and the words behind it, from the AFINN-165 word list with negation ("not good" counts as negative) and the clause after "but" weighted above the one before. Word-list scoring misses sarcasm and context a model would catch |
+
+Texts sent to these two are never logged, only their length.
+
+Live check on 29 Dec 2026: "Please send the invoice by Friday." into Japanese is 金曜日までに請求書を送ってください。; "Wo ist der Bahnhof?" is detected as German. "The service was not good at all" is Negative; "The package arrived on Tuesday" Neutral.
+
 Registration: not registered yet.
 
 ## Run it yourself

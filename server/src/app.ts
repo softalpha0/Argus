@@ -42,6 +42,7 @@ import { BusinessData, loadBusinessDataYamls, registerBusinessDataMiners } from 
 import { ExtraData, loadExtraDataYamls, registerExtraDataMiners } from './telegraph/extraData.js';
 import { OpsData, loadOpsDataYamls, registerOpsDataMiners } from './telegraph/opsData.js';
 import { SecData, loadSecDataYamls, registerSecDataMiners } from './telegraph/secData.js';
+import { TextData, loadTextDataYamls, registerTextDataMiners } from './telegraph/textData.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -84,6 +85,7 @@ export interface AppDeps {
   extraData?: ExtraData;
   opsData?: OpsData;
   secData?: SecData;
+  textData?: TextData;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -273,6 +275,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     // CVE triage (NVD score, EPSS, CISA KEV) and package or site security review (OSV.dev, headers).
     registerSecDataMiners(app, opts.secData ?? new SecData({ cve: (id) => publicIntel.cve(id) }), {
       yamls: loadSecDataYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    // Translation (MyMemory, Google Translate) and sentiment (AFINN word list).
+    registerTextDataMiners(app, opts.textData ?? new TextData(), {
+      yamls: loadTextDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
   }

@@ -40,6 +40,7 @@
     "fastify": "^5.12.7",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
+    "sentiment": "^5.0.2",
     "uuid": "^14.0.3",
     "viem": "^2.58.8",
     "ws": "^8.22.0",
@@ -48,6 +49,7 @@
   "devDependencies": {
     "@types/node": "^26.6.5",
     "@types/pg": "^8.23.1",
+    "@types/sentiment": "^5.0.4",
     "@types/ws": "^8.18.2",
     "cross-env": "^10.1.0",
     "pg-mem": "^3.0.14",

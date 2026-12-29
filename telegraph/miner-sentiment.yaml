@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: argus-sentiment
+protocol: generic
+name: Argus Sentiment
+description: "Sentiment of a text (Positive, Negative, Neutral or Mixed) with a polarity score from -1 to 1 and the words behind it, scored with the AFINN-165 word list, negation handled and the clause after \"but\" weighted above the one before by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#text-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 86400
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      description: "The text"
+output_schema:
+  type: object
+  properties:
+    sentiment: { type: string }
+    score: { type: number }
+    reason: { type: string }
+    positive_words: { type: array }
+    negative_words: { type: array }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /sentiment
+    external_path: /telegraph/miner/sentiment
+    method: GET
+    description: "Sentiment of a text (Positive, Negative, Neutral or Mixed) with a polarity score from -1 to 1 and the words behind it, scored with the AFINN-165 word list, negation handled and the clause after \"but\" weighted above the one before by Argus (the execution layer for AI trading agents)."
+    intents: [SENTIMENT_ANALYSIS_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: [SENTIMENT_ANALYSIS_GENERAL]
+            description: "The text"
+intent_mapping:
+  SENTIMENT_ANALYSIS_GENERAL:
+    endpoint: /sentiment
+    input:
+      text:
+        from: text
+    output:
+      sentiment:
+        path: sentiment
+      score:
+        path: score
+      reason:
+        path: reason
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - SENTIMENT_ANALYSIS_GENERAL

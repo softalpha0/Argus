@@ -1,0 +1,83 @@
+version: "1"
+kind: miner
+slug: argus-translate
+protocol: generic
+name: Argus Translation
+description: "Machine translation of a text into a named language (about 70 languages, named in English or by ISO code, including Brazilian Portuguese and Simplified or Traditional Chinese), with the source language detected, from MyMemory and Google Translate by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#text-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 86400
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [text, target_language]
+  properties:
+    text:
+      type: string
+      description: "Text to translate"
+    target_language:
+      type: string
+      description: "Language to translate into"
+output_schema:
+  type: object
+  properties:
+    translation: { type: string }
+    target_language: { type: string }
+    source_language: { type: string }
+    brief: { type: string }
+    target_code: { type: string }
+    source_code: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /translate
+    external_path: /telegraph/miner/translate
+    method: GET
+    description: "Machine translation of a text into a named language (about 70 languages, named in English or by ISO code, including Brazilian Portuguese and Simplified or Traditional Chinese), with the source language detected, from MyMemory and Google Translate by Argus (the execution layer for AI trading agents)."
+    intents: [LANGUAGE_TRANSLATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: [LANGUAGE_TRANSLATION_GENERAL]
+            description: "Text to translate"
+          - name: target_language
+            type: string
+            intents: [LANGUAGE_TRANSLATION_GENERAL]
+            description: "Language to translate into"
+intent_mapping:
+  LANGUAGE_TRANSLATION_GENERAL:
+    endpoint: /translate
+    input:
+      text:
+        from: text
+      target_language:
+        from: target_language
+    output:
+      translation:
+        path: translation
+      target_language:
+        path: target_language
+      source_language:
+        path: source_language
+      brief:
+        path: brief
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - LANGUAGE_TRANSLATION_GENERAL
