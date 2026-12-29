@@ -714,6 +714,21 @@ Two more keyless miners on the same server ([`server/src/telegraph/opsData.ts`](
 
 **Registration.** 28 Dec 2026: `7585` SLA uptime and `7586` cross-chain state were both rejected (no answer to 4 of 5 questions). Being diagnosed from the server logs.
 
+## Security miners
+
+Two more keyless miners on the same server ([`server/src/telegraph/secData.ts`](server/src/telegraph/secData.ts)).
+
+| Intent | Endpoint | YAML | Answer |
+|---|---|---|---|
+| `VULNERABILITY_TRIAGE_GENERAL` | `GET /telegraph/miner/vuln-triage?cve_id=CVE-2021-44228` | [`miner-vuln-triage.yaml`](telegraph/miner-vuln-triage.yaml) | `cvss_base_score`, the NVD's primary CVSS v3.1 score (the same lookup as the CVE miner), plus FIRST's EPSS probability of exploitation in the next 30 days, whether CISA lists the CVE as known exploited, and a triage priority built from the three |
+| `SECURITY_REVIEW_GENERAL` | `GET /telegraph/miner/security-review?target=lodash@4.17.20` | [`miner-security-review.yaml`](telegraph/miner-security-review.yaml) | `verdict` (Secure, Needs changes, Insecure), `vulnerability_count` and `issues`, most serious first. A package release (npm, PyPI, Maven, Go, crates.io, RubyGems, Packagist, NuGet) or a short dependency list is checked against OSV.dev, with one flaw counted once across its GHSA, PYSEC and CVE ids. The registry is read to find the ecosystem and the release. A website gets a passive check of HTTPS, its certificate and security headers. Source code and smart contracts are refused rather than guessed |
+
+Live check on 29 Dec 2026:
+- **Triage:** CVE-2021-44228 scores 10, EPSS 100%, on CISA's list; CVE-2023-4863 scores 8.8, also exploited.
+- **Review:** lodash 4.17.20 is Insecure with 4 advisories; Django 3.2 Insecure with 44; express 4.17.1 Needs changes with 2; serde 1.0.200 Secure; log4j-core 2.14.1 Insecure with 8, Log4Shell among them.
+
+Registration: not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

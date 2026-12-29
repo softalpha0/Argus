@@ -1,0 +1,77 @@
+version: "1"
+kind: miner
+slug: argus-security-review
+protocol: generic
+name: Argus Dependency and Site Security Review
+description: "Known vulnerabilities in a package release (npm, PyPI, Maven, Go, crates.io, RubyGems, Packagist, NuGet) or a short dependency list, checked against OSV.dev with duplicate advisories merged, most serious first, with a Secure / Needs changes / Insecure verdict; for a website, a passive check of HTTPS, the certificate and security headers by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#security-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 3600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [target]
+  properties:
+    target:
+      type: string
+      description: "Code, package, contract or site to review"
+output_schema:
+  type: object
+  properties:
+    verdict: { type: string }
+    vulnerability_count: { type: number }
+    issues: { type: array }
+    summary: { type: string }
+    target: { type: string }
+    package: { type: string }
+    version: { type: string }
+    ecosystem: { type: string }
+    details: { type: array }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /security-review
+    external_path: /telegraph/miner/security-review
+    method: GET
+    description: "Known vulnerabilities in a package release (npm, PyPI, Maven, Go, crates.io, RubyGems, Packagist, NuGet) or a short dependency list, checked against OSV.dev with duplicate advisories merged, most serious first, with a Secure / Needs changes / Insecure verdict; for a website, a passive check of HTTPS, the certificate and security headers by Argus (the execution layer for AI trading agents)."
+    intents: [SECURITY_REVIEW_GENERAL]
+    params:
+      query:
+        required:
+          - name: target
+            type: string
+            intents: [SECURITY_REVIEW_GENERAL]
+            description: "Code, package, contract or site to review"
+intent_mapping:
+  SECURITY_REVIEW_GENERAL:
+    endpoint: /security-review
+    input:
+      target:
+        from: target
+    output:
+      verdict:
+        path: verdict
+      vulnerability_count:
+        path: vulnerability_count
+      issues:
+        path: issues
+      summary:
+        path: summary
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - SECURITY_REVIEW_GENERAL

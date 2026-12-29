@@ -41,6 +41,7 @@ import { PublicRecords, loadPublicRecordYamls, registerPublicRecordMiners } from
 import { BusinessData, loadBusinessDataYamls, registerBusinessDataMiners } from './telegraph/businessData.js';
 import { ExtraData, loadExtraDataYamls, registerExtraDataMiners } from './telegraph/extraData.js';
 import { OpsData, loadOpsDataYamls, registerOpsDataMiners } from './telegraph/opsData.js';
+import { SecData, loadSecDataYamls, registerSecDataMiners } from './telegraph/secData.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -82,6 +83,7 @@ export interface AppDeps {
   businessData?: BusinessData;
   extraData?: ExtraData;
   opsData?: OpsData;
+  secData?: SecData;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -227,7 +229,8 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
       logger: app.log as never,
     });
     // Crypto price, weather, TLS certificate and CVE score: more exact-answer intents, keyless.
-    registerPublicIntelMiners(app, opts.publicIntel ?? new PublicIntel(), {
+    const publicIntel = opts.publicIntel ?? new PublicIntel();
+    registerPublicIntelMiners(app, publicIntel, {
       yamls: loadPublicIntelYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
@@ -265,6 +268,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     // Service uptime against an SLA, and cross-chain transfer and contract state.
     registerOpsDataMiners(app, opts.opsData ?? new OpsData(), {
       yamls: loadOpsDataYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    // CVE triage (NVD score, EPSS, CISA KEV) and package or site security review (OSV.dev, headers).
+    registerSecDataMiners(app, opts.secData ?? new SecData({ cve: (id) => publicIntel.cve(id) }), {
+      yamls: loadSecDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
   }
