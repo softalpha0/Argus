@@ -44,6 +44,9 @@ import { OpsData, loadOpsDataYamls, registerOpsDataMiners } from './telegraph/op
 import { SecData, loadSecDataYamls, registerSecDataMiners } from './telegraph/secData.js';
 import { TextData, loadTextDataYamls, registerTextDataMiners } from './telegraph/textData.js';
 import { KnowledgeData, loadKnowledgeDataYamls, registerKnowledgeDataMiners } from './telegraph/knowledgeData.js';
+import { RouteData, loadRouteDataYamls, registerRouteDataMiners } from './telegraph/routeData.js';
+import { WashData, loadWashDataYamls, registerWashDataMiners } from './telegraph/washData.js';
+import { ResearchData, loadResearchDataYamls, registerResearchDataMiners } from './telegraph/researchData.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -88,6 +91,9 @@ export interface AppDeps {
   secData?: SecData;
   textData?: TextData;
   knowledgeData?: KnowledgeData;
+  routeData?: RouteData;
+  washData?: WashData;
+  researchData?: ResearchData;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -289,6 +295,11 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
       yamls: loadKnowledgeDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
+    // Best ETH/USDC route across aggregators and Uniswap; wash-trading check on DEX pools.
+    registerRouteDataMiners(app, opts.routeData ?? new RouteData(), { yamls: loadRouteDataYamls(path.resolve(here, '../../telegraph')), logger: app.log as never });
+    registerWashDataMiners(app, opts.washData ?? new WashData(), { yamls: loadWashDataYamls(path.resolve(here, '../../telegraph')), logger: app.log as never });
+    // Research questions answered from Wikipedia and OpenAlex papers.
+    registerResearchDataMiners(app, opts.researchData ?? new ResearchData(), { yamls: loadResearchDataYamls(path.resolve(here, '../../telegraph')), logger: app.log as never });
   }
 
   // ERC-8004 agent card: only the public address of the paying wallet is derived, never the key itself.

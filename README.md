@@ -754,6 +754,24 @@ Live check on 29 Dec 2026: "What is the native token of Telegraph?" gives "MACHI
 
 Registration: not registered yet.
 
+## Trading miners
+
+Two more miners that fit what Argus does ([`server/src/telegraph/routeData.ts`](server/src/telegraph/routeData.ts), [`server/src/telegraph/washData.ts`](server/src/telegraph/washData.ts)).
+
+**Best route, `OPTIMAL_EXECUTION_ROUTE_GENERAL`:** `GET /telegraph/miner/execution-route?pair=ETH/USDC` ([`miner-execution-route.yaml`](telegraph/miner-execution-route.yaml)). The intent asks one thing: how much USDC selling exactly 1 ETH on Ethereum gets. Argus asks KyberSwap and ParaSwap for a route and reads the Uniswap v3 QuoterV2 contract for the 0.05% and 0.3% WETH/USDC pools, all at the same moment. The highest quote is `amount_out` (USDC base units), and every quote is listed with the spread between them. Gas is not deducted. Live check on 29 Dec 2026: ParaSwap 1,580.78 USDC, KyberSwap 1,580.50, Uniswap 0.05% 1,580.39, Uniswap 0.3% 1,576.04 (30 bps apart).
+
+**Wash trading, `WASH_TRADING_DETECTION_GENERAL`:** `GET /telegraph/miner/wash-trading?subject=PEPE` ([`miner-wash-trading.yaml`](telegraph/miner-wash-trading.yaml)). The subject (symbol, pair or address) is matched to its deepest pool on GeckoTerminal; ranking by volume would pick exactly the pools that wash trading inflates. Argus reads the pool's last 300 trades and groups them by the wallet that sent each one. `wash_volume_pct` is the volume that went round trip, twice the smaller of each wallet's buys and sells. The signals also count same-block buy and sell pairs and the share of volume from the 5 busiest wallets. Arbitrage bots round-trip in every busy pool, so the thresholds are high: at least 50% round trips, or 35% with the top 5 wallets above 60%, for "likely". The summary says when bots could explain the pattern. It's a heuristic on public trades, not proof of intent.
+
+Registration: not registered yet.
+
+## Research miner
+
+`RESEARCH_QUERY_GENERAL`: `GET /telegraph/miner/research?question=What causes inflation?` ([`miner-research.yaml`](telegraph/miner-research.yaml), [`server/src/telegraph/researchData.ts`](server/src/telegraph/researchData.ts)).
+
+The answer quotes sources instead of writing new text. Argus searches Wikipedia on the question's subject words, ranks articles whose titles name the subject first, and reads the full text of the top three. It also reads the abstracts of the five most relevant papers on OpenAlex. The answer opens with the subject article's first two sentences, adds the sentences anywhere that share the most question words, and ends with at most one paper finding ("found", "suggests", ...). All sources are listed. When the answer sits under a different topic than the question's words (for example "Why is the sky blue?", which needs Rayleigh scattering), it misses.
+
+Registration: not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

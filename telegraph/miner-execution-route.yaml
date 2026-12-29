@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: argus-eth-usdc-route
+protocol: generic
+name: Argus ETH/USDC Best Route
+description: "Best price for selling exactly 1 ETH for USDC on Ethereum mainnet, from live quotes taken at the same moment from the KyberSwap and ParaSwap aggregators and the Uniswap v3 QuoterV2 contract (0.05% and 0.3% pools, read on-chain). amount_out is the highest quote in USDC base units (6 decimals), with every venue's quote and the spread between them by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#trading-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 10
+cache_ttl_sec: 15
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [pair]
+  properties:
+    pair:
+      type: string
+      description: "Swap to route, ETH/USDC"
+output_schema:
+  type: object
+  properties:
+    amount_out: { type: number }
+    amount_out_usdc: { type: number }
+    best_venue: { type: string }
+    route: { type: string }
+    quotes: { type: array }
+    venue_spread_bps: { type: number }
+    pair: { type: string }
+    amount_in: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /execution-route
+    external_path: /telegraph/miner/execution-route
+    method: GET
+    description: "Best price for selling exactly 1 ETH for USDC on Ethereum mainnet, from live quotes taken at the same moment from the KyberSwap and ParaSwap aggregators and the Uniswap v3 QuoterV2 contract (0.05% and 0.3% pools, read on-chain). amount_out is the highest quote in USDC base units (6 decimals), with every venue's quote and the spread between them by Argus (the execution layer for AI trading agents)."
+    intents: [OPTIMAL_EXECUTION_ROUTE_GENERAL]
+    params:
+      query:
+        required:
+          - name: pair
+            type: string
+            intents: [OPTIMAL_EXECUTION_ROUTE_GENERAL]
+            description: "Swap to route, ETH/USDC"
+intent_mapping:
+  OPTIMAL_EXECUTION_ROUTE_GENERAL:
+    endpoint: /execution-route
+    input:
+      pair:
+        from: pair
+    output:
+      amount_out:
+        path: amount_out
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: explanation
+  supported_intents:
+    - OPTIMAL_EXECUTION_ROUTE_GENERAL
