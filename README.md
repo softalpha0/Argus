@@ -15,6 +15,7 @@ Argus also **sells** that intelligence: as a Telegraph miner, as a risk-check AP
 - **Every payment, public:** https://tradeargusio.xyz/#/telegraph
 - **For developers:** https://tradeargusio.xyz/#/developers (API keys, REST, MCP)
 - **Products:** [Argus Execution](https://tradeargusio.xyz/#/trade) · [Argus Price Miner #6262](https://tradeargusio.xyz/#/miner) · [Argus Risk Check](https://tradeargusio.xyz/#/agents), each submitted separately (see [Three products](#three-products))
+- **Part 2 miners:** [softalpha0/argus-miners](https://github.com/softalpha0/argus-miners), 39 registered Telegraph miners, one folder each
 - **Built for:** Telegraph Hackathon Season II, tracks **Apps & Agents** and **Miners**, mission 01 Exchange
 
 ![Argus landing page](docs/screenshots/landing.png)
@@ -445,6 +446,8 @@ Season II Part 2, mission #189 (Exchange). A second Telegraph miner, for `LIQUID
 **Evaluation pool material.** `telegraph/eval/liquidity-depth-verify.jsonl` holds 32 preference pairs for this intent (16 Ethereum, 8 Base, 6 Arbitrum, 2 wrong-chain cases), each with the truth read on-chain by this miner and a confidently wrong answer of the kinds miners actually give (24h volume, ±2% depth, a whole-DEX TVL, one token's side, cents read as dollars). Built by `npm run telegraph:eval-material -w server`. Uploaded on 20 Dec 2026: 32 stored, 0 refused.
 
 ## ASX share price miner
+
+> The Part 2 miners below (this one through translation) also live in their own repo, [softalpha0/argus-miners](https://github.com/softalpha0/argus-miners), with one folder per miner. The live site runs the same code.
 
 A third miner, for `STOCK_PRICE_ASX_EQUITY`, the ASX share price intent another Season II builder registered on 23 Dec 2026. It is a separate YAML on the same server: [`telegraph/miner-asx-price.yaml`](telegraph/miner-asx-price.yaml), served at `https://tradeargusio.xyz/telegraph/miner-asx-price.yaml`.
 
