@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export type Route = { page: 'home' } | { page: 'trade' } | { page: 'docs'; section?: string } | { page: 'execution'; id: string } | { page: 'report'; id: string } | { page: 'stats' } | { page: 'developers' } | { page: 'telegraph' } | { page: 'miner' } | { page: 'agents' };
+export type Route = { page: 'home' } | { page: 'trade' } | { page: 'docs'; section?: string } | { page: 'execution'; id: string } | { page: 'report'; id: string } | { page: 'stats' } | { page: 'developers' } | { page: 'telegraph' } | { page: 'miner' } | { page: 'miners' } | { page: 'agents' };
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/');
@@ -10,6 +10,7 @@ export function parseHash(hash: string): Route {
   if (parts[0] === 'developers') return { page: 'developers' };
   if (parts[0] === 'telegraph') return { page: 'telegraph' };
   if (parts[0] === 'miner') return { page: 'miner' };
+  if (parts[0] === 'miners') return { page: 'miners' };
   if (parts[0] === 'agents') return { page: 'agents' };
   if (parts[0] === 'trade') return { page: 'trade' };
   if (parts[0] === 'docs') return { page: 'docs', section: parts[1] };

@@ -15,7 +15,7 @@ Argus also **sells** that intelligence: as a Telegraph miner, as a risk-check AP
 - **Every payment, public:** https://tradeargusio.xyz/#/telegraph
 - **For developers:** https://tradeargusio.xyz/#/developers (API keys, REST, MCP)
 - **Products:** [Argus Execution](https://tradeargusio.xyz/#/trade) · [Argus Price Miner #6262](https://tradeargusio.xyz/#/miner) · [Argus Risk Check](https://tradeargusio.xyz/#/agents), each submitted separately (see [Three products](#three-products))
-- **Part 2 miners:** [softalpha0/argus-miners](https://github.com/softalpha0/argus-miners), 39 registered Telegraph miners, one folder each
+- **Part 2 miners:** [softalpha0/argus-miners](https://github.com/softalpha0/argus-miners), 39 registered Telegraph miners, one folder each. Page: https://tradeargusio.xyz/#/miners (live status and a Try it button for each)
 - **Built for:** Telegraph Hackathon Season II, tracks **Apps & Agents** and **Miners**, mission 01 Exchange
 
 ![Argus landing page](docs/screenshots/landing.png)
