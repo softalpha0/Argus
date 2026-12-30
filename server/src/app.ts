@@ -30,7 +30,6 @@ import { registerTelegraph } from './api/telegraph.js';
 import type { TelegraphLedger } from './telegraph/Ledger.js';
 import { MinerStats, StrikePriceMiner, registerMiner } from './telegraph/miner.js';
 import { PoolLiquidityMiner, registerPoolLiquidityMiner } from './telegraph/poolLiquidity.js';
-import { AsxFinancialMiner, registerAsxFinancialMiner } from './telegraph/asxFinancial.js';
 import { AsxPriceMiner, registerAsxPriceMiner } from './telegraph/asxPrice.js';
 import { MarketQuotes, loadMarketQuoteYamls, registerMarketQuoteMiners } from './telegraph/marketQuotes.js';
 import { PublicIntel, loadPublicIntelYamls, registerPublicIntelMiners } from './telegraph/publicIntel.js';
@@ -40,13 +39,8 @@ import { WorldData, loadWorldDataYamls, registerWorldDataMiners } from './telegr
 import { PublicRecords, loadPublicRecordYamls, registerPublicRecordMiners } from './telegraph/publicRecords.js';
 import { BusinessData, loadBusinessDataYamls, registerBusinessDataMiners } from './telegraph/businessData.js';
 import { ExtraData, loadExtraDataYamls, registerExtraDataMiners } from './telegraph/extraData.js';
-import { OpsData, loadOpsDataYamls, registerOpsDataMiners } from './telegraph/opsData.js';
 import { SecData, loadSecDataYamls, registerSecDataMiners } from './telegraph/secData.js';
 import { TextData, loadTextDataYamls, registerTextDataMiners } from './telegraph/textData.js';
-import { KnowledgeData, loadKnowledgeDataYamls, registerKnowledgeDataMiners } from './telegraph/knowledgeData.js';
-import { RouteData, loadRouteDataYamls, registerRouteDataMiners } from './telegraph/routeData.js';
-import { WashData, loadWashDataYamls, registerWashDataMiners } from './telegraph/washData.js';
-import { ResearchData, loadResearchDataYamls, registerResearchDataMiners } from './telegraph/researchData.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -76,8 +70,6 @@ export interface AppDeps {
   liquidityMinerStats?: MinerStats;
   /** Injected in tests so no real RPC is called. */
   poolLiquidityMiner?: PoolLiquidityMiner;
-  asxMinerStats?: MinerStats;
-  asxMiner?: AsxFinancialMiner;
   asxPriceMiner?: AsxPriceMiner;
   marketQuotes?: MarketQuotes;
   publicIntel?: PublicIntel;
@@ -87,13 +79,8 @@ export interface AppDeps {
   publicRecords?: PublicRecords;
   businessData?: BusinessData;
   extraData?: ExtraData;
-  opsData?: OpsData;
   secData?: SecData;
   textData?: TextData;
-  knowledgeData?: KnowledgeData;
-  routeData?: RouteData;
-  washData?: WashData;
-  researchData?: ResearchData;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -211,21 +198,6 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
   }
 
   if (config.asxMiner.enabled) {
-    let yaml: string | null = null;
-    try {
-      yaml = fs.readFileSync(path.resolve(here, '../../telegraph/miner-asx.yaml'), 'utf8');
-    } catch {
-      /* not shipped */
-    }
-    // Keyless, like the miners that pass validation: it only reads public market data, and a key
-    // lost in a registration edit left Telegraph unable to call it.
-    registerAsxFinancialMiner(app, opts.asxMiner ?? new AsxFinancialMiner(), {
-      apiKey: null,
-      yaml,
-      stats: opts.asxMinerStats ?? null,
-      logger: app.log as never,
-    });
-
     let priceYaml: string | null = null;
     try {
       priceYaml = fs.readFileSync(path.resolve(here, '../../telegraph/miner-asx-price.yaml'), 'utf8');
@@ -249,18 +221,18 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
       yamls: loadChainNetYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
-    // DeFi TVL, token supply, transaction lookup, BTC hashprice, validator balance and unemployment rate.
+    // Token supply, BTC hashprice and validator balance.
     registerChainDataMiners(app, opts.chainData ?? new ChainData(), {
       yamls: loadChainDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
-    // Lending yield, weather forecast, sanctions screening, company registry, game result and sports score.
+    // Lending yield, weather forecast, sanctions screening, company registry and game result.
     const worldData = opts.worldData ?? new WorldData();
     registerWorldDataMiners(app, worldData, {
       yamls: loadWorldDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
-    // Past weather, storm risk, SEC filings, token holder count and academic paper search.
+    // Past weather, storm risk, token holder count and academic paper search.
     registerPublicRecordMiners(app, opts.publicRecords ?? new PublicRecords(), {
       yamls: loadPublicRecordYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
@@ -270,36 +242,21 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
       yamls: loadBusinessDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
-    // CAISO grid price, published interest rates, URL safety and threat indicators.
-    registerExtraDataMiners(app, opts.extraData ?? new ExtraData({ game: (g) => worldData.game(g, 'result') }), {
+    // Grid price, published interest rates, URL safety, threat indicators and malware hashes.
+    registerExtraDataMiners(app, opts.extraData ?? new ExtraData(), {
       yamls: loadExtraDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
-    // Service uptime against an SLA, and cross-chain transfer and contract state.
-    registerOpsDataMiners(app, opts.opsData ?? new OpsData(), {
-      yamls: loadOpsDataYamls(path.resolve(here, '../../telegraph')),
-      logger: app.log as never,
-    });
-    // CVE triage (NVD score, EPSS, CISA KEV) and package or site security review (OSV.dev, headers).
+    // CVE triage (NVD score, EPSS, CISA KEV).
     registerSecDataMiners(app, opts.secData ?? new SecData({ cve: (id) => publicIntel.cve(id) }), {
       yamls: loadSecDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
-    // Translation (MyMemory, Google Translate) and sentiment (AFINN word list).
+    // Translation (MyMemory, Google Translate).
     registerTextDataMiners(app, opts.textData ?? new TextData(), {
       yamls: loadTextDataYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
-    // Questions about Telegraph, answered by quoting Telegraph's own docs.
-    registerKnowledgeDataMiners(app, opts.knowledgeData ?? new KnowledgeData(), {
-      yamls: loadKnowledgeDataYamls(path.resolve(here, '../../telegraph')),
-      logger: app.log as never,
-    });
-    // Best ETH/USDC route across aggregators and Uniswap; wash-trading check on DEX pools.
-    registerRouteDataMiners(app, opts.routeData ?? new RouteData(), { yamls: loadRouteDataYamls(path.resolve(here, '../../telegraph')), logger: app.log as never });
-    registerWashDataMiners(app, opts.washData ?? new WashData(), { yamls: loadWashDataYamls(path.resolve(here, '../../telegraph')), logger: app.log as never });
-    // Research questions answered from Wikipedia and OpenAlex papers.
-    registerResearchDataMiners(app, opts.researchData ?? new ResearchData(), { yamls: loadResearchDataYamls(path.resolve(here, '../../telegraph')), logger: app.log as never });
   }
 
   // ERC-8004 agent card: only the public address of the paying wallet is derived, never the key itself.

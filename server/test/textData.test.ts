@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TextData, langCode, langName, scoreSentiment } from '../src/telegraph/textData.js';
+import { TextData, langCode, langName } from '../src/telegraph/textData.js';
 
 const fake = (h: (url: string) => unknown) =>
   (async (url: string | URL) => {
@@ -42,25 +42,5 @@ describe('translation', () => {
     const x = new TextData({ fetchFn: fake(() => undefined) });
     expect((await x.translate({ text: 'Hello', target_language: 'Klingon' })).status).toBe(422);
     expect((await x.translate({ target_language: 'fr' })).status).toBe(400);
-  });
-});
-
-describe('sentiment', () => {
-  it('labels clear cases', () => {
-    expect(scoreSentiment('I absolutely love this phone, the battery life is amazing!').sentiment).toBe('Positive');
-    expect(scoreSentiment('Terrible experience, awful support.').sentiment).toBe('Negative');
-    expect(scoreSentiment('The package arrived on Tuesday.')).toMatchObject({ sentiment: 'Neutral', score: 0 });
-  });
-  it('handles negation and "but"', () => {
-    const neg = scoreSentiment('The service was not good at all.');
-    expect(neg.sentiment).toBe('Negative');
-    expect(neg.negative).toEqual(['not good']);
-    expect(scoreSentiment('The food was great but the waiter was rude and slow.').sentiment).toBe('Mixed');
-    expect(scoreSentiment('It looked bad at first, but honestly it is excellent and I love it.').sentiment).toBe('Positive');
-  });
-  it('keeps the score between -1 and 1', async () => {
-    const r = await new TextData().sentiment({ text: 'best best best amazing wonderful fantastic!!!' });
-    expect(r.body.score).toBeLessThanOrEqual(1);
-    expect(r.body.sentiment).toBe('Positive');
   });
 });

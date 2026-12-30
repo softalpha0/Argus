@@ -18,39 +18,9 @@ const UA = 'ArgusMiner/1.0 (+https://github.com/softalpha0/Argus)';
 const OASIS = 'https://oasis.caiso.com/oasisapi/SingleZip';
 const FRED = 'https://fred.stlouisfed.org/graph/fredgraph.csv';
 const HASHLOOKUP = 'https://hashlookup.circl.lu/lookup';
-const POR_DIRECTORIES: [string, string][] = [
-  ['ethereum', 'feeds-mainnet'], ['arbitrum', 'feeds-ethereum-mainnet-arbitrum-1'], ['base', 'feeds-ethereum-mainnet-base-1'], ['bsc', 'feeds-bsc-mainnet'],
-  ['avalanche', 'feeds-avalanche-mainnet'], ['polygon', 'feeds-matic-mainnet'], ['optimism', 'feeds-ethereum-mainnet-optimism-1'],
-];
 const ETH_RPCS = ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://cloudflare-eth.com'];
 /** The EICAR anti-virus test file: every scanner flags it on purpose. */
 const EICAR = new Set(['275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f', '3395856ce81f2b7382dee72602f798b642f14140', '44d88612fea8a8f36de82e1278abb02f']);
-const RESERVE_ALIASES: Record<string, string> = { 'wrapped bitcoin': 'wbtc', 'wrapped btc': 'wbtc', 'coinbase wrapped btc': 'cbbtc', 'lido staked eth': 'steth', 'lido staked ether': 'steth', trueusd: 'tusd', 'true usd': 'tusd', 'kinesis gold': 'kau', 'kinesis silver': 'kag', 'ether.fi eeth': 'eeth', 'ether.fi': 'eeth', 'swell eth': 'swell eth', sweth: 'swell eth', rsweth: 'swell restaked eth', 'lombard btc': 'lombard', lbtc: 'lombard', 'solv btc': 'solvbtc' };
-/** The asset a Chainlink reserve feed name covers ("WBTC Proof of Reserves" -> wbtc). */
-export function reserveKey(name: string): string {
-  const base = /POR-Datalink/i.test(name) ? name.split('/')[0]! : name.replace(/\s*\/\s*proof of reserves?/i, ' ');
-  return base.toLowerCase().replace(/\b(proof of reserves?|total reserves?|reserves?|por)\b/g, ' ').replace(/\s+/g, ' ').trim();
-}
-const POLYMARKET = 'https://gamma-api.polymarket.com/public-search';
-const EVENT_STOP = new Set(['will', 'the', 'a', 'an', 'of', 'in', 'on', 'by', 'for', 'to', 'be', 'is', 'was', 'did', 'does', 'do', 'who', 'which', 'what', 'won', 'win', 'wins', 'winner', 'happen', 'happened', 'resolve', 'resolved', 'outcome', 'event', 'and', 'or', 'at', 'it', 'yes', 'no', 'before', 'after']);
-/** The words of an event question that identify it ("Will Donald Trump win the 2024 US election?" -> donald trump 2024 election). */
-export function eventTokens(s: string): string[] {
-  return s.replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/\$?(\d+(?:\.\d+)?)\s*k\b/gi, (_m, n: string) => String(Math.round(Number(n) * 1000))).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((t) => t && !EVENT_STOP.has(t));
-}
-const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-/** The calendar day an event question names (2023-12-19, "December 19, 2023", "19 Dec 2023"), as YYYY-MM-DD. */
-export function eventDate(s: string): string | null {
-  const iso = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(s);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-  const mon = (w: string) => MONTHS.findIndex((m) => m.startsWith(w.toLowerCase().slice(0, 3)));
-  const a = /\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/.exec(s);
-  const b = /\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b/.exec(s);
-  const [mo, d, y] = a && mon(a[1]!) >= 0 ? [mon(a[1]!), +a[2]!, a[3]!] : b && mon(b[2]!) >= 0 ? [mon(b[2]!), +b[1]!, b[3]!] : [-1, 0, ''];
-  if (mo < 0 || d < 1 || d > 31) return null;
-  return `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-}
-/** Side markets on an event ("who will attend", "goal scorers") that a "who won" question is not about. */
-const SIDE_MARKET = /\b(attend|perform|halftime|commercial|announcer|sing|anthem|mvp|scorers?|goals?|cards?|corners?|assists?|props?|exact score|margin|spread|over\/under|o\/u)\b/i;
 const FEEDS = {
   openphish: 'https://openphish.com/feed.txt',
   phishingArmy: 'https://phishing.army/download/phishing_army_blocklist.txt',
@@ -270,10 +240,8 @@ export class ExtraData {
   private feeds = new Map<FeedName, { at: number; text: string }>();
   private oasisNext = 0;
 
-  private readonly gameFn?: (game: string) => Promise<Result>;
 
-  constructor(o: { fetchFn?: Fetch; now?: () => number; timeoutMs?: number; game?: (game: string) => Promise<Result> } = {}) {
-    this.gameFn = o.game;
+  constructor(o: { fetchFn?: Fetch; now?: () => number; timeoutMs?: number } = {}) {
     this.fetchFn = o.fetchFn ?? fetch;
     this.now = o.now ?? Date.now;
     this.timeoutMs = o.timeoutMs ?? 20_000;
@@ -529,226 +497,6 @@ export class ExtraData {
     };
   }
 
-  // ---- EVENT_OUTCOME_RESOLUTION_GENERAL ----
-  async eventOutcome(q: { event?: unknown }): Promise<Result> {
-    const event = str(q.event);
-    if (!event || event.length > 300) return err(400, 'event is required: the event or question to resolve, e.g. "Will Donald Trump win the 2024 US Presidential Election?"');
-    const want = eventTokens(event);
-    if (!want.length) return err(400, `"${event}" names no event`);
-    const fed = await this.fedEvent(event);
-    if (fed) return fed;
-    const fixture = await this.fixtureEvent(event);
-    if (fixture) return fixture;
-    type M = { question: string; outcomes?: string; outcomePrices?: string; closed?: boolean; umaResolutionStatus?: string; closedTime?: string; endDate?: string; groupItemTitle?: string; slug?: string };
-    type E = { title: string; slug: string; closed?: boolean; endDate?: string; markets?: M[] };
-    const events: E[] = [];
-    const short = want.join(' ');
-    try {
-      for (const qs of [...new Set([event.replace(/[?]/g, ''), short])]) {
-        for (const status of ['closed', 'active']) {
-          const r = await this.raw(`${POLYMARKET}?q=${encodeURIComponent(qs)}&limit_per_type=10&events_status=${status}`, 'application/json');
-          if (r.status !== 200) continue;
-          const list = (JSON.parse(r.text) as { events?: E[] }).events ?? [];
-          for (const e of list) if (!events.some((x) => x.slug === e.slug)) events.push(e);
-        }
-      }
-    } catch {
-      return err(503, 'Polymarket is unavailable right now');
-    }
-    // Score every market by how many of the question's words it holds (and how few others), plus its event's title.
-    const years = want.filter((w) => /^(19|20)\d{2}$/.test(w));
-    const asksWho = /^\s*(who|which)\b/i.test(event);
-    const score = (text: string, ctxYears: string[] = []) => {
-      const have = new Set(eventTokens(text));
-      const hit = want.filter((w) => have.has(w)).length;
-      let sc = hit / want.length - 0.02 * Math.max(0, have.size - hit);
-      // A year in the question must be the market's year: "Fed cut in December 2024" is not the 2026 market.
-      const theirs = [...new Set([...[...have].filter((w) => /^(19|20)\d{2}$/.test(w)), ...ctxYears])];
-      if (years.length && theirs.length && !years.some((y) => theirs.includes(y))) sc -= 1;
-      // Other numbers in the question (a price target, a seat count) must appear too.
-      if (want.some((w) => /^\d+$/.test(w) && !/^(19|20)\d{2}$/.test(w) && !have.has(w))) sc -= 0.5;
-      // "Who won X" is about the winner, not side markets on the same event (who attends, who performs).
-      if (asksWho && SIDE_MARKET.test(text) && !SIDE_MARKET.test(event)) sc -= 0.5;
-      if (asksWho && /\b(champion|winner|win|wins)\b/i.test(text)) sc += 0.1;
-      return sc;
-    };
-    let best: { e: E; m: M; s: number } | null = null;
-    let bestEvent: { e: E; s: number } | null = null;
-    const yearsOf = (...xs: (string | undefined)[]) => [...new Set(xs.flatMap((x) => (x ?? '').match(/\b(19|20)\d{2}\b/g) ?? []))];
-    for (const e of events) {
-      const ms = e.markets ?? [];
-      // For "who won", an event holding the candidates (several markets, or one market whose outcomes are the names) is the one to read.
-      const multi = ms.length > 1 || (ms.length === 1 && !/yes/i.test(ms[0]!.outcomes ?? ''));
-      const es = score(e.title, yearsOf(e.endDate?.slice(0, 4), e.title)) + (asksWho && !multi ? -0.5 : 0);
-      if (!bestEvent || es > bestEvent.s) bestEvent = { e, s: es };
-      for (const m of ms) {
-        const ctx = yearsOf(m.question, e.title, m.groupItemTitle, (m.endDate ?? e.endDate)?.slice(0, 4));
-        const s0 = Math.max(score(m.question, ctx), 0.9 * score(`${e.title} ${m.groupItemTitle ?? ''}`, ctx));
-        if (!best || s0 > best.s) best = { e, m, s: s0 };
-      }
-    }
-    const parse = (m: M) => {
-      const outs = JSON.parse(m.outcomes ?? '[]') as string[];
-      const px = (JSON.parse(m.outcomePrices ?? '[]') as string[]).map(Number);
-      const resolved = m.umaResolutionStatus === 'resolved' || (!!m.closed && px.some((p) => p === 1));
-      const yesIdx = outs.findIndex((o) => /^yes$/i.test(o));
-      return { outs, px, resolved, yes: yesIdx >= 0 ? px[yesIdx] === 1 : null, yesPx: yesIdx >= 0 ? px[yesIdx] : null, winnerIdx: px.findIndex((p) => p === 1) };
-    };
-    // "Who won X": the market in the best event that resolved Yes names the winner.
-    if (asksWho && bestEvent && bestEvent.s >= 0.5) {
-      const e = bestEvent.e;
-      const ms = e.markets ?? [];
-      const w = ms.find((m) => parse(m).resolved && parse(m).yes === true);
-      const named = ms.find((m) => parse(m).resolved && parse(m).yes === null && parse(m).winnerIdx >= 0);
-      const done = ms.length > 0 && ms.every((m) => parse(m).resolved);
-      const name = w ? w.groupItemTitle || w.question : named ? parse(named).outs[parse(named).winnerIdx]! : null;
-      const at0 = (w ?? named)?.closedTime;
-      const at = at0 ? String(at0).slice(0, 10) : null;
-      return {
-        status: 200,
-        body: {
-          event, outcome: name ? 'yes' : done ? 'no' : 'unresolved', resolved_yes: !!name, winner: name, resolved_at: at, sources: [`https://polymarket.com/event/${e.slug}`], market: e.title, as_of: this.asOf(),
-          answer: name ? `${e.title}: ${name} won (resolved on Polymarket${at ? ` ${at}` : ''}).` : `${e.title} has not resolved yet on Polymarket.`,
-          confidence: name ? 0.9 : 0.6,
-          explanation: `Polymarket event "${e.title}" (${(e.markets ?? []).length} markets); the winner is the market that resolved Yes through UMA's oracle.`,
-          source: `https://polymarket.com/event/${e.slug}`,
-        },
-      };
-    }
-    if (!best || best.s < 0.5) {
-      const champ = await this.championEvent(event);
-      if (champ) return champ;
-      return err(404, `No prediction market on Polymarket, fixture or recorded champion matches "${event}" closely enough to resolve it`);
-    }
-    const { e, m } = best;
-    const p = parse(m);
-    const at = m.closedTime ? String(m.closedTime).slice(0, 10) : null;
-    const winner = p.resolved && p.yes === null && p.winnerIdx >= 0 ? p.outs[p.winnerIdx]! : p.resolved && p.yes ? m.groupItemTitle || null : null;
-    const outcome = !p.resolved ? 'unresolved' : p.yes === null ? (winner ? 'yes' : 'unresolved') : p.yes ? 'yes' : 'no';
-    const url = `https://polymarket.com/event/${e.slug}`;
-    return {
-      status: 200,
-      body: {
-        event, outcome, resolved_yes: outcome === 'yes', winner, resolved_at: p.resolved ? at : null, sources: [url], market: m.question, as_of: this.asOf(),
-        answer: !p.resolved
-          ? `"${m.question}" has not resolved yet; Polymarket prices it at ${p.yesPx !== null ? `${Math.round((p.yesPx ?? 0) * 100)}% Yes` : p.outs.map((o, i) => `${o} ${Math.round((p.px[i] ?? 0) * 100)}%`).join(', ')}.`
-          : p.yes === null
-            ? `"${m.question}" resolved to ${winner} on Polymarket${at ? ` (${at})` : ''}.`
-            : `"${m.question}" resolved ${p.yes ? 'YES' : 'NO'} on Polymarket${at ? ` (${at})` : ''}.`,
-        confidence: p.resolved ? (best.s >= 0.8 ? 0.95 : 0.8) : 0.6,
-        explanation: `Closest Polymarket market to the question: "${m.question}" in event "${e.title}" (word match ${Math.round(best.s * 100)}%). Resolution comes from UMA's optimistic oracle; a final price of 1 marks the winning outcome.`,
-        source: url,
-      },
-    };
-  }
-
-  /** "Did the Federal Reserve have its rate at 5.725% or higher on December 19, 2023?": the target range from FRED on that day. */
-  private async fedEvent(event: string): Promise<Result | null> {
-    if (!/\b(fed|federal reserve|fomc|federal funds|fed funds)\b/i.test(event)) return null;
-    const pct = /(\d+(?:\.\d+)?)\s*%/.exec(event);
-    const day = eventDate(event);
-    if (!pct || !day) return null;
-    const x = Number(pct[1]);
-    const op = /\b(or (higher|more|above)|at least|above|over|exceed\w*|greater)\b/i.test(event) ? '>=' : /\b(or (lower|less|below)|at most|below|under|less than)\b/i.test(event) ? '<=' : '=';
-    let up: { date: string; value: number }[], lo: { date: string; value: number }[];
-    try {
-      [up, lo] = await Promise.all([this.fred('DFEDTARU'), this.fred('DFEDTARL')]);
-    } catch {
-      return null;
-    }
-    const on = (rows: { date: string; value: number }[]) => [...rows].reverse().find((r) => r.date <= day);
-    const u = on(up), l = on(lo);
-    if (!u || !l) return null;
-    const yes = op === '>=' ? u.value >= x : op === '<=' ? u.value <= x : x >= l.value && x <= u.value;
-    const words = op === '>=' ? `at or above ${x}%` : op === '<=' ? `at or below ${x}%` : `at ${x}%`;
-    const src = 'https://fred.stlouisfed.org/series/DFEDTARU';
-    return {
-      status: 200,
-      body: {
-        event, outcome: yes ? 'yes' : 'no', resolved_yes: yes, winner: null, resolved_at: u.date, sources: [src, 'https://fred.stlouisfed.org/series/DFEDTARL'], market: `Fed funds target range on ${day}`, as_of: this.asOf(),
-        answer: `${yes ? 'YES' : 'NO'}: on ${day} the Federal Reserve's federal funds target range was ${l.value.toFixed(2)}% to ${u.value.toFixed(2)}%, so the rate was ${yes ? '' : 'not '}${words}.`,
-        confidence: 0.95,
-        explanation: `FRED series DFEDTARU and DFEDTARL (Federal Reserve target range upper and lower limits), values in force on ${day}${u.date !== day ? ` (last change before it: ${u.date})` : ''}. ${op === '=' ? 'A rate inside the range counts as at that level.' : 'The comparison uses the upper limit of the range.'}`,
-        source: src,
-      },
-    };
-  }
-
-  /** "Rennes v Clermont, Ligue 1, 2024-02-18": the fixture's final score from the game-result miner. */
-  private async fixtureEvent(event: string): Promise<Result | null> {
-    if (!this.gameFn || !/\s(?:v\.?|vs\.?|versus|at|@)\s/i.test(event) || /^\s*(will|did|who|which|what|has|is)\b/i.test(event)) return null;
-    let r: Result;
-    try {
-      r = await this.gameFn(event);
-    } catch {
-      return null;
-    }
-    if (r.status !== 200) return null;
-    const g = r.body as { home_team: string; away_team: string; home_score: number | null; away_score: number | null; winner: string | null; status: string; date: string; league?: string; source?: string; answer?: string };
-    const final = g.status === 'final';
-    const src = g.source ?? 'https://www.espn.com';
-    return {
-      status: 200,
-      body: {
-        event, outcome: final ? 'yes' : 'unresolved', resolved_yes: final, winner: final ? g.winner : null, resolved_at: final ? g.date : null, sources: [src], market: `${g.away_team} at ${g.home_team}`, as_of: this.asOf(),
-        answer: final ? `${g.home_team} ${g.home_score}, ${g.away_team} ${g.away_score} on ${g.date}: ${g.winner === 'draw' ? 'a draw' : `${g.winner} won`}.` : `${g.away_team} at ${g.home_team} on ${g.date} has not finished (${g.status}).`,
-        confidence: final ? 0.9 : 0.6,
-        explanation: `Read as a fixture; final score from ESPN${g.league ? ` (${g.league})` : ''}.`,
-        source: src,
-      },
-    };
-  }
-
-  /** "Tampa Bay Rays win the 2020 MLB World Series championship": the recorded winner of that edition on Wikidata. */
-  private async championEvent(event: string): Promise<Result | null> {
-    const year = /\b(19\d{2}|20\d{2})\b/.exec(event)?.[1];
-    if (!year) return null;
-    const m = /^\s*(?:will|did|does)?\s*(?:the\s+)?(.+?)\s+(?:win|won|wins|take|took|claim|claimed)\s+(?:the\s+)?(.+?)\s*\??$/i.exec(event) ?? /^\s*(?:who|which \w+)\s+(?:won|wins|will win|win)\s+(?:the\s+)?(.+?)\s*\??$/i.exec(event);
-    if (!m) return null;
-    const subject = m.length === 3 && !/^\s*(who|which)/i.test(event) ? m[1]! : null;
-    const comp = (m.length === 3 && subject ? m[2]! : m[1]!).replace(/\b(championship|title|trophy|crown|final|finals)\b/gi, (w) => (/finals?/i.test(w) ? w : '')).replace(/\s+/g, ' ').trim();
-    const tries = [...new Set([comp, comp.replace(/\b(MLB|NBA|NFL|NHL|FIFA|UEFA|ATP|WTA|PGA)\b/g, '').replace(/\s+/g, ' ').trim(), `${year} ${comp.replace(year, '').replace(/\b(MLB|NBA|NFL|NHL)\b/g, '').replace(/\s+/g, ' ').trim()}`])];
-    const WD = 'https://www.wikidata.org/w/api.php';
-    let qid: string | null = null;
-    let label = '';
-    try {
-      for (const t of tries) {
-        const r = await this.raw(`${WD}?action=wbsearchentities&search=${encodeURIComponent(t)}&language=en&format=json&limit=5`, 'application/json');
-        if (r.status !== 200) return null;
-        const hit = ((JSON.parse(r.text) as { search?: { id: string; label?: string }[] }).search ?? []).find((h) => (h.label ?? '').includes(year));
-        if (hit) {
-          qid = hit.id;
-          label = hit.label ?? t;
-          break;
-        }
-      }
-      if (!qid) return null;
-      const r = await this.raw(`${WD}?action=wbgetentities&ids=${qid}&props=claims&format=json`, 'application/json');
-      const claims = (JSON.parse(r.text) as { entities: Record<string, { claims?: Record<string, { mainsnak?: { datavalue?: { value?: { id?: string } } } }[]> }> }).entities[qid]?.claims ?? {};
-      const ids = (claims.P1346 ?? []).map((c) => c.mainsnak?.datavalue?.value?.id).filter((x): x is string => !!x);
-      if (!ids.length) return null;
-      const n = await this.raw(`${WD}?action=wbgetentities&ids=${ids.join('|')}&props=labels&languages=en&format=json`, 'application/json');
-      const names = ids.map((id) => (JSON.parse(n.text) as { entities: Record<string, { labels?: { en?: { value: string } } }> }).entities[id]?.labels?.en?.value).filter((x): x is string => !!x);
-      if (!names.length) return null;
-      const winner = names.join(', ');
-      const src = `https://www.wikidata.org/wiki/${qid}`;
-      const said = subject ? eventTokens(subject).filter((t) => !/^(19|20)\d{2}$/.test(t)) : [];
-      const yes = subject ? names.some((nm) => { const have = new Set(eventTokens(nm)); return said.length > 0 && said.filter((t) => have.has(t)).length / said.length >= 0.5; }) : true;
-      return {
-        status: 200,
-        body: {
-          event, outcome: yes ? 'yes' : 'no', resolved_yes: yes, winner, resolved_at: null, sources: [src], market: label, as_of: this.asOf(),
-          answer: subject ? `${yes ? 'YES' : 'NO'}: the ${label} was won by ${winner}${yes ? '' : `, not ${subject.trim()}`}.` : `${winner} won the ${label}.`,
-          confidence: 0.85,
-          explanation: `Wikidata item ${qid} ("${label}"), property P1346 (winner).`,
-          source: src,
-        },
-      };
-    } catch {
-      return null;
-    }
-  }
-
   private async rpc(method: string, params: unknown[], chain = 'ethereum'): Promise<string> {
     let last = 'no node answered';
     for (const url of chain === 'ethereum' ? ETH_RPCS : CHAINS.find((c) => c.id === chain)?.rpcs ?? []) {
@@ -803,104 +551,6 @@ export class ExtraData {
         confidence: bad ? 0.9 : 0.8,
         explanation: `CIRCL hashlookup record for the ${kind.toUpperCase()} hash${bad ? `: KnownMalicious source ${bad}` : ', found in its known-software sets (NSRL and distribution packages)'}${Number.isFinite(trust) ? `, trust ${trust}/100` : ''}.`,
         source: src,
-      },
-    };
-  }
-
-  // ---- ASSET_RESERVE_ATTESTATION_GENERAL ----
-  async reserve(q: { asset?: unknown }): Promise<Result> {
-    const asked = str(q.asset);
-    if (!asked || asked.length > 120) return err(400, 'asset is required: a tokenized asset symbol or Ethereum contract address, e.g. WBTC, cbBTC, TUSD or stETH');
-    type Feed = { name: string; proxy: string; decimals: number; chain: string };
-    let feeds = this.cache.get('por')?.v as Feed[] | undefined;
-    if (!feeds || this.now() - this.cache.get('por')!.at > 6 * 3600_000) {
-      const lists = await Promise.all(
-        POR_DIRECTORIES.map(async ([chain, file]) => {
-          try {
-            const r = await this.raw(`https://reference-data-directory.vercel.app/${file}.json`, 'application/json');
-            if (r.status !== 200) return [];
-            const all = JSON.parse(r.text) as { name?: string; proxyAddress?: string; decimals?: number; docs?: { assetClass?: string } }[];
-            return all
-              .filter((f) => f.proxyAddress && f.name && !/staging/i.test(f.name) && (/reserve/i.test(f.name) || f.docs?.assetClass === 'Proof of Reserve'))
-              .map((f) => ({ name: f.name!, proxy: f.proxyAddress!, decimals: Number(f.decimals ?? 18), chain }));
-          } catch {
-            return [];
-          }
-        }),
-      );
-      feeds = lists.flat();
-      if (!feeds.length) return err(503, 'The Chainlink feed directory is unavailable right now');
-      this.cache.set('por', { at: this.now(), v: feeds });
-    }
-    let want = asked.toLowerCase();
-    let via = '';
-    if (/^0x[0-9a-f]{40}$/i.test(asked)) {
-      try {
-        const hex = (await this.rpc('eth_call', [{ to: asked, data: '0x95d89b41' }, 'latest'])).slice(2);
-        const len = parseInt(hex.slice(64, 128), 16);
-        const sym = Buffer.from(hex.slice(128, 128 + len * 2), 'hex').toString('utf8').replace(/\0/g, '').trim();
-        if (!sym) throw new Error('no symbol');
-        want = sym.toLowerCase();
-        via = ` (contract ${asked} is ${sym} on Ethereum)`;
-      } catch {
-        return err(404, `${asked} is not an ERC-20 token on Ethereum with a symbol this miner can read`);
-      }
-    }
-    want = reserveKey(want.replace(/\s+/g, ' ').trim());
-    want = RESERVE_ALIASES[want] ?? want;
-    const scored = feeds.map((f) => ({ f, k: reserveKey(f.name) }));
-    const hit = scored.find((x) => x.k === want) ?? scored.find((x) => x.k.split(' ')[0] === want) ?? scored.find((x) => want.length >= 3 && x.k.split(' ').includes(want));
-    if (!hit && /^(usdc|eurc)$/.test(want)) return this.circleReserve(want.toUpperCase(), asked);
-    if (!hit) return err(404, `No Chainlink Proof of Reserve feed covers "${asked}"${via}. Covered: ${[...new Set(scored.map((x) => x.k))].slice(0, 40).join(', ')}`);
-    let data: string, blockHex: string;
-    try {
-      [data, blockHex] = await Promise.all([this.rpc('eth_call', [{ to: hit.f.proxy, data: '0xfeaf968c' }, 'latest'], hit.f.chain), this.rpc('eth_blockNumber', [], hit.f.chain)]);
-    } catch (e) {
-      return err(503, `Could not read the reserve feed from an Ethereum node (${(e as Error).message})`);
-    }
-    const word = (i: number) => BigInt(`0x${data.slice(2 + i * 64, 2 + (i + 1) * 64) || '0'}`);
-    const raw = word(1);
-    const updated = Number(word(3));
-    const units = Number(raw) / 10 ** hit.f.decimals;
-    const micro = Math.round(units * 1e6);
-    const block = String(parseInt(blockHex, 16));
-    const at = updated ? new Date(updated * 1000).toISOString() : null;
-    const chainName = CHAINS.find((c) => c.id === hit.f.chain)?.name ?? hit.f.chain;
-    const src = `https://data.chain.link/feeds/${hit.f.chain}/mainnet/${hit.f.proxy}`;
-    return {
-      status: 200,
-      body: {
-        asset: asked, feed: hit.f.name, attested_reserve: micro, reserve_units: units, block, round_id: word(0).toString(), updated_at: at, feed_address: hit.f.proxy, as_of: this.asOf(),
-        answer: `${hit.f.name}: ${units.toLocaleString('en-US', { maximumFractionDigits: 6 })} attested in reserve, last updated ${at ?? 'unknown'} (read at ${chainName} block ${block}).`,
-        confidence: 0.9,
-        explanation: `Chainlink Proof of Reserve feed "${hit.f.name}" on ${chainName} (${hit.f.proxy})${via}, latestRoundData read at block ${block}; ${hit.f.decimals} decimals, reported in micro-units (×1,000,000).`,
-        source: src,
-      },
-    };
-  }
-
-  /** USDC and EURC: Circle publishes no on-chain reserve feed; its monthly attestations state reserves cover every token in circulation, which Circle's API reports live. */
-  private async circleReserve(sym: string, asked: string): Promise<Result> {
-    let coins: { symbol: string; name: string; totalAmount: string; chains?: { updateDate?: string }[] }[];
-    try {
-      const r = await this.raw('https://api.circle.com/v1/stablecoins', 'application/json');
-      if (r.status !== 200) return err(503, `Circle answered HTTP ${r.status}`);
-      coins = (JSON.parse(r.text) as { data?: typeof coins }).data ?? [];
-    } catch {
-      return err(503, 'Circle is unavailable right now');
-    }
-    const c = coins.find((x) => x.symbol.toUpperCase() === sym);
-    if (!c) return err(404, `Circle does not list ${sym}`);
-    const units = Number(c.totalAmount);
-    const at = (c.chains ?? []).map((x) => x.updateDate ?? '').sort().pop() || null;
-    return {
-      status: 200,
-      body: {
-        asset: asked, feed: `Circle ${sym} circulation`, attested_reserve: Math.round(units * 1e6), reserve_units: units, block: at ?? 'n/a', updated_at: at, as_of: this.asOf(),
-        answer: `${c.name} (${sym}): ${units.toLocaleString('en-US', { maximumFractionDigits: 2 })} in circulation as of ${at ?? 'now'}; Circle's monthly attestations state reserves are at least equal to circulation, so that is the attested reserve floor. ${sym} has no Chainlink Proof of Reserve feed.`,
-        confidence: 0.6,
-        explanation: `Circle's public stablecoin API (total ${sym} across chains). Circle publishes reserve attestations monthly (circle.com/transparency) rather than an on-chain feed, so this is the issuer-reported circulation that the reserves cover 1:1, not a live reserve reading.`,
-        source: 'https://www.circle.com/transparency',
       },
     };
   }
@@ -991,7 +641,7 @@ export class ExtraData {
   }
 }
 
-export const EXTRA_DATA_YAMLS = ['miner-grid-price.yaml', 'miner-loan-rate.yaml', 'miner-url-scan.yaml', 'miner-threat-intel.yaml', 'miner-url-safe.yaml', 'miner-event-outcome.yaml', 'miner-malware-hash.yaml', 'miner-reserve.yaml'] as const;
+export const EXTRA_DATA_YAMLS = ['miner-grid-price.yaml', 'miner-loan-rate.yaml', 'miner-url-scan.yaml', 'miner-threat-intel.yaml', 'miner-url-safe.yaml', 'miner-malware-hash.yaml'] as const;
 
 export function loadExtraDataYamls(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -1027,13 +677,11 @@ export function registerExtraDataMiners(
   route('/telegraph/miner/loan-rate', (q) => p.loanRate({ rate: pick(q, 'rate', 'query', 'name') }));
   route('/telegraph/miner/url-scan', (q) => p.urlScan({ url: pick(q, 'url', 'link') }));
   route('/telegraph/miner/malware-hash', (q) => p.malwareHash({ indicator: pick(q, 'indicator', 'hash', 'sha256') }));
-  route('/telegraph/miner/reserve', (q) => p.reserve({ asset: pick(q, 'asset', 'symbol', 'token') }));
-  route('/telegraph/miner/event-outcome', (q) => p.eventOutcome({ event: pick(q, 'event', 'question', 'query') }));
   route('/telegraph/miner/threat-intel', (q) => p.threatIntel({ indicator: pick(q, 'indicator', 'ioc', 'ip', 'domain') }));
 
   app.get('/telegraph/miner/extra-data/health', async () => ({
     ok: true,
-    intents: ['GRID_POWER_PRICE_GENERAL', 'LOAN_INTEREST_RATE_QUOTE_GENERAL', 'URL_SCAN_VERDICT', 'URL_SAFE_GENERAL', 'THREAT_INTELLIGENCE_INDICATOR', 'EVENT_OUTCOME_RESOLUTION_GENERAL', 'MALWARE_DETECTION_HASH', 'ASSET_RESERVE_ATTESTATION_GENERAL'],
+    intents: ['GRID_POWER_PRICE_GENERAL', 'LOAN_INTEREST_RATE_QUOTE_GENERAL', 'URL_SCAN_VERDICT', 'URL_SAFE_GENERAL', 'THREAT_INTELLIGENCE_INDICATOR', 'MALWARE_DETECTION_HASH'],
     auth: 'none',
   }));
 

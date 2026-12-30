@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PublicRecords, abstractText, parsePeriod, stormRisk } from '../src/telegraph/publicRecords.js';
+import { PublicRecords, abstractText, stormRisk } from '../src/telegraph/publicRecords.js';
 
 const NOW = Date.parse('2026-12-27T12:00:00Z');
 const fake = (h: (url: string) => unknown) =>
@@ -16,23 +16,6 @@ const pr = (h: (url: string) => unknown) => new PublicRecords({ fetchFn: fake(h)
 const geo = { results: [{ name: 'London', latitude: 51.5, longitude: -0.12, country: 'United Kingdom' }] };
 
 describe('helpers', () => {
-  it('reads periods', () => {
-    expect(parsePeriod('last 12 months', NOW)).toMatchObject({ from: '2025-12-27', to: '2026-12-27' });
-    expect(parsePeriod('past 30 days', NOW)).toMatchObject({ from: '2026-11-27' });
-    expect(parsePeriod('2025', NOW)).toMatchObject({ from: '2025-01-01', to: '2025-12-31' });
-    expect(parsePeriod('Q1 2026', NOW)).toMatchObject({ from: '2026-01-01', to: '2026-03-31' });
-    expect(parsePeriod('2025-02-01 to 2025-03-01', NOW)).toMatchObject({ from: '2025-02-01', to: '2025-03-01' });
-    expect(parsePeriod('YTD', NOW)).toMatchObject({ from: '2026-01-01' });
-    expect(parsePeriod('whenever', NOW)).toBeNull();
-  });
-  it('reads written-out dates', () => {
-    expect(parsePeriod('between 1 July 2023 and 31 December 2023', NOW)).toMatchObject({ from: '2023-07-01', to: '2023-12-31' });
-    expect(parsePeriod('from July 1, 2023 to December 31, 2023', NOW)).toMatchObject({ from: '2023-07-01', to: '2023-12-31' });
-    expect(parsePeriod('period ending 24 December 2026', NOW)).toMatchObject({ from: '2026-09-25', to: '2026-12-24' });
-    expect(parsePeriod('quarter ended September 30, 2026', NOW)).toMatchObject({ from: '2026-07-01', to: '2026-09-30' });
-    expect(parsePeriod('fiscal year ending 2026-06-30', NOW)).toMatchObject({ from: '2025-07-01', to: '2026-06-30' });
-    expect(parsePeriod('since 1 March 2026', NOW)).toMatchObject({ from: '2026-03-01', to: '2026-12-27' });
-  });
   it('grades storm risk', () => {
     expect(stormRisk(20, 0, 0)).toEqual({ score: 0, level: 'low' });
     expect(stormRisk(86.4, 5.5, 0).level).toBe('moderate');
@@ -63,67 +46,6 @@ describe('storm risk', () => {
   it('sums the window', async () => {
     const r = await pr((u) => (u.includes('geocoding') ? geo : { hourly: { time: ['a', 'b', 'c'], wind_gusts_10m: [40, 95, 70], precipitation: [2, 10, 3], weather_code: [61, 95, 3] } })).stormRisk({ location: 'London', window_hours: 3 });
     expect(r.body).toMatchObject({ peak_gust_kmh: 95, precipitation_mm: 15, thunderstorm_hours: 1, risk_level: 'high' });
-  });
-});
-
-describe('SEC filings', () => {
-  const tickers = { 0: { cik_str: 1318605, ticker: 'TSLA', title: 'Tesla, Inc.' } };
-  const subs = { filings: { recent: { form: ['8-K', '4', '10-Q', '10-K'], filingDate: ['2026-12-01', '2026-06-01', '2025-11-01', '2024-01-01'], accessionNumber: ['0001-26-1', '0001-26-2', '0001-25-3', '0001-24-4'], primaryDocument: ['a.htm', 'b.xml', 'c.htm', 'd.htm'], primaryDocDescription: ['8-K', '', '10-Q', '10-K'] } } };
-  it('takes a CIK or bracketed ticker over the name', async () => {
-    const h = (u: string) => (u.includes('company_tickers') ? tickers : u.includes('CIK0001318605') ? subs : undefined);
-    const a = await pr(h).secFilings({ entity: 'Tesla Motors (TSLA, CIK 0001318605)', period: 'last 12 months' });
-    expect(a.body).toMatchObject({ cik: 1318605 });
-    const b = await pr(h).secFilings({ entity: 'Something (TSLA)', period: 'last 12 months' });
-    expect(b.body).toMatchObject({ cik: 1318605 });
-  });
-  it('reads a bare date as the period of report', async () => {
-    const withReport = { filings: { recent: { ...subs.filings.recent, reportDate: ['2026-11-28', '2026-05-30', '2025-09-30', '2023-12-31'] } } };
-    const h = (u: string) => (u.includes('company_tickers') ? tickers : u.includes('CIK0001318605') ? withReport : undefined);
-    const r = await pr(h).secFilings({ entity: 'Tesla', period: '2025-09-30' });
-    expect(r.body).toMatchObject({ filing_count: 1, period: 'period of report 2025-09-30' });
-    expect(String(r.body.answer)).toContain('1 SEC filing for the period of report');
-    const n = await pr(h).secFilings({ entity: 'Tesla', period: 'newest' });
-    expect(String(n.body.period)).not.toContain('2025-12');
-  });
-  it('finds a registrant with no ticker through EDGAR names', async () => {
-    const r = await pr((u) => (u.includes('company_tickers') ? tickers : u.includes('keysTyped') ? { hits: { hits: [{ _id: '1993004', _source: { entity: 'NorthWestern Energy Group, Inc.' } }] } } : u.includes('CIK0001993004') ? subs : undefined)).secFilings({ entity: 'NorthWestern Energy Group, Inc', period: 'last 12 months' });
-    expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ cik: 1993004 });
-  });
-  it('counts a company\'s filings in the period', async () => {
-    const r = await pr((u) => (u.includes('company_tickers') ? tickers : u.includes('CIK0001318605') ? subs : undefined)).secFilings({ entity: 'Tesla', period: 'last 12 months' });
-    expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ entity: 'Tesla, Inc.', filing_count: 2, confidence: 1 });
-    expect((r.body.filings as string[])[1]).toContain('Form 4');
-    expect((r.body.urls as string[])[0]).toBe('https://www.sec.gov/Archives/edgar/data/1318605/0001261/a.htm');
-  });
-  it('falls back to full-text search for a product', async () => {
-    const r = await pr((u) => (u.includes('company_tickers') ? tickers : u.includes('efts') ? { hits: { total: { value: 59, relation: 'eq' }, hits: [{ _id: '0002-26-9:x.htm', _source: { display_names: ['Some Corp (CIK 0000000042)'], form: 'S-4', file_date: '2026-12-23', ciks: ['0000000042'] } }] } } : undefined)).secFilings({ entity: 'Ozempic', period: 'last 6 months' });
-    expect(r.body).toMatchObject({ filing_count: 59 });
-    expect((r.body.filings as string[])[0]).toBe('S-4 by Some Corp, filed 2026-12-23');
-  });
-  const tsla = (u: string) => (u.includes('company_tickers') ? { ...tickers, 1: { cik_str: 1652044, ticker: 'GOOGL', title: 'Alphabet Inc.' } } : u.includes('CIK0001318605') ? subs : u.includes('CIK0001652044') ? subs : undefined);
-  it('answers an unreadable period for the last 12 months and says so', async () => {
-    const r = await pr(tsla).secFilings({ entity: 'Tesla', period: 'sometime' });
-    expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ filing_count: 2, confidence: 0.6 });
-    expect(r.body.explanation).toContain('was not understood');
-  });
-  it('maps brands to registrants and filters by a form named in the question', async () => {
-    expect((await pr(tsla).secFilings({ entity: 'Google', period: 'last 12 months' })).body).toMatchObject({ entity: 'Alphabet Inc.' });
-    const k = await pr(tsla).secFilings({ entity: 'Tesla 10-K filings', period: 'last 3 years' });
-    expect(k.body).toMatchObject({ entity: 'Tesla, Inc.', filing_count: 1 });
-    expect((k.body.filings as string[])[0]).toContain('Form 10-K');
-  });
-  it('reads periods the way people write them', () => {
-    const N = Date.parse('2026-12-28T12:00:00Z');
-    expect(parsePeriod('last quarter', N)).toMatchObject({ from: '2026-07-01', to: '2026-09-30' });
-    expect(parsePeriod('past six months', N)).toMatchObject({ from: '2026-06-28' });
-    expect(parsePeriod('third quarter 2025', N)).toMatchObject({ from: '2025-07-01', to: '2025-09-30' });
-    expect(parsePeriod('fiscal 2025', N)).toMatchObject({ from: '2025-01-01', to: '2025-12-31' });
-    expect(parsePeriod('March 2026', N)).toMatchObject({ from: '2026-03-01', to: '2026-03-31' });
-    expect(parsePeriod('since 2024', N)).toMatchObject({ from: '2024-01-01', to: '2026-12-28' });
-    expect(parsePeriod('sometime', N)).toBeNull();
   });
 });
 

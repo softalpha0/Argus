@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ExtraData, caisoNode, euZone, eventDate, eventTokens, localStart, reserveKey, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
+import { ExtraData, caisoNode, euZone, localStart, hostOf, intervalStart, ipv4, rateSeries } from '../src/telegraph/extraData.js';
 
 const NOW = Date.parse('2026-12-28T20:00:00Z');
 type Out = string | Uint8Array | { status: number; body: string } | undefined;
@@ -122,73 +122,11 @@ describe('url and threat checks', () => {
   });
 });
 
-describe('event outcome', () => {
-  const mk = (question: string, prices: [string, string], extra: Record<string, unknown> = {}) => ({ question, outcomes: '["Yes", "No"]', outcomePrices: JSON.stringify(prices), closed: true, umaResolutionStatus: 'resolved', closedTime: '2024-11-06 15:17:41+00', ...extra });
-  const pm = (u: string): Out => {
-    if (!u.includes('gamma-api')) return undefined;
-    if (u.includes('events_status=active')) return JSON.stringify({ events: [] });
-    return JSON.stringify({ events: [
-      { title: 'Presidential Election Winner 2024', slug: 'presidential-election-winner-2024', endDate: '2024-11-05T12:00:00Z', markets: [
-        mk('Will Donald Trump win the 2024 US Presidential Election?', ['1', '0'], { groupItemTitle: 'Donald Trump' }),
-        mk('Will Kamala Harris win the 2024 US Presidential Election?', ['0', '1'], { groupItemTitle: 'Kamala Harris' }),
-      ] },
-      { title: 'French Presidential Election 2022', slug: 'fr-2022', endDate: '2022-04-24T12:00:00Z', markets: [mk('Will Emmanuel Macron win the 2022 French presidential election?', ['1', '0'])] },
-      { title: 'Super Bowl LIX Winner', slug: 'sb-lix', endDate: '2025-02-16T12:00:00Z', markets: [{ question: 'Super Bowl LIX Winner', outcomes: '["Chiefs", "Eagles"]', outcomePrices: '["0", "1"]', closed: true, umaResolutionStatus: 'resolved', closedTime: '2025-02-10' }] },
-      { title: 'Who will attend Super Bowl LIX?', slug: 'sb-attend', endDate: '2025-02-16T12:00:00Z', markets: [mk('Will Taylor Swift attend Super Bowl LIX?', ['1', '0'], { groupItemTitle: 'Taylor Swift' }), mk('Will Jay-Z attend Super Bowl LIX?', ['0', '1'], { groupItemTitle: 'Jay-Z' })] },
-    ] });
-  };
-  it('tokenizes numbers whole', () => {
-    expect(eventTokens('Will Bitcoin reach $100,000 in 2024?')).toEqual(['bitcoin', 'reach', '100000', '2024']);
-    expect(eventTokens('BTC above 150k')).toEqual(['btc', 'above', '150000']);
-  });
-  it('resolves yes/no markets and who-won events', async () => {
-    const x = xd(pm);
-    expect((await x.eventOutcome({ event: 'Will Donald Trump win the 2024 US Presidential Election?' })).body).toMatchObject({ outcome: 'yes', resolved_yes: true });
-    expect((await x.eventOutcome({ event: 'Did Kamala Harris win the 2024 presidential election?' })).body).toMatchObject({ outcome: 'no', resolved_yes: false });
-    expect((await x.eventOutcome({ event: 'Who won the 2024 US presidential election?' })).body).toMatchObject({ winner: 'Donald Trump', resolved_yes: true });
-    expect((await x.eventOutcome({ event: 'Who won Super Bowl LIX?' })).body).toMatchObject({ winner: 'Eagles' });
-  });
-  it('does not take another year or an unrelated market', async () => {
-    const x = xd(pm);
-    expect((await x.eventOutcome({ event: 'Who won the 2028 US presidential election?' })).status).toBe(404);
-    expect((await x.eventOutcome({ event: 'Will it rain in Lagos tomorrow?' })).status).toBe(404);
-  });
-});
-
 describe('url threat feed fields', () => {
   it('counts detections', async () => {
     const x = xd((u) => (u.includes('phishing.army') ? 'bad-bank.example\n' : u.includes('urlhaus') ? 'bad-bank.example\n' : u.includes('openphish') ? '' : undefined));
     expect((await x.urlScan({ url: 'http://bad-bank.example/login' })).body).toMatchObject({ detections: 2, url_verdict: 'Malicious' });
     expect((await x.urlScan({ url: 'https://wikipedia.org' })).body).toMatchObject({ detections: 0, url_verdict: 'Safe' });
-  });
-});
-
-describe('event outcome from other records', () => {
-  it('reads dates', () => {
-    expect(eventDate('on December 19, 2023?')).toBe('2023-12-19');
-    expect(eventDate('19 Dec 2023')).toBe('2023-12-19');
-    expect(eventDate('Ligue 1, 2024-02-18')).toBe('2024-02-18');
-    expect(eventDate('next week')).toBeNull();
-  });
-  it('checks a Fed rate threshold on a date against the target range', async () => {
-    const x = xd((u) => (u.includes('DFEDTARU') ? 'DATE,DFEDTARU\n2023-07-27,5.50\n2024-09-19,5.00\n' : u.includes('DFEDTARL') ? 'DATE,DFEDTARL\n2023-07-27,5.25\n2024-09-19,4.75\n' : undefined));
-    expect((await x.eventOutcome({ event: 'Did the Federal Reserve have its rate at 5.725% or higher on December 19, 2023?' })).body).toMatchObject({ outcome: 'no', resolved_yes: false });
-    expect((await x.eventOutcome({ event: 'Was the fed funds rate at 5.5% or higher on 2023-12-19?' })).body).toMatchObject({ outcome: 'yes' });
-  });
-  it('resolves a fixture through the game-result lookup', async () => {
-    const x = new ExtraData({ fetchFn: fake(() => undefined), now: () => NOW, game: async () => ({ status: 200, body: { home_team: 'Stade Rennais', away_team: 'Clermont Foot', home_score: 3, away_score: 1, winner: 'Stade Rennais', status: 'final', date: '2024-02-18' } }) });
-    expect((await x.eventOutcome({ event: 'Rennes v Clermont, Ligue 1, 2024-02-18' })).body).toMatchObject({ outcome: 'yes', winner: 'Stade Rennais' });
-  });
-  it('names a recorded champion and says no for another team', async () => {
-    const x = xd((u) => {
-      if (u.includes('gamma-api')) return JSON.stringify({ events: [] });
-      if (u.includes('wbsearchentities')) return JSON.stringify({ search: [{ id: 'Q1', label: '2020 World Series' }] });
-      if (u.includes('props=claims')) return JSON.stringify({ entities: { Q1: { claims: { P1346: [{ mainsnak: { datavalue: { value: { id: 'Q2' } } } }] } } } });
-      if (u.includes('props=labels')) return JSON.stringify({ entities: { Q2: { labels: { en: { value: 'Los Angeles Dodgers' } } } } });
-      return undefined;
-    });
-    expect((await x.eventOutcome({ event: 'Tampa Bay Rays win the 2020 MLB World Series championship' })).body).toMatchObject({ outcome: 'no', winner: 'Los Angeles Dodgers' });
-    expect((await x.eventOutcome({ event: 'Did the Los Angeles Dodgers win the 2020 World Series?' })).body).toMatchObject({ outcome: 'yes' });
   });
 });
 
@@ -201,28 +139,6 @@ describe('malware hash', () => {
     expect((await x.malwareHash({ indicator: good })).body).toMatchObject({ malicious: false, verdict: 'known software' });
     expect((await x.malwareHash({ indicator: 'a'.repeat(64) })).body).toMatchObject({ malicious: false, verdict: 'unknown', confidence: 0.35 });
     expect((await x.malwareHash({ indicator: '275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f' })).body).toMatchObject({ malicious: true });
-  });
-});
-
-describe('proof of reserve', () => {
-  it('names feeds by asset', () => {
-    expect(reserveKey('WBTC Proof of Reserves')).toBe('wbtc');
-    expect(reserveKey('TUSD Reserves')).toBe('tusd');
-  });
-  it('reads latestRoundData in micro-units', async () => {
-    const dir = JSON.stringify([{ name: 'WBTC Proof of Reserves', proxyAddress: '0xa81F', decimals: 8 }, { name: 'ETH / USD', proxyAddress: '0x1', decimals: 8 }]);
-    const w = (n: bigint) => n.toString(16).padStart(64, '0');
-    const x = new ExtraData({
-      now: () => NOW,
-      fetchFn: (async (url: string | URL, init?: RequestInit) => {
-        if (String(url).includes('reference-data-directory')) return new Response(dir);
-        const m = JSON.parse(String(init?.body)).method;
-        return new Response(JSON.stringify({ result: m === 'eth_blockNumber' ? '0x10' : `0x${w(7n)}${w(11749924841613n)}${w(1n)}${w(1798480000n)}${w(7n)}` }));
-      }) as typeof fetch,
-    });
-    const r = await x.reserve({ asset: 'Wrapped Bitcoin' });
-    expect(r.body).toMatchObject({ attested_reserve: 117499248416, block: '16', feed: 'WBTC Proof of Reserves' });
-    expect((await x.reserve({ asset: 'USDT' })).status).toBe(404);
   });
 });
 
@@ -248,12 +164,5 @@ describe('european grid prices', () => {
   it('answers GB from the Elexon market index', async () => {
     const x = xd((u) => (u.includes('elexon') ? JSON.stringify({ data: [{ startTime: '2026-04-29T23:00:00Z', price: 86.12, volume: 1000 }, { startTime: '2026-04-29T23:30:00Z', price: 80, volume: 900 }] }) : undefined));
     expect((await x.gridPrice({ node_or_zone: 'GB', interval_start: '2026-04-30' })).body).toMatchObject({ lmp_usd_per_mwh: 86.12, currency: 'GBP' });
-  });
-});
-
-describe('reserve fallbacks', () => {
-  it('reads USDC from Circle, not the bridged USDC.e feed', async () => {
-    const x = xd((u) => (u.includes('reference-data-directory') ? JSON.stringify([{ name: 'USDC.e Proof of Reserves', proxyAddress: '0x1', decimals: 6 }]) : u.includes('api.circle.com') ? JSON.stringify({ data: [{ symbol: 'USDC', name: 'USD Coin', totalAmount: '100.5', chains: [{ updateDate: '2026-12-28T00:00:00Z' }] }] }) : undefined));
-    expect((await x.reserve({ asset: 'USDC' })).body).toMatchObject({ attested_reserve: 100500000, feed: 'Circle USDC circulation' });
   });
 });

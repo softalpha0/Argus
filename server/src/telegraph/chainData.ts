@@ -6,29 +6,22 @@ import { makeRateLimiter } from './miner.js';
 import { CHAINS, ChainNet, chainOf, intText, units } from './chainNet.js';
 
 /**
- * Argus chain and economic data miners: six more Telegraph intents, all keyless, all from the source.
- *   TVL_LOOKUP_GENERAL                     GET /telegraph/miner/tvl?protocol=aave                         -> tvl_usd
+ * Argus chain data miners: three Telegraph intents, all keyless, all from the source.
  *   TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL      GET /telegraph/miner/token-supply?token=USDC on ethereum       -> total_supply
- *   ONCHAIN_TX_LOOKUP_GENERAL              GET /telegraph/miner/tx-lookup?tx_hash=0x..&chain=ethereum     -> block_number
  *   MINING_HASHPRICE_VERIFY_GENERAL        GET /telegraph/miner/hashprice?block_height=880000             -> hashprice_sats_per_ph_day
  *   VALIDATOR_PERFORMANCE_VERIFY_GENERAL   GET /telegraph/miner/validator?validator_index=1               -> effective_balance
- *   MACRO_ECONOMIC_INDICATOR_GENERAL       GET /telegraph/miner/unemployment?country=US&year=2024         -> rate_pct
- * Sources: DefiLlama, chain nodes and CoinGecko, mempool.space, Ethereum beacon nodes, the World Bank.
+ * Sources: chain nodes and CoinGecko, mempool.space, Ethereum beacon nodes.
  */
 
 const UA = 'ArgusMiner/1.0 (+https://github.com/softalpha0/Argus)';
-const LLAMA = 'https://api.llama.fi';
 const COINGECKO = 'https://api.coingecko.com/api/v3';
 const MEMPOOL = ['https://mempool.space', 'https://blockstream.info'];
 const BEACONS = ['https://ethereum-beacon-api.publicnode.com', 'https://lodestar-mainnet.chainsafe.io'];
-const WORLD_BANK = 'https://api.worldbank.org/v2';
 
 type Fetch = typeof fetch;
 type Result = { status: number; body: Record<string, unknown> };
 const err = (status: number, error: string): Result => ({ status, body: { error } });
 const isAddr = (s: string) => /^0x[0-9a-fA-F]{40}$/.test(s);
-const slugify = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const big = (x: number) => (x >= 1e12 ? `${(x / 1e12).toFixed(2)}T` : x >= 1e9 ? `${(x / 1e9).toFixed(2)}B` : x >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : x.toLocaleString('en-US'));
 
 /** Bitcoin hashprice: sats a PH/s earns per day at this block's reward and difficulty. */
 export function hashprice(rewardSats: number, difficulty: number): { satsPerPhDay: number; hashrateEh: number } {
@@ -43,20 +36,6 @@ export function splitToken(raw: string): { token: string; chain: string | null }
   const m = /^(.+?)\s*(?:\bon\b|\(|,|@)\s*([A-Za-z][A-Za-z .-]*?)\)?\s*$/i.exec(s);
   if (m && chainOf(m[2]!)) return { token: m[1]!.trim(), chain: chainOf(m[2]!)!.id };
   return { token: s, chain: null };
-}
-
-/** A transaction no node has: status not_found, which the intent lists as an answer. */
-function notFound(h: string, chain: string, name: string, node: string): Result {
-  return {
-    status: 200,
-    body: {
-      tx_hash: h, chain, status: 'not_found', block_number: null, from: null, to: null, value_eth: null, as_of: new Date().toISOString(),
-      answer: `Transaction ${h} was not found on ${name}.`,
-      confidence: 0.9,
-      explanation: `${node} has no transaction with this hash on ${name}; it may be on another chain, dropped, or mistyped.`,
-      source: node,
-    },
-  };
 }
 
 export class ChainData {
@@ -92,70 +71,6 @@ export class ChainData {
       /* not JSON */
     }
     return { status: r.status, body };
-  }
-
-  // ---- TVL_LOOKUP_GENERAL ----
-  async tvl(raw: unknown): Promise<Result> {
-    const q = typeof raw === 'string' ? raw.trim() : '';
-    if (!q || q.length > 80) return err(400, 'protocol is required: a DeFi protocol (Aave, Lido, Uniswap) or a chain (Ethereum, Solana)');
-    const ok = (name: string, tvl: number, kind: string, src: string): Result => ({
-      status: 200,
-      body: {
-        protocol_or_chain: name,
-        tvl_usd: Math.round(tvl),
-        kind,
-        as_of: this.asOf(),
-        answer: `${name} has $${big(tvl)} total value locked.`,
-        confidence: 1,
-        explanation: `${kind === 'chain' ? 'Chain' : 'Protocol'} TVL from DefiLlama (${src}).`,
-        source: `https://defillama.com/${kind === 'chain' ? 'chain' : 'protocol'}/${slugify(name)}`,
-      },
-    });
-    // 1. DefiLlama's own slug (covers parents such as "aave" that sum their versions).
-    try {
-      const r = await this.json(`${LLAMA}/tvl/${slugify(q)}`);
-      if (r.status === 200 && typeof r.body === 'number' && r.body > 0) {
-        const list = await this.protocolList().catch(() => []);
-        const name = list.find((p) => p.slug === slugify(q))?.name ?? q.charAt(0).toUpperCase() + q.slice(1);
-        return ok(name, r.body, 'protocol', `/tvl/${slugify(q)}`);
-      }
-    } catch {
-      /* next */
-    }
-    // 2. Name match in the protocol list, then the chain list.
-    let list: { name: string; slug: string; tvl: number }[] = [];
-    try {
-      list = await this.protocolList();
-    } catch {
-      return err(503, 'DefiLlama is unavailable right now');
-    }
-    const key = q.toLowerCase();
-    const p = list.find((x) => x.name.toLowerCase() === key) ?? list.find((x) => x.slug === slugify(q));
-    if (p && p.tvl > 0) return ok(p.name, p.tvl, 'protocol', 'protocols list');
-    const chains = await this.chainList().catch(() => []);
-    const c = chains.find((x) => x.name.toLowerCase() === key || slugify(x.name) === slugify(q));
-    if (c && c.tvl > 0) return ok(c.name, c.tvl, 'chain', 'chains list');
-    const near = list.filter((x) => x.name.toLowerCase().includes(key)).sort((a, b) => b.tvl - a.tvl)[0];
-    if (near && near.tvl > 0) return ok(near.name, near.tvl, 'protocol', `closest name match for "${q}"`);
-    return err(404, `"${q}" is not a protocol or chain DefiLlama tracks`);
-  }
-
-  private async protocolList() {
-    if (this.protocols && this.now() - this.protocols.at < 300_000) return this.protocols.list;
-    const r = await this.json(`${LLAMA}/protocols`);
-    if (r.status !== 200 || !Array.isArray(r.body)) throw new Error('DefiLlama protocols unavailable');
-    const list = (r.body as Record<string, unknown>[]).map((p) => ({ name: String(p.name), slug: String(p.slug), tvl: typeof p.tvl === 'number' ? p.tvl : 0 }));
-    this.protocols = { at: this.now(), list };
-    return list;
-  }
-
-  private async chainList() {
-    if (this.chainsTvl && this.now() - this.chainsTvl.at < 300_000) return this.chainsTvl.list;
-    const r = await this.json(`${LLAMA}/v2/chains`);
-    if (r.status !== 200 || !Array.isArray(r.body)) throw new Error('DefiLlama chains unavailable');
-    const list = (r.body as Record<string, unknown>[]).map((c) => ({ name: String(c.name), tvl: typeof c.tvl === 'number' ? c.tvl : 0 }));
-    this.chainsTvl = { at: this.now(), list };
-    return list;
   }
 
   // ---- TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL ----
@@ -285,109 +200,6 @@ export class ChainData {
     }
   }
 
-  // ---- ONCHAIN_TX_LOOKUP_GENERAL ----
-  async txLookup(q: { tx_hash?: unknown; chain?: unknown }): Promise<Result> {
-    const h = typeof q.tx_hash === 'string' ? q.tx_hash.trim() : '';
-    const chainRaw = typeof q.chain === 'string' && q.chain.trim() ? q.chain.trim().toLowerCase() : 'ethereum';
-    if (['bitcoin', 'btc'].includes(chainRaw)) return this.btcTx(h);
-    if (['solana', 'sol'].includes(chainRaw)) return this.solTx(h);
-    const c = chainOf(chainRaw);
-    if (!c) return err(400, `chain must be one of ${CHAINS.map((x) => x.id).join(', ')}, bitcoin or solana`);
-    if (!/^0x[0-9a-fA-F]{64}$/.test(h)) return err(400, 'tx_hash must be 0x followed by 64 hex characters');
-    const [tx, rc] = await Promise.all([this.rpcObj(c.rpcs, 'eth_getTransactionByHash', [h]), this.rpcObj(c.rpcs, 'eth_getTransactionReceipt', [h])]);
-    if ('error' in tx) return err(503, `Could not look up the transaction on ${c.name}: ${tx.error}`);
-    const t = tx.result as { blockNumber: string | null; from: string; to: string | null; value: string } | null;
-    // The intent's status is one of confirmed, reverted, pending or not_found: a hash no node knows is an answer, not an error.
-    if (!t) return notFound(h, c.id, c.name, tx.node);
-    const r = 'error' in rc ? null : (rc.result as { status?: string; blockNumber?: string } | null);
-    const block = t.blockNumber ? Number(BigInt(t.blockNumber)) : null;
-    const status = block === null ? 'pending' : r?.status === '0x0' ? 'reverted' : 'confirmed';
-    const value = units(BigInt(t.value), 18);
-    return {
-      status: 200,
-      body: {
-        tx_hash: h, chain: c.id, status, block_number: block, from: t.from, to: t.to, value_eth: value, as_of: this.asOf(),
-        answer: block === null ? `Transaction ${h} on ${c.name} is pending.` : `Transaction ${h} on ${c.name} is ${status} in block ${block}${status === 'reverted' ? ' (it was included but reverted)' : ''}, sending ${value} ${c.native} from ${t.from}${t.to ? ` to ${t.to}` : ' (contract creation)'}.`,
-        confidence: 1,
-        explanation: `eth_getTransactionByHash and eth_getTransactionReceipt from ${tx.node}.`,
-        source: tx.node,
-      },
-    };
-  }
-
-  /** JSON-RPC call whose result is an object or null (a missing transaction is a valid null). */
-  private async rpcObj(nodes: string[], method: string, params: unknown[]): Promise<{ result: unknown; node: string } | { error: string }> {
-    let last = 'no node answered';
-    for (const node of nodes) {
-      try {
-        const r = await this.json(node, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-        const b = r.body as { result?: unknown; error?: { message?: string } } | null;
-        if (r.status === 200 && b && 'result' in b) return { result: b.result, node: new URL(node).host };
-        last = b?.error?.message ?? `HTTP ${r.status}`;
-      } catch (e) {
-        last = (e as Error).message;
-      }
-    }
-    return { error: last };
-  }
-
-  private async btcTx(h: string): Promise<Result> {
-    if (!/^[0-9a-fA-F]{64}$/.test(h)) return err(400, 'tx_hash must be a 64-hex-character Bitcoin transaction id');
-    for (const host of MEMPOOL) {
-      try {
-        const r = await this.json(`${host}/api/tx/${h.toLowerCase()}`);
-        if (r.status === 404 || r.status === 400) return notFound(h, 'bitcoin', 'Bitcoin', new URL(host).host);
-        const b = r.body as { status?: { confirmed: boolean; block_height?: number; block_time?: number }; vout?: { value: number }[]; vin?: { prevout?: { scriptpubkey_address?: string } }[] } | null;
-        if (r.status === 200 && b?.status) {
-          const confirmed = b.status.confirmed;
-          const out = units(BigInt((b.vout ?? []).reduce((s, v) => s + v.value, 0)), 8);
-          return {
-            status: 200,
-            body: {
-              tx_hash: h, chain: 'bitcoin', status: confirmed ? 'confirmed' : 'pending', block_number: confirmed ? b.status.block_height ?? null : null,
-              from: b.vin?.[0]?.prevout?.scriptpubkey_address ?? null, to: null, value_eth: out, as_of: this.asOf(),
-              answer: confirmed ? `Bitcoin transaction ${h} was confirmed in block ${b.status.block_height}, moving ${out} BTC in outputs.` : `Bitcoin transaction ${h} is unconfirmed (in the mempool).`,
-              confidence: 1, explanation: `Transaction record from ${new URL(host).host}; value is the sum of outputs.`, source: new URL(host).host,
-            },
-          };
-        }
-      } catch {
-        /* next */
-      }
-    }
-    return err(503, 'Could not reach mempool.space or blockstream.info');
-  }
-
-  private async solTx(h: string): Promise<Result> {
-    if (!/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(h)) return err(400, 'tx_hash must be a base58 Solana transaction signature');
-    for (const node of ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com']) {
-      try {
-        const r = await this.json(node, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTransaction', params: [h, { encoding: 'json', maxSupportedTransactionVersion: 0 }] }),
-        });
-        const b = r.body as { result?: { slot: number; meta?: { err: unknown }; transaction?: { message?: { accountKeys?: string[] } } } | null } | null;
-        if (r.status === 200 && b && 'result' in b) {
-          if (!b.result) return notFound(h, 'solana', 'Solana', new URL(node).host);
-          const keys = b.result.transaction?.message?.accountKeys ?? [];
-          const ok = !b.result.meta?.err;
-          return {
-            status: 200,
-            body: {
-              tx_hash: h, chain: 'solana', status: ok ? 'confirmed' : 'reverted', block_number: b.result.slot, from: keys[0] ?? null, to: keys[1] ?? null, value_eth: null, as_of: this.asOf(),
-              answer: `Solana transaction ${h} is ${ok ? 'confirmed' : 'reverted (failed)'} in slot ${b.result.slot}.`,
-              confidence: 1, explanation: `getTransaction from ${new URL(node).host}; block_number is the slot.`, source: new URL(node).host,
-            },
-          };
-        }
-      } catch {
-        /* next */
-      }
-    }
-    return err(503, 'Could not reach a Solana node');
-  }
-
   // ---- MINING_HASHPRICE_VERIFY_GENERAL ----
   async hashprice(raw: unknown): Promise<Result> {
     const s = intText(raw);
@@ -464,68 +276,6 @@ export class ChainData {
     return err(503, 'Could not reach a beacon node');
   }
 
-  // ---- MACRO_ECONOMIC_INDICATOR_GENERAL ----
-  async unemployment(q: { country?: unknown; year?: unknown; indicator?: unknown }): Promise<Result> {
-    const ind = typeof q.indicator === 'string' ? q.indicator.trim().toLowerCase() : 'unemployment rate';
-    if (ind && !/unemploy|sl\.uem/.test(ind)) return err(400, 'Only the unemployment rate (World Bank SL.UEM.TOTL.ZS) is supported');
-    const cr = typeof q.country === 'string' ? q.country.trim() : '';
-    if (!cr || cr.length > 60) return err(400, 'country is required: a name or ISO code, e.g. Germany or DE');
-    const ys = q.year === undefined || q.year === null || q.year === '' ? null : String(q.year).trim();
-    if (ys !== null && !/^(19|20)\d{2}$/.test(ys)) return err(400, 'year must be a four-digit year');
-    let country: { id: string; iso2: string; name: string } | undefined;
-    try {
-      const list = await this.countries();
-      const alias: Record<string, string> = { eurozone: 'euro area', 'euro zone': 'euro area', eu: 'european union', global: 'world', 'the world': 'world', worldwide: 'world', oecd: 'oecd members' };
-      const k0 = cr.toLowerCase().replace(/^the\s+/, '').replace(/\s+/g, ' ').trim();
-      const k = alias[k0] ?? k0;
-      const real = list.filter((c) => !c.agg);
-      // Exact names and codes include groupings (World, Euro area, European Union); partial names only match countries.
-      country = list.find((c) => c.iso2.toLowerCase() === k || c.id.toLowerCase() === k || c.name.toLowerCase() === k) ?? real.find((c) => c.name.toLowerCase().startsWith(k)) ?? real.find((c) => c.name.toLowerCase().includes(k));
-    } catch {
-      return err(503, 'The World Bank API is unavailable right now');
-    }
-    if (!country) return err(404, `"${cr}" is not a country the World Bank reports on`);
-    const r = await this.json(`${WORLD_BANK}/country/${country.id}/indicator/SL.UEM.TOTL.ZS?format=json&per_page=80`).catch(() => null);
-    const rows = r && Array.isArray(r.body) ? ((r.body[1] as { date: string; value: number | null }[] | null) ?? []) : null;
-    if (!rows) return err(503, 'The World Bank API is unavailable right now');
-    const latest = rows.find((x) => typeof x.value === 'number');
-    let pick = ys ? rows.find((x) => x.date === ys) : latest;
-    // A year not published yet (the World Bank lags a year or two) is answered with the latest figure, and the answer says so.
-    let lagNote = '';
-    if (ys && latest && (!pick || typeof pick.value !== 'number') && Number(ys) > Number(latest.date)) {
-      lagNote = ` The World Bank has not published ${ys} yet; ${latest.date} is the latest year.`;
-      pick = latest;
-    }
-    if (!pick || typeof pick.value !== 'number') {
-      const have = rows.filter((x) => typeof x.value === 'number').map((x) => x.date);
-      return err(404, `No World Bank unemployment figure for ${country.name}${ys ? ` in ${ys}` : ''}${have.length ? `; years available ${have[have.length - 1]}-${have[0]}` : ''}`);
-    }
-    return {
-      status: 200,
-      body: {
-        indicator: 'SL.UEM.TOTL.ZS', country: country.iso2, country_name: country.name, year: Number(pick.date), rate_pct: Math.round(pick.value * 1000) / 1000, as_of: this.asOf(),
-        answer: `${country.name}'s unemployment rate in ${pick.date} was ${Math.round(pick.value * 1000) / 1000}% of the total labour force (World Bank, modelled ILO estimate).${lagNote}`,
-        confidence: lagNote ? 0.7 : 1,
-        explanation: `World Bank indicator SL.UEM.TOTL.ZS, Unemployment, total (% of total labor force) (modeled ILO estimate), for ${country.id}, ${pick.date}.`,
-        source: `https://data.worldbank.org/indicator/SL.UEM.TOTL.ZS?locations=${country.iso2}`,
-      },
-    };
-  }
-
-  private async countries() {
-    if (this.wbCountries && this.now() - this.wbCountries.at < 86_400_000) return this.wbCountries.list;
-    const r = await this.json(`${WORLD_BANK}/country?format=json&per_page=400`);
-    const rows = Array.isArray(r.body) ? ((r.body[1] as { id: string; iso2Code: string; name: string; region: { value: string } }[]) ?? []) : [];
-    if (!rows.length) throw new Error('no country list');
-    const list = rows.map((c) => ({ id: c.id, iso2: c.iso2Code, name: c.name, agg: c.region?.value === 'Aggregates' }));
-    const extra: Record<string, string> = { USA: 'United States of America', GBR: 'UK', KOR: 'South Korea', RUS: 'Russia', IRN: 'Iran', EGY: 'Egypt', VNM: 'Vietnam', TUR: 'Turkey' };
-    for (const [id, alias] of Object.entries(extra)) {
-      const c = list.find((x) => x.id === id);
-      if (c) list.push({ ...c, name: alias });
-    }
-    this.wbCountries = { at: this.now(), list };
-    return list;
-  }
 }
 
 function subsidy(height: number): number {
@@ -546,7 +296,7 @@ function abiString(hex: string): string {
   }
 }
 
-export const CHAIN_DATA_YAMLS = ['miner-tvl.yaml', 'miner-token-supply.yaml', 'miner-tx-lookup.yaml', 'miner-hashprice.yaml', 'miner-validator.yaml', 'miner-unemployment.yaml'] as const;
+export const CHAIN_DATA_YAMLS = ['miner-token-supply.yaml', 'miner-hashprice.yaml', 'miner-validator.yaml'] as const;
 
 export function loadChainDataYamls(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -578,16 +328,13 @@ export function registerChainDataMiners(
     app.post(url, (req, reply) => handle(req.body && typeof req.body === 'object' ? (req.body as Q) : {}, req.ip, reply));
   };
   const pick = (q: Q, ...keys: string[]) => keys.map((k) => q[k]).find((v) => v !== undefined && v !== '');
-  route('/telegraph/miner/tvl', (q) => d.tvl(pick(q, 'protocol', 'name', 'chain')));
   route('/telegraph/miner/token-supply', (q) => d.tokenSupply(pick(q, 'token', 'symbol', 'contract'), pick(q, 'chain', 'network')));
-  route('/telegraph/miner/tx-lookup', (q) => d.txLookup({ tx_hash: pick(q, 'tx_hash', 'hash', 'txid'), chain: pick(q, 'chain', 'network') }));
   route('/telegraph/miner/hashprice', (q) => d.hashprice(pick(q, 'block_height', 'height', 'block')));
   route('/telegraph/miner/validator', (q) => d.validator(pick(q, 'validator_index', 'index', 'validator')));
-  route('/telegraph/miner/unemployment', (q) => d.unemployment({ country: pick(q, 'country'), year: pick(q, 'year'), indicator: pick(q, 'indicator') }));
 
   app.get('/telegraph/miner/chain-data/health', async () => ({
     ok: true,
-    intents: ['TVL_LOOKUP_GENERAL', 'TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL', 'ONCHAIN_TX_LOOKUP_GENERAL', 'MINING_HASHPRICE_VERIFY_GENERAL', 'VALIDATOR_PERFORMANCE_VERIFY_GENERAL', 'MACRO_ECONOMIC_INDICATOR_GENERAL'],
+    intents: ['TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL', 'MINING_HASHPRICE_VERIFY_GENERAL', 'VALIDATOR_PERFORMANCE_VERIFY_GENERAL'],
     auth: 'none',
   }));
 

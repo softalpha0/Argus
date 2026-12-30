@@ -1,18 +1,14 @@
 /**
- * Telegraph miners for text. No AI model: a translation engine and a published word list.
+ * Telegraph miner for translation. No AI model: translation engines.
  *
  *   LANGUAGE_TRANSLATION_GENERAL  GET /telegraph/miner/translate?text=...&target_language=French -> translation
  *       MyMemory (translated.net), with Google's public translate endpoint when MyMemory has no
  *       good match, the text is longer than MyMemory takes, or its free quota is used up.
- *   SENTIMENT_ANALYSIS_GENERAL    GET /telegraph/miner/sentiment?text=... -> sentiment, score
- *       The AFINN-165 word list (the `sentiment` package), with negation, and the clause after
- *       "but" weighted above the one before it, as VADER does.
  */
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Logger } from 'pino';
 import fs from 'node:fs';
 import path from 'node:path';
-import Sentiment from 'sentiment';
 import { makeRateLimiter } from './miner.js';
 
 const UA = 'ArgusMiner/1.0 (+https://github.com/softalpha0/Argus)';
@@ -63,42 +59,6 @@ export function langName(code: string): string {
 }
 
 // ---------- sentiment ----------
-
-const afinn = new Sentiment();
-
-/** Polarity from -1 to 1 and a label, from AFINN word scores with negation; the clause after "but"/"however" counts 1.5x, the one before 0.5x. */
-export function scoreSentiment(text: string): { sentiment: 'Positive' | 'Negative' | 'Neutral' | 'Mixed'; score: number; positive: string[]; negative: string[] } {
-  const parts = text.split(/\b(?:but|however|though|although|yet)\b/i);
-  const weighted = parts.length > 1 ? [{ t: parts.slice(0, -1).join(' '), w: 0.5 }, { t: parts[parts.length - 1]!, w: 1.5 }] : [{ t: text, w: 1 }];
-  let pos = 0;
-  let neg = 0;
-  const posWords: string[] = [];
-  const negWords: string[] = [];
-  for (const { t, w } of weighted) {
-    const r = afinn.analyze(t);
-    for (const c of r.calculation as Record<string, number>[]) {
-      const [word, v] = Object.entries(c)[0]!;
-      if (v > 0) {
-        pos += v * w;
-        posWords.push(word);
-      } else if (v < 0) {
-        neg += -v * w;
-        // A positive word turned negative by "not" is shown as "not good".
-        negWords.push(afinn.analyze(word).score > 0 ? `not ${word}` : word);
-      }
-    }
-  }
-  // An exclamation mark strengthens whichever way the text already leans.
-  const bang = Math.min((text.match(/!/g) ?? []).length, 3) * 0.3;
-  if (pos > neg) pos += bang;
-  else if (neg > pos) neg += bang;
-  const total = pos + neg;
-  const balance = total ? (pos - neg) / total : 0;
-  const strength = Math.min(1, total / 6);
-  const score = Math.round(balance * (0.4 + 0.6 * strength) * 1000) / 1000;
-  const sentiment = !total ? 'Neutral' : pos > 0 && neg > 0 && Math.min(pos, neg) / Math.max(pos, neg) >= 0.5 ? 'Mixed' : Math.abs(score) < 0.15 ? 'Neutral' : score > 0 ? 'Positive' : 'Negative';
-  return { sentiment, score, positive: [...new Set(posWords)], negative: [...new Set(negWords)] };
-}
 
 export class TextData {
   private readonly fetchFn: Fetch;
@@ -178,41 +138,9 @@ export class TextData {
     };
   }
 
-  // ---- SENTIMENT_ANALYSIS_GENERAL ----
-  async sentiment(q: { text?: unknown }): Promise<Result> {
-    const text = str(q.text);
-    if (!text) return err(400, 'text is required');
-    if (text.length > 5000) return err(400, 'text is too long: at most 5,000 characters');
-    const r = scoreSentiment(text);
-    const words = (l: string[]) => l.slice(0, 4).map((w) => `"${w}"`).join(', ');
-    const reason =
-      r.sentiment === 'Neutral' && !r.positive.length && !r.negative.length
-        ? 'No words with a positive or negative charge; the text states facts.'
-        : r.sentiment === 'Mixed'
-          ? `Both positive (${words(r.positive)}) and negative (${words(r.negative)}) language of similar weight.`
-          : r.sentiment === 'Positive'
-            ? `Positive language (${words(r.positive)})${r.negative.length ? ` outweighs the negative (${words(r.negative)})` : ''}.`
-            : r.sentiment === 'Negative'
-              ? `Negative language (${words(r.negative)})${r.positive.length ? ` outweighs the positive (${words(r.positive)})` : ''}.`
-              : 'Positive and negative language roughly cancel out.';
-    return {
-      status: 200,
-      body: {
-        sentiment: r.sentiment,
-        score: r.score,
-        reason,
-        positive_words: r.positive,
-        negative_words: r.negative,
-        as_of: new Date(this.now()).toISOString(),
-        confidence: r.positive.length + r.negative.length >= 2 ? 0.8 : 0.6,
-        explanation: 'Lexicon scoring with the AFINN-165 word list (Finn Årup Nielsen), negation handled ("not good" counts as negative), and the clause after "but" or "however" weighted above the one before. Score is the balance of positive and negative weight, scaled by how strongly charged the text is.',
-        source: 'https://github.com/fnielsen/afinn',
-      },
-    };
-  }
 }
 
-export const TEXT_DATA_YAMLS = ['miner-translate.yaml', 'miner-sentiment.yaml'] as const;
+export const TEXT_DATA_YAMLS = ['miner-translate.yaml'] as const;
 
 export function loadTextDataYamls(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -247,9 +175,8 @@ export function registerTextDataMiners(
   };
   const pick = (q: Q, ...keys: string[]) => keys.map((k) => q[k]).find((v) => v !== undefined && v !== '');
   route('/telegraph/miner/translate', (q) => p.translate({ text: pick(q, 'text', 'q'), target_language: pick(q, 'target_language', 'target', 'to'), source_language: pick(q, 'source_language', 'source', 'from') }));
-  route('/telegraph/miner/sentiment', (q) => p.sentiment({ text: pick(q, 'text', 'q') }));
 
-  app.get('/telegraph/miner/text-data/health', async () => ({ ok: true, intents: ['LANGUAGE_TRANSLATION_GENERAL', 'SENTIMENT_ANALYSIS_GENERAL'], auth: 'none' }));
+  app.get('/telegraph/miner/text-data/health', async () => ({ ok: true, intents: ['LANGUAGE_TRANSLATION_GENERAL'], auth: 'none' }));
 
   for (const f of TEXT_DATA_YAMLS) {
     app.get(`/telegraph/${f}`, async (_req, reply) => {

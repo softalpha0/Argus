@@ -444,35 +444,9 @@ Season II Part 2, mission #189 (Exchange). A second Telegraph miner, for `LIQUID
 
 **Evaluation pool material.** `telegraph/eval/liquidity-depth-verify.jsonl` holds 32 preference pairs for this intent (16 Ethereum, 8 Base, 6 Arbitrum, 2 wrong-chain cases), each with the truth read on-chain by this miner and a confidently wrong answer of the kinds miners actually give (24h volume, ±2% depth, a whole-DEX TVL, one token's side, cents read as dollars). Built by `npm run telegraph:eval-material -w server`. Uploaded on 20 Dec 2026: 32 stored, 0 refused.
 
-## ASX market data miner
-
-Season II Part 2, mission #189 (Exchange), built for the "Follow the Money" part of Telegraph Cascade. A third Telegraph miner, for `FINANCIAL_DATA_GENERAL`, specialised in companies listed on the Australian Securities Exchange. YAML: [`telegraph/miner-asx.yaml`](telegraph/miner-asx.yaml), served at `/telegraph/miner-asx.yaml`. Code: `server/src/telegraph/asxFinancial.ts`.
-
-- **Endpoint:** `GET /telegraph/miner/asx-financial?asset=…`, no API key (it reads public data only). `asset` is a company name or ASX code: `Woolworths Group`, `NAB`, `WOW.AX`, `ASX: QAN`.
-- **Graded figures:** `market_cap_usd` and `volume_24h_usd`, from the ASX's own market data (asx.com.au), converted at the live AUD/USD rate.
-- **`metrics`:**
-  - the share-price change over 1, 5 and 20 trading days, next to the S&P/ASX 200 over the same days;
-  - the largest one-day fall of the last 30 trading days, with its date;
-  - recent price-sensitive or cyber-incident ASX announcements, with dates.
-
-  It reports moves, never their cause.
-- **Brands:** a well-known unlisted brand is answered for its listed owner, and the answer says so: Bunnings, Kmart and Officeworks for Wesfarmers, Big W for Woolworths, Optus for Singtel.
-- **Off the ASX:** top-100 tokens come from CoinGecko, and shares listed elsewhere from Yahoo Finance (price times the shares on issue in the latest report). The company name must match the question. These answers carry confidence 0.8 and name their source.
-- **Refusals:** an asset none of these sources can find gets a 404 with the reason, and a missing exchange rate a 503. Never a guess.
-
-Example (22 Dec 2026): `Woolworths Group`
-- market cap A$44.10B (US$28.68B at AUD/USD 0.6504);
-- down 14.71% over 20 trading days while the ASX 200 rose 1.88%;
-- largest one-day fall -4.72% on 14 Dec;
-- ASX announcement "Further update on criminal cyber incidents" on 16 Dec.
-
-`Bunnings` answers for Wesfarmers, which filed "Wesfarmers cyber security update" on 10 and 14 Dec.
-
-**Registration.** The first registration (`6894`, 22 Dec 2026) was rejected: it couldn't answer questions written as "Apple (AAPL)". That's fixed, and the miner was registered again on 23 Dec 2026 as `7063` (slug `argus-asx-market-data`, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`). On 24 Dec it answered 4 of 5 test questions, with market caps matching Yahoo Finance, but none was graded as passing. After an edit on 25 Dec it answered 0 of 5, most likely because the edit dropped its API key, so it is now keyless. Keyless, on 27 Dec it answered 3 of 4, but again none passed. The Telegraph team traced why: the questions ask for specific reported figures (a company's cash balance, its year-end total assets, its revenue change between two years), and the YAML passed only the company name. The YAML now also passes the figure, the year or years and the question itself. When a question names a figure, the answer leads with it from the company's reported financial statements, for example "AT&T Inc.: total assets at fiscal year-end 2024-12-31 (fiscal 2024) was USD 394.80B" or "LTC Properties, Inc.: revenue for the fiscal year ended 2023-12-31 was USD 197.24M, and for the fiscal year ended 2024-12-31 USD 209.85M, a change of +USD 12.60M (+6.39%)." At the time, no miner had passed `FINANCIAL_DATA_GENERAL`'s graded test since 22 Dec; we've asked the Telegraph team about it. Status: `GET https://devnode.telegraphprotocol.com/api/miners/7063`.
-
 ## ASX share price miner
 
-A fourth miner, for `STOCK_PRICE_ASX_EQUITY`, the ASX share price intent another Season II builder registered on 23 Dec 2026. It is a separate YAML on the same server: [`telegraph/miner-asx-price.yaml`](telegraph/miner-asx-price.yaml), served at `https://tradeargusio.xyz/telegraph/miner-asx-price.yaml`.
+A third miner, for `STOCK_PRICE_ASX_EQUITY`, the ASX share price intent another Season II builder registered on 23 Dec 2026. It is a separate YAML on the same server: [`telegraph/miner-asx-price.yaml`](telegraph/miner-asx-price.yaml), served at `https://tradeargusio.xyz/telegraph/miner-asx-price.yaml`.
 
 - **Endpoint:** `GET /telegraph/miner/asx-price?ticker=BHP` (POST with `{"ticker":"BHP"}` also works), no API key. `ASX:BHP` and `BHP.AX` are accepted.
 - **Scored figure:** `price_aud`, the last traded price from the ASX's own quote service (asx.com.au), delayed about 20 minutes. If that is down, Yahoo Finance's AUD quote for `CODE.AX` is used, with confidence 0.9 and the source named.
@@ -564,38 +538,29 @@ Check on 27 Dec 2026, live:
 - `7323` gas price, `7387` wallet balance, `7388` DNS lookup, `7389` email DNS, `7390` IP location
 - `7324` balance at a block, live after a retest. The first test sent block heights in scientific notation (`1.5221969e+07`), which the miner refused; it now reads them
 
-## Chain and economic data miners
+## Chain data miners
 
-Six more keyless miners on the same server, each answering from the primary source. YAMLs are served at `https://tradeargusio.xyz/telegraph/<file>`:
+Three more keyless miners on the same server, each answering from the primary source. YAMLs are served at `https://tradeargusio.xyz/telegraph/<file>`:
 
 | Intent | Endpoint | YAML | Answer and sources |
 |---|---|---|---|
-| `TVL_LOOKUP_GENERAL` | `GET /telegraph/miner/tvl?protocol=aave` | [`miner-tvl.yaml`](telegraph/miner-tvl.yaml) | `tvl_usd` for a protocol or a chain, from DefiLlama |
 | `TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL` | `GET /telegraph/miner/token-supply?token=USDC on base` | [`miner-token-supply.yaml`](telegraph/miner-token-supply.yaml) | `total_supply` from the contract's `totalSupply()` when a chain is named, otherwise CoinGecko's cross-chain total |
-| `ONCHAIN_TX_LOOKUP_GENERAL` | `GET /telegraph/miner/tx-lookup?tx_hash=0x…&chain=ethereum` | [`miner-tx-lookup.yaml`](telegraph/miner-tx-lookup.yaml) | `block_number`, status (`confirmed`, `reverted`, `pending` or `not_found`, the intent's own words), sender, recipient and value, from chain nodes (seven EVM chains), mempool.space and Solana RPC; a hash no node has is answered `not_found` rather than refused |
 | `MINING_HASHPRICE_VERIFY_GENERAL` | `GET /telegraph/miner/hashprice?block_height=880000` | [`miner-hashprice.yaml`](telegraph/miner-hashprice.yaml) | `hashprice_sats_per_ph_day` = block reward x 144 / hashrate implied by difficulty, from mempool.space |
 | `VALIDATOR_PERFORMANCE_VERIFY_GENERAL` | `GET /telegraph/miner/validator?validator_index=1` | [`miner-validator.yaml`](telegraph/miner-validator.yaml) | `effective_balance` in gwei, plus balance and status, from the beacon state at head |
-| `MACRO_ECONOMIC_INDICATOR_GENERAL` | `GET /telegraph/miner/unemployment?indicator=unemployment rate&country=DE&year=2020` | [`miner-unemployment.yaml`](telegraph/miner-unemployment.yaml) | `rate_pct`, World Bank SL.UEM.TOTL.ZS |
 
 Check on 27 Dec 2026, live:
-- **TVL:** Aave $14.51B, Lido $15.46B, Ethereum (whole chain) $34.06B.
 - **Token supply:** USDC on Ethereum 46.98B, USDC on Base 4.21B, LINK 1B.
-- **Transaction lookup:** an Ethereum transaction resolved to block 17,000,000; Bitcoin's genesis coinbase to block 0.
 - **Bitcoin hashprice:** 57,248.88 sats/PH/day at block 880,000 (790.65 EH/s).
 - **Validator 1:** effective balance 32,000,000,000 gwei, active.
-- **Unemployment:** US 4.198% (2025), Germany 3.881% (2020).
 
 **Registration.** 27 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`:
 - `7394` Bitcoin hashprice: **live** (passed validation)
 - `7395` validator balance: **live** (passed validation)
-- `7393` transaction lookup: rejected twice. The first test failed on status words (we said `success`, the intent wants `confirmed`/`reverted`) and on a made-up hash; both fixed. The retest answered 4 of 4 but only 1 was graded good, although every block number and status matches a second RPC (drpc). We've asked the Telegraph team what the reference answers were
 - `7392` token supply: **live**. It now reads Solana and Tron tokens directly
-- `7391` TVL: rejected (answered 3 of 5, 2 graded good enough; needs 3)
-- `7396` unemployment rate: rejected twice. The first test asked for "World", "Euro area" and "the Netherlands", which the miner now reads (World 5.23%, Euro area 6.73% for 2022); the second gave no answer to 4 of 4, though every country answers in under a second now. To be resubmitted
 
 ## World data miners
 
-Six more keyless miners on the same server. YAMLs are served at `https://tradeargusio.xyz/telegraph/<file>`:
+Five more keyless miners on the same server. YAMLs are served at `https://tradeargusio.xyz/telegraph/<file>`:
 
 | Intent | Endpoint | YAML | Answer and sources |
 |---|---|---|---|
@@ -604,7 +569,6 @@ Six more keyless miners on the same server. YAMLs are served at `https://tradear
 | `SANCTIONS_SCREENING_MATCH_GENERAL` | `GET /telegraph/miner/sanctions?name=Lazarus Group` | [`miner-sanctions.yaml`](telegraph/miner-sanctions.yaml) | `matched` against the US Treasury OFAC SDN list and the UN Security Council consolidated list, with aliases; word order, accents and legal suffixes are ignored, a surname alone matches a listed person, and common transliterations (Hezbollah, Hizballah) match; 0.9 or more is a match |
 | `CORPORATE_REGISTRY_LOOKUP_GENERAL` | `GET /telegraph/miner/company-registry?company=Siemens AG&jurisdiction=Germany` | [`miner-company-registry.yaml`](telegraph/miner-company-registry.yaml) | `active`, legal name, LEI, address and creation date, from the GLEIF register |
 | `GAME_RESULT_GENERAL` | `GET /telegraph/miner/game-result?game=Patriots at Chiefs 2026-12-21` | [`miner-game-result.yaml`](telegraph/miner-game-result.yaml) | final scores and winner, from ESPN scoreboards (NFL, NBA, NHL, MLB, WNBA, NCAA, five European football leagues, Champions League, MLS); games not finished yet are refused |
-| `SPORTS_SCORE_GENERAL` | `GET /telegraph/miner/sports-score?game=Chelsea vs Coventry` | [`miner-sports-score.yaml`](telegraph/miner-sports-score.yaml) | live or final score with status, same source; without a date it searches the last four days, then the latest meeting this season (or the next one, if they haven't met) from ESPN team schedules |
 
 Live check on 27 Dec 2026:
 - **Lending yield:** Aave v3 USDC on Ethereum 359.13 bps (3.59%); WETH on Base 132.38 bps.
@@ -619,24 +583,21 @@ Live check on 27 Dec 2026:
 - `7401` game result: **live**
 - `7399` sanctions screening: **live** after a retest (4 of 5 graded good). The first test failed on names only on the UN list, surnames alone and transliterations (Hezbollah, Hizballah); the UN Security Council list and fuzzy matching were added
 - `7400` company registry: **live**, after US states, Canadian provinces and the Australian Business Register were added
-- `7402` sports score: rejected twice (2 of 5 graded good). The questions named two teams with no date, playoff games ("NBA Finals 2025 game 7") and clubs in other leagues; the miner now reads both teams' schedules, playoffs and more leagues
 
 ## Public records miners
 
-Five miners for intents that a fact-checking model grades, so every answer is one plain sentence holding the figures and naming the source. Keyless, same server:
+Four miners for intents that a fact-checking model grades, so every answer is one plain sentence holding the figures and naming the source. Keyless, same server:
 
 | Intent | Endpoint | YAML | Answer and sources |
 |---|---|---|---|
 | `WEATHER_FORECAST_VERIFY_GENERAL` | `GET /telegraph/miner/weather-history?location=London&date=2026-12-20` | [`miner-weather-history.yaml`](telegraph/miner-weather-history.yaml) | recorded high, low, rain and condition on a past day, from the Open-Meteo archive (ERA5); the last five days come from Open-Meteo's observed past days |
 | `STORM_ALERT_GENERAL` | `GET /telegraph/miner/storm-risk?location=Reykjavik&window_hours=72` | [`miner-storm-risk.yaml`](telegraph/miner-storm-risk.yaml) | `risk_score` 0 to 1 from forecast gusts, rain and thunderstorm hours (Open-Meteo); the formula is in every answer |
-| `REGULATORY_FILING_MONITOR_GENERAL` | `GET /telegraph/miner/sec-filings?entity=Tesla&period=last 12 months` | [`miner-sec-filings.yaml`](telegraph/miner-sec-filings.yaml) | `filing_count`, titles and links, from SEC EDGAR; brands map to their registrant (Google is Alphabet), a form in the question filters by it ("Tesla 10-K"), and a product or concern that isn't a company is counted by full-text search. Periods like "last quarter", "past six months" or "Q3 2025" are understood; one that isn't is answered for the last 12 months, and the answer says so |
 | `TOKEN_HOLDER_COUNT_GENERAL` | `GET /telegraph/miner/token-holders?token=USDT&chain=ethereum` | [`miner-token-holders.yaml`](telegraph/miner-token-holders.yaml) | `holders_count` from Ethplorer, Ethereum tokens only; other chains are refused, because the free holder indexes for them (Blockscout, Routescan) block servers or do not cover them |
 | `ACADEMIC_SEARCH_GENERAL` | `GET /telegraph/miner/papers?query=CRISPR off-target effects` | [`miner-papers.yaml`](telegraph/miner-papers.yaml) | the five most relevant papers with authors, year, venue, citations and DOIs, and the total match count, from OpenAlex |
 
 Live check on 27 Dec 2026:
 - **Weather history:** London on 20 Dec 2026, high 8.2 °C and low 5.6 °C; Paris on 14 Jul 2020, high 22.9 °C.
 - **Storm risk:** Reykjavik next 72 hours moderate (0.402), gusts 86.4 km/h; Miami low (0.041).
-- **SEC filings:** Tesla 69 filings in the last 12 months; Apple 25 in Q1 2026; "Ozempic" mentioned in 59 filings in the last 6 months.
 - **Token holders:** USDT on Ethereum 15,583,225 addresses; LINK 935,733.
 - **Papers:** "CRISPR off-target effects" 136,294 matches, top paper "Quantifying CRISPR off-target effects" (2019).
 
@@ -644,7 +605,6 @@ Live check on 27 Dec 2026:
 - `7403` weather history: **live**
 - `7404` storm risk: **live**
 - `7406` paper search: **live**
-- `7405` SEC filings: rejected twice (1 of 4 graded good). Its questions gave a CIK in brackets, dates written out, "latest" and a bare period-of-report date; all are now read. What the grader counts as a filing for "latest" isn't clear, so it hasn't been resubmitted again
 
 The token holders miner is built but not registered, because it can only answer for Ethereum tokens.
 
@@ -673,7 +633,7 @@ Live check on 28 Dec 2026:
 
 ## Rates and threat miners
 
-Seven more keyless miners on the same server, for intents a fact-checking model grades, so each answer is one sentence that holds the figure and names the source:
+Six more keyless miners on the same server, for intents a fact-checking model grades, so each answer is one sentence that holds the figure and names the source:
 
 | Intent | Endpoint | YAML | Answer and sources |
 |---|---|---|---|
@@ -682,94 +642,45 @@ Seven more keyless miners on the same server, for intents a fact-checking model 
 | `URL_SCAN_VERDICT` | `GET /telegraph/miner/url-scan?url=https://example.com` | [`miner-url-scan.yaml`](telegraph/miner-url-scan.yaml) | `safe`, from the OpenPhish feed, the Phishing Army blocklist and URLhaus online malware domains. A URL on none of them is called safe, which these lists can't prove, so confidence is lower |
 | `THREAT_INTELLIGENCE_INDICATOR` | `GET /telegraph/miner/threat-intel?indicator=CVE-2021-44228` | [`miner-threat-intel.yaml`](telegraph/miner-threat-intel.yaml) | `malicious`: IPs against IPsum (3+ blocklists), Spamhaus DROP and Tor exits; domains against the phishing and malware lists; CVEs against CISA's Known Exploited Vulnerabilities. File hashes and actor names are refused |
 | `URL_SAFE_GENERAL` | `GET /telegraph/miner/url-scan?url=https://example.com` | [`miner-url-safe.yaml`](telegraph/miner-url-safe.yaml) | `detections`, the number of those threat feeds that list the URL or its domain, and a `Safe` or `Malicious` verdict |
-| `EVENT_OUTCOME_RESOLUTION_GENERAL` | `GET /telegraph/miner/event-outcome?event=Who won Super Bowl LIX?` | [`miner-event-outcome.yaml`](telegraph/miner-event-outcome.yaml) | `resolved_yes`, the outcome and the winner. A Fed rate level on a date is checked against FRED's target range, a fixture ("Rennes v Clermont, 2024-02-18") against ESPN's final score, a past champion against Wikidata's recorded winner, and anything else against the closest Polymarket market and its UMA oracle resolution. A year or number in the question must match the market's; with no close market the miner says so rather than guess |
 | `MALWARE_DETECTION_HASH` | `GET /telegraph/miner/malware-hash?indicator=<sha256>` | [`miner-malware-hash.yaml`](telegraph/miner-malware-hash.yaml) | `malicious` for a file hash from CIRCL hashlookup (known malware, or known legitimate software); an unknown hash is reported as not flagged with low confidence, never as proven safe |
-| `ASSET_RESERVE_ATTESTATION_GENERAL` | `GET /telegraph/miner/reserve?asset=WBTC` | [`miner-reserve.yaml`](telegraph/miner-reserve.yaml) | `attested_reserve` in micro-units, read live from the asset's Chainlink Proof of Reserve feed on Ethereum, Arbitrum, Base, BNB Chain, Avalanche, Polygon or Optimism, with the block number. USDC and EURC have no reserve feed, so they come from Circle's published circulation, labelled as the issuer's figure. An asset with no feed (BAUSD, for example) gets a 404 |
-| `NEWS_SEARCH_GENERAL` | `GET /telegraph/miner/news-search?query=Federal Reserve` | [`miner-news-search.yaml`](telegraph/miner-news-search.yaml) | Google News coverage ranked by relevance (so a 2024 event is still found), the source count, links, a one-line brief (at most 80 characters) and a Wikipedia background line when one article clearly matches |
 
 Live check on 28 Dec 2026:
 - **Grid price:** NP15 at 10:00 PST on 28 Dec $43.19/MWh; SP15 at 09:00 PST on 27 Dec −$6.50/MWh.
 - **Rates:** 30-year mortgage 7.21% (24 Dec), SOFR 4.22%, 10-year Treasury 5.02%, ECB deposit rate 2.75%.
 - **URL safety:** Google's Safe Browsing test page is unsafe; google.com is safe.
 - **Threats:** CVE-2021-44228 (Log4Shell) exploited; 8.8.8.8 clean; a Tor exit on 2 blocklists is reported as a Tor exit, not as malicious.
-- **Event outcomes:** "Who won the 2024 US presidential election?" Donald Trump; "Who won Super Bowl LIX?" Eagles; "Did Joe Biden win the 2024 presidential election?" no.
 
 **Registration.** 28 Dec 2026, owner `0x75FB8d9331861efA58c33e31e8DeC87690546De8`:
 - `7573` interest rates, `7574` URL scan, `7578` URL threat feeds: **live**
 - `7575` threat intelligence (4 of 4 passed), `7583` malware hash (2 of 2): **live**
 - `7572` grid price: **live** after a resubmit (4 of 4 graded good). The first test asked for European zones (GB, DE-LU, Switzerland) and CAISO OASIS throttled parallel requests; European day-ahead prices (Energy-Charts) and GB (Elexon) were added and OASIS now fetches a day at a time with retries
-- `7576` event outcome: rejected. Most questions weren't prediction markets (a Fed rate level on a date, a Ligue 1 fixture, the 2020 World Series); FRED, ESPN and Wikidata were added. To be resubmitted
-- `7577` news search: rejected (2 of 5 graded good). It searched only the last 24 hours, so "2024 Hualien earthquake" got unrelated news; it now ranks by relevance. To be resubmitted
-- `7584` proof of reserve: rejected twice. The first test asked for USDC and BAUSD, which have no Chainlink feed on Ethereum; feeds on six more chains and Circle's USDC/EURC figures were added. The retest on 29 Dec answered 0 of 4, so it asked for assets that still have no feed; being diagnosed from the server logs
 
-## Operations miners
+## Security miner
 
-Two more keyless miners on the same server ([`server/src/telegraph/opsData.ts`](server/src/telegraph/opsData.ts)).
-
-| Intent | Endpoint | YAML | Answer |
-|---|---|---|---|
-| `SLA_COMPLIANCE_GENERAL` | `GET /telegraph/miner/sla?service=GitHub Actions&period=last 30 days` | [`miner-sla.yaml`](telegraph/miner-sla.yaml) | `uptime_pct` from the service's public Statuspage incident history, scored the way Statuspage scores uptime (major outage in full, partial outage at 30%, degraded performance not counted), plus `compliant` against the SLA (99.9% unless the question names one). A component in the name narrows it. When the public history doesn't reach back to the period, the miner says so instead of reporting 100% |
-| `CROSS_CHAIN_STATE_VERIFY_GENERAL` | `GET /telegraph/miner/cross-chain?reference=0x...&chains=ethereum to arbitrum` | [`miner-cross-chain.yaml`](telegraph/miner-cross-chain.yaml) | `consistent`: for a bridge transaction hash, whether LayerZero Scan, Wormholescan or Across shows it completed on the destination chain; for a contract address, whether the same bytecode is deployed on every EVM chain named |
-
-**Registration.** 28 Dec 2026: `7585` SLA uptime and `7586` cross-chain state were both rejected (no answer to 4 of 5 questions). Being diagnosed from the server logs.
-
-## Security miners
-
-Two more keyless miners on the same server ([`server/src/telegraph/secData.ts`](server/src/telegraph/secData.ts)).
+One more keyless miner on the same server ([`server/src/telegraph/secData.ts`](server/src/telegraph/secData.ts)).
 
 | Intent | Endpoint | YAML | Answer |
 |---|---|---|---|
 | `VULNERABILITY_TRIAGE_GENERAL` | `GET /telegraph/miner/vuln-triage?cve_id=CVE-2021-44228` | [`miner-vuln-triage.yaml`](telegraph/miner-vuln-triage.yaml) | `cvss_base_score`, the NVD's primary CVSS v3.1 score (the same lookup as the CVE miner), plus FIRST's EPSS probability of exploitation in the next 30 days, whether CISA lists the CVE as known exploited, and a triage priority built from the three |
-| `SECURITY_REVIEW_GENERAL` | `GET /telegraph/miner/security-review?target=lodash@4.17.20` | [`miner-security-review.yaml`](telegraph/miner-security-review.yaml) | `verdict` (Secure, Needs changes, Insecure), `vulnerability_count` and `issues`, most serious first. A package release (npm, PyPI, Maven, Go, crates.io, RubyGems, Packagist, NuGet) or a short dependency list is checked against OSV.dev, with one flaw counted once across its GHSA, PYSEC and CVE ids. The registry is read to find the ecosystem and the release. A website gets a passive check of HTTPS, its certificate and security headers. Source code and smart contracts are refused rather than guessed |
 
 Live check on 29 Dec 2026:
 - **Triage:** CVE-2021-44228 scores 10, EPSS 100%, on CISA's list; CVE-2023-4863 scores 8.8, also exploited.
-- **Review:** lodash 4.17.20 is Insecure with 4 advisories; Django 3.2 Insecure with 44; express 4.17.1 Needs changes with 2; serde 1.0.200 Secure; log4j-core 2.14.1 Insecure with 8, Log4Shell among them.
 
-**Registration.** 29 Dec 2026: `7598` CVE triage **live** (3 of 3 passed). `7599` security review rejected: it answered 1 of 5, so most questions weren't package releases or websites; being diagnosed from the server logs.
+**Registration.** 29 Dec 2026: `7598` CVE triage **live** (3 of 3 passed).
 
-## Text miners
+## Translation miner
 
-Two keyless miners that don't use an AI model ([`server/src/telegraph/textData.ts`](server/src/telegraph/textData.ts)):
+A keyless miner that doesn't use an AI model ([`server/src/telegraph/textData.ts`](server/src/telegraph/textData.ts)):
 
 | Intent | Endpoint | YAML | Answer |
 |---|---|---|---|
 | `LANGUAGE_TRANSLATION_GENERAL` | `GET /telegraph/miner/translate?text=Where is the station?&target_language=French` | [`miner-translate.yaml`](telegraph/miner-translate.yaml) | `translation`, with the source language detected. MyMemory (translated.net) first; Google Translate's public endpoint when MyMemory has no good match, the text is over 480 bytes, or its free daily quota is spent. About 70 languages, named in English or by ISO code |
-| `SENTIMENT_ANALYSIS_GENERAL` | `GET /telegraph/miner/sentiment?text=The food was great but the waiter was rude` | [`miner-sentiment.yaml`](telegraph/miner-sentiment.yaml) | `sentiment` (Positive, Negative, Neutral, Mixed), `score` from -1 to 1 and the words behind it, from the AFINN-165 word list with negation ("not good" counts as negative) and the clause after "but" weighted above the one before. Word-list scoring misses sarcasm and context a model would catch |
 
-Texts sent to these two are never logged, only their length.
+Texts sent to it are never logged, only their length.
 
-Live check on 29 Dec 2026: "Please send the invoice by Friday." into Japanese is 金曜日までに請求書を送ってください。; "Wo ist der Bahnhof?" is detected as German. "The service was not good at all" is Negative; "The package arrived on Tuesday" Neutral.
+Live check on 29 Dec 2026: "Please send the invoice by Friday." into Japanese is 金曜日までに請求書を送ってください。; "Wo ist der Bahnhof?" is detected as German.
 
-**Registration.** 29 Dec 2026: `7645` translation **live** (5 of 5 passed). `7648` sentiment rejected: it answered 5 of 5 but only 1 was graded good, which is the limit of word-list scoring against a model's reading. Left as is.
-
-## Telegraph knowledge miner
-
-`TELEGRAPH_KNOWLEDGE_GENERAL`: `GET /telegraph/miner/telegraph-knowledge?question=How does miner validation work?` ([`miner-telegraph-knowledge.yaml`](telegraph/miner-telegraph-knowledge.yaml), [`server/src/telegraph/knowledgeData.ts`](server/src/telegraph/knowledgeData.ts)).
-
-It answers questions about Telegraph by quoting Telegraph's own documentation. The docs at anjoman.ai/docs (44 pages), the Telegraph guide and the main site's "why", "earn" and whitepaper pages are fetched every 12 hours and split into about 490 sections by heading. The sections are ranked against the question with BM25, and the sentences that best match it are quoted with links to their pages. Navigation, link stubs and code samples are filtered out. Nothing is generated, so an answer is only as good as the docs: Alexandria is barely described there, and the Explorer not at all. A question that isn't about Telegraph (`knowledge_topic: general`) gets the opening of the best-matching Wikipedia article.
-
-Live check on 29 Dec 2026: "What is the native token of Telegraph?" gives "MACHINA is the native token of the Telegraph protocol" from the tokenomics page; "What is the bond required to register a miner?" quotes "$1 for the first, $0.10 each up to 9, then $0.07 each" from the registration page.
-
-**Registration.** 29 Dec 2026 as `7653`: rejected, 5 of 5 answered and 1 graded good. Quoting the docs isn't enough for most of the test's questions.
-
-## Trading miners
-
-Two more miners that fit what Argus does ([`server/src/telegraph/routeData.ts`](server/src/telegraph/routeData.ts), [`server/src/telegraph/washData.ts`](server/src/telegraph/washData.ts)).
-
-**Best route, `OPTIMAL_EXECUTION_ROUTE_GENERAL`:** `GET /telegraph/miner/execution-route?pair=ETH/USDC` ([`miner-execution-route.yaml`](telegraph/miner-execution-route.yaml)). The intent asks one thing: how much USDC selling exactly 1 ETH on Ethereum gets. Argus asks KyberSwap and ParaSwap for a route and reads the Uniswap v3 QuoterV2 contract for the 0.05% and 0.3% WETH/USDC pools, all at the same moment. The highest quote is `amount_out` (USDC base units), and every quote is listed with the spread between them. Gas is not deducted. Live check on 29 Dec 2026: ParaSwap 1,580.78 USDC, KyberSwap 1,580.50, Uniswap 0.05% 1,580.39, Uniswap 0.3% 1,576.04 (30 bps apart).
-
-**Wash trading, `WASH_TRADING_DETECTION_GENERAL`:** `GET /telegraph/miner/wash-trading?subject=PEPE` ([`miner-wash-trading.yaml`](telegraph/miner-wash-trading.yaml)). The subject (symbol, pair or address) is matched to its deepest pool on GeckoTerminal; ranking by volume would pick exactly the pools that wash trading inflates. Argus reads the pool's last 300 trades and groups them by the wallet that sent each one. `wash_volume_pct` is the volume that went round trip, twice the smaller of each wallet's buys and sells. The signals also count same-block buy and sell pairs and the share of volume from the 5 busiest wallets. Arbitrage bots round-trip in every busy pool, so the thresholds are high: at least 50% round trips, or 35% with the top 5 wallets above 60%, for "likely". The summary says when bots could explain the pattern. It's a heuristic on public trades, not proof of intent.
-
-**Registration.** 29 Dec 2026: `7654` best route rejected (answered 1 of 5) and `7655` wash trading rejected (answered 3 of 5, 1 graded good). Both answer on the live site, so the failed questions are being read from the server logs.
-
-## Research miner
-
-`RESEARCH_QUERY_GENERAL`: `GET /telegraph/miner/research?question=What causes inflation?` ([`miner-research.yaml`](telegraph/miner-research.yaml), [`server/src/telegraph/researchData.ts`](server/src/telegraph/researchData.ts)).
-
-The answer quotes sources instead of writing new text. Argus searches Wikipedia on the question's subject words, ranks articles whose titles name the subject first, and reads the full text of the top three. It also reads the abstracts of the five most relevant papers on OpenAlex. The answer opens with the subject article's first two sentences, adds the sentences anywhere that share the most question words, and ends with at most one paper finding ("found", "suggests", ...). All sources are listed. When the answer sits under a different topic than the question's words (for example "Why is the sky blue?", which needs Rayleigh scattering), it misses.
-
-**Registration.** 29 Dec 2026 as `7656`: rejected, 2 of 5 answered, both graded good. The other three found no matching sentence; being diagnosed from the server logs.
+**Registration.** 29 Dec 2026: `7645` translation **live** (5 of 5 passed).
 
 ## Run it yourself
 

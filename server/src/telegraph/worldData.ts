@@ -10,7 +10,7 @@ import { makeRateLimiter } from './miner.js';
  *   WEATHER_FORECAST_GENERAL           GET /telegraph/miner/forecast?location=London                                 -> temp_max_c
  *   SANCTIONS_SCREENING_MATCH_GENERAL  GET /telegraph/miner/sanctions?name=...                                       -> matched
  *   CORPORATE_REGISTRY_LOOKUP_GENERAL  GET /telegraph/miner/company-registry?company=Apple Inc.&jurisdiction=US     -> active
- *   GAME_RESULT_GENERAL / SPORTS_SCORE_GENERAL  GET /telegraph/miner/game?game=Patriots at Chiefs 2026-12-21        -> home_score
+  *   GAME_RESULT_GENERAL                         GET /telegraph/miner/game?game=Patriots at Chiefs 2026-12-21        -> home_score
  * Sources: DefiLlama yields, Open-Meteo (MET Norway fallback), the US Treasury OFAC SDN list, GLEIF, ESPN scoreboards.
  */
 
@@ -528,7 +528,7 @@ export class WorldData {
     };
   }
 
-  // ---- GAME_RESULT_GENERAL / SPORTS_SCORE_GENERAL ----
+  // ---- GAME_RESULT_GENERAL ----
   private async board(sport: string, league: string, date: string) {
     const k = `${league}|${date}`;
     const hit = this.boards.get(k);
@@ -733,7 +733,7 @@ function wmo(code: number): string {
   return 'thunderstorm';
 }
 
-export const WORLD_DATA_YAMLS = ['miner-lending-yield.yaml', 'miner-forecast.yaml', 'miner-sanctions.yaml', 'miner-company-registry.yaml', 'miner-game-result.yaml', 'miner-sports-score.yaml'] as const;
+export const WORLD_DATA_YAMLS = ['miner-lending-yield.yaml', 'miner-forecast.yaml', 'miner-sanctions.yaml', 'miner-company-registry.yaml', 'miner-game-result.yaml'] as const;
 
 export function loadWorldDataYamls(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -770,11 +770,10 @@ export function registerWorldDataMiners(
   route('/telegraph/miner/sanctions', (q) => w.sanctions(pick(q, 'name', 'entity', 'person')));
   route('/telegraph/miner/company-registry', (q) => w.companyRegistry({ company: pick(q, 'company', 'name', 'lei'), jurisdiction: pick(q, 'jurisdiction', 'country') }));
   route('/telegraph/miner/game-result', (q) => w.game(pick(q, 'game', 'fixture', 'match'), 'result'));
-  route('/telegraph/miner/sports-score', (q) => w.game(pick(q, 'game', 'fixture', 'match'), 'score'));
 
   app.get('/telegraph/miner/world-data/health', async () => ({
     ok: true,
-    intents: ['CRYPTO_YIELD_RATE_GENERAL', 'WEATHER_FORECAST_GENERAL', 'SANCTIONS_SCREENING_MATCH_GENERAL', 'CORPORATE_REGISTRY_LOOKUP_GENERAL', 'GAME_RESULT_GENERAL', 'SPORTS_SCORE_GENERAL'],
+    intents: ['CRYPTO_YIELD_RATE_GENERAL', 'WEATHER_FORECAST_GENERAL', 'SANCTIONS_SCREENING_MATCH_GENERAL', 'CORPORATE_REGISTRY_LOOKUP_GENERAL', 'GAME_RESULT_GENERAL'],
     auth: 'none',
   }));
 
