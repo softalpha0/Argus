@@ -1,6 +1,7 @@
 /**
  * Grammar sentences: wrong ones with the exact corrected text expected, and correct ones that must not be flagged.
- * Set 1 was used to write the rules; set 2 was written afterwards and run once before any change to the rules.
+ * Set 1 was used to write the rules; sets 2 and 3 were each written afterwards and run once before any change to the rules
+ * (set 2: 44 of 45 and 49 of 50 at first; set 3, after the live check: 18 of 20 and 20 of 20).
  */
 export const WRONG_1: [string, string][] = [
   ["Their going to be late for the concert.", "They're going to be late for the concert."],
@@ -198,4 +199,50 @@ export const RIGHT_2: string[] = [
   "We'll be broke by the end of the month.",
   "It cost me twenty dollars last week.",
   "He put the book back on the shelf yesterday.",
+];
+
+// Third set, written after the live run and before any further rule change.
+export const WRONG_3: [string, string][] = [
+  ["I can't decide weather to stay or go.", "I can't decide whether to stay or go."],
+  ['She has already ate her lunch.', 'She has already eaten her lunch.'],
+  ['Everyone in the class have finished the test.', 'Everyone in the class has finished the test.'],
+  ['He has never went to Spain.', 'He has never gone to Spain.'],
+  ['They was waiting outside.', 'They were waiting outside.'],
+  ['My brother and me are going fishing.', 'My brother and I are going fishing.'],
+  ['The cat licked it\'s paw.', 'The cat licked its paw.'],
+  ['Its raining outside.', "It's raining outside."],
+  ['She don\'t like coffee.', "She doesn't like coffee."],
+  ['There is many reasons to stay.', 'There are many reasons to stay.'],
+  ['I would of called you.', 'I would have called you.'],
+  ['He runs more faster than me.', 'He runs faster than me.'],
+  ['Who\'s car is this?', 'Whose car is this?'],
+  ['The children was playing in the park.', 'The children were playing in the park.'],
+  ['I have wrote three letters today.', 'I have written three letters today.'],
+  ['We was told to wait.', 'We were told to wait.'],
+  ['Somebody in the office have taken my pen.', 'Somebody in the office has taken my pen.'],
+  ['Your welcome to join us.', "You're welcome to join us."],
+  ['They\'re car broke down.', 'Their car broke down.'],
+  ['He did\'nt know the answer.', "He didn't know the answer."],
+];
+export const RIGHT_3: string[] = [
+  'I wonder whether it will rain tomorrow.',
+  'The weather is lovely today.',
+  'She has already eaten her lunch.',
+  'Everyone in the room has a ticket.',
+  'Did everyone in the class have a pen?',
+  'The committee has approved the budget.',
+  'They were late because of the traffic.',
+  'Their house is near the river.',
+  'There are three apples on the table.',
+  "They're going to the concert tonight.",
+  'You are welcome to stay for dinner.',
+  'Whose umbrella is this?',
+  'It cost me twenty dollars yesterday.',
+  'The dog wagged its tail.',
+  "It's been a long week.",
+  'Each student has a laptop.',
+  'Neither option is perfect.',
+  'We saw the film last week.',
+  'He has never been to Spain.',
+  'The news is good.',
 ];

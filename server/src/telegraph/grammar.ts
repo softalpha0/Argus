@@ -285,12 +285,21 @@ const OWN_RULES: OwnRule[] = [
     kind: 'Agreement',
   },
   {
-    re: new RegExp(String.raw`${SP_STRICT}(?:[Ee]veryone|[Ee]verybody|[Ss]omeone|[Ss]omebody|[Nn]obody|[Nn]o one|[Aa]nyone|[Aa]nybody|[Ee]verything|[Ss]omething|[Nn]othing|[Ee]ach)\s+(have|are|were|do|don't|aren't|weren't|haven't)\b`, 'gm'),
+    re: new RegExp(String.raw`${SP_STRICT}(?:[Ee]veryone|[Ee]verybody|[Ss]omeone|[Ss]omebody|[Nn]obody|[Nn]o one|[Aa]nyone|[Aa]nybody|[Ee]verything|[Ss]omething|[Nn]othing|[Ee]ach)(?:\s+(?:in|at|on|from|with)\s+(?:the\s+|my\s+|our\s+|this\s+|that\s+|your\s+|his\s+|her\s+|their\s+)?[a-z]+)?\s+(have|are|were|do|don't|aren't|weren't|haven't)\b`, 'gm'),
     group: 1,
     fix: (m) => keepCase(m[1]!, SINGULAR_VERB[m[1]!.toLowerCase()]!),
     message: 'Words such as "everyone", "someone" and "each" take a singular verb.',
     kind: 'Agreement',
   },
+  {
+    re: /\b[Tt]here(?:'s|\s+(is|was|isn't|wasn't))\s+(?:many|several|few|a few|numerous|various|two|three|four|five|six|seven|eight|nine|ten|dozens of|hundreds of|thousands of|lots of|plenty of)\s+[a-z]+s\b/g,
+    group: -1,
+    fix: (m) => (m[1] ? keepCase(m[1], { is: 'are', was: 'were', "isn't": "aren't", "wasn't": "weren't" }[m[1].toLowerCase()]!) : null),
+    message: 'With a plural noun after it, "there" takes a plural verb.',
+    kind: 'Agreement',
+    override: true,
+  },
+  { re: /\b([Yy]our)\s+welcome\b(?=\s*(?:[.,!?;]|$|to\b|back\b|here\b|anytime\b|any time\b))/g, group: 1, fix: (m) => keepCase(m[1]!, "you're"), message: '"You\'re welcome" means "you are welcome".', kind: 'WordChoice', override: true },
   { re: /\b(this\s+are)\b/gi, group: 1, fix: (m) => keepCase(m[1]!, 'these are'), message: '"This" is singular: use "these are" (or "this is").', kind: 'Agreement' },
   { re: /\b(these\s+is)\b/gi, group: 1, fix: (m) => keepCase(m[1]!, 'this is'), message: '"These" is plural: use "this is" (or "these are").', kind: 'Agreement' },
   // Their, there and they're.
@@ -349,7 +358,7 @@ const OWN_RULES: OwnRule[] = [
   { re: /\b(?:the|this|that|bad|good|nice|cold|hot|warm|wet|stormy|sunny|winter|summer|today's|tomorrow's)\s+(whether)\b(?!\s+(?:or|to|it|they|we|he|she|I|you)\b)/gi, group: 1, fix: (m) => keepCase(m[1]!, 'weather'), message: 'Use "weather" (rain and sun) here.', kind: 'WordChoice', override: true },
   // Verb forms.
   {
-    re: new RegExp(String.raw`\b(?:has|have|had|having|hasn't|haven't|hadn't|'ve)\s+(${Object.keys(PARTICIPLES).join('|')})\b`, 'gi'),
+    re: new RegExp(String.raw`\b(?:has|have|had|having|hasn't|haven't|hadn't|'ve)\s+(?:(?:already|just|never|ever|not|always|recently|finally|also|still|only|all|both|nearly|almost|probably|definitely|clearly|obviously)\s+)?(${Object.keys(PARTICIPLES).join('|')})\b`, 'gi'),
     group: 1,
     fix: (m) => keepCase(m[1]!, PARTICIPLES[m[1]!.toLowerCase()]!),
     message: 'After "have", use the past participle.',
@@ -413,6 +422,8 @@ export function vetoHarper(text: string, h: LintHit): boolean {
   const sugg = (h.suggestions[0]?.text ?? '').toLowerCase().trim();
   // "We'll be broke by the end of the month": broke meaning out of money, not a passive.
   if (word === 'broke' && sugg === 'broken') return /^\s*(?:[.,!?;:]|$|by the end|until|again|now|and|after|because|so|for|this|right now|all the time)/i.test(after);
+  // "decide weather to go": the fix is weather → whether, not "decide to weather".
+  if (h.suggestions[0]?.kind === 'insert' && sugg === 'to') return /^\s+(?:weather|whether|if)\b/i.test(after);
   if (word === 'there' && sugg === 'their') return new RegExp(`^${FOLLOWS_THERE}`, 'i').test(after);
   if (word === 'their' && (sugg === 'there' || sugg === "they're")) {
     const next = /^\s+([a-z]+)/i.exec(after)?.[1]?.toLowerCase();

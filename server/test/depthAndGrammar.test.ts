@@ -8,7 +8,7 @@ import { PoolDepth, poolFromText } from '../src/telegraph/poolDepth.js';
 import type { ChainRpc, MeasuredPool, PoolLiquidityMiner, PoolsRead } from '../src/telegraph/poolLiquidity.js';
 import { CHAINS } from '../src/telegraph/poolLiquidity.js';
 import { legsFor, quoteTrade, readTrade } from '../src/telegraph/poolTrade.js';
-import { RIGHT_1, RIGHT_2, WRONG_1, WRONG_2 } from './fixtures/grammarSets.js';
+import { RIGHT_1, RIGHT_2, RIGHT_3, WRONG_1, WRONG_2, WRONG_3 } from './fixtures/grammarSets.js';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -180,19 +180,19 @@ describe('grammar: the sentence sets', () => {
   const g = new GrammarCheck({ lint: harperLint() });
   it('fixes every wrong sentence exactly and leaves every correct one alone', { timeout: 120_000 }, async () => {
     const missed: string[] = [];
-    for (const [text, want] of [...WRONG_1, ...WRONG_2]) {
+    for (const [text, want] of [...WRONG_1, ...WRONG_2, ...WRONG_3]) {
       const b = (await g.check({ text })).body as { corrected_text: string };
       if (b.corrected_text !== want) missed.push(`${text} -> ${b.corrected_text}`);
     }
     const flagged: string[] = [];
-    for (const text of [...RIGHT_1, ...RIGHT_2]) {
+    for (const text of [...RIGHT_1, ...RIGHT_2, ...RIGHT_3]) {
       const b = (await g.check({ text })).body as { error_count: number };
       if (b.error_count !== 0) flagged.push(text);
     }
     expect(missed).toEqual([]);
     expect(flagged).toEqual([]);
-    expect(WRONG_1.length + WRONG_2.length).toBeGreaterThanOrEqual(90);
-    expect(RIGHT_1.length + RIGHT_2.length).toBeGreaterThanOrEqual(90);
+    expect(WRONG_1.length + WRONG_2.length + WRONG_3.length).toBeGreaterThanOrEqual(110);
+    expect(RIGHT_1.length + RIGHT_2.length + RIGHT_3.length).toBeGreaterThanOrEqual(110);
   });
 });
 
@@ -223,6 +223,8 @@ describe('grammar: rules and the text checked', () => {
     expect(fixes('I wonder weather it will rain.')).toEqual(['whether']);
     expect(fixes('The whether is nice.')).toEqual(['weather']);
     expect(fixes('It cost me ten dollars.')).toEqual([]);
+    expect(fixes('Your welcome email is ready.')).toEqual([]);
+    expect(fixes('There is some water left.')).toEqual([]);
   });
 });
 
