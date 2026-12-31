@@ -48,6 +48,27 @@ export function indexChain(raw: unknown): IndexChain | null {
 /** Native coins trade as their wrapped token in pools. */
 const WRAPPED: Record<string, string> = { ETH: 'WETH', SOL: 'WSOL', AVAX: 'WAVAX', BNB: 'WBNB', MATIC: 'WMATIC', POL: 'WPOL', BTC: 'WBTC' };
 
+/**
+ * Canonical addresses for major tokens where CoinGecko's list is missing or misleading (its BNB Chain "USDT" entry is
+ * not Binance-Peg USDT, and Polygon's WMATIC is now listed as WPOL). Tried before the list's own entries.
+ */
+const PINNED: Record<string, Record<string, string[]>> = {
+  bsc: {
+    USDT: ['0x55d398326f99059fF775485246999027B3197955'],
+    USDC: ['0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d'],
+    WBNB: ['0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c'],
+    BTCB: ['0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c'],
+  },
+  polygon: {
+    WMATIC: ['0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270'],
+    WPOL: ['0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270'],
+    USDC: ['0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359'],
+    'USDC.E': ['0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174'],
+    USDT: ['0xc2132D05D31c914a87C6611C10748AEb04B58e8F'],
+    WETH: ['0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619'],
+  },
+};
+
 const DEXES: [RegExp, string][] = [
   [/SLIPSTREAM|AERODROME|\bAERO\b/, 'aerodrome'],
   [/SUSHI\w*/, 'sushiswap'],
@@ -207,7 +228,12 @@ export class PoolIndex {
     const parsed = parseName(pool);
     if (parsed.symbols.length !== 2) return { ok: false, status: 400, error: `Could not read a token pair from "${pool}"; give it as TOKEN/TOKEN, optionally with the DEX, or give the pool address` };
     const list = await this.tokenList(chain);
-    const resolve = (sym: string) => list.get(WRAPPED[sym] ?? sym) ?? list.get(sym.replace(/\./g, '')) ?? [];
+    const pinned = PINNED[chain.ds] ?? {};
+    const resolve = (sym: string) => {
+      const k = WRAPPED[sym] ?? sym;
+      const all = [...(pinned[k] ?? pinned[sym] ?? []), ...(list.get(k) ?? list.get(sym.replace(/\./g, '')) ?? [])];
+      return all.filter((a, i) => all.findIndex((b) => same(a, b)) === i);
+    };
     const [ca, cb] = parsed.symbols.map(resolve) as [string[], string[]];
     const missing = parsed.symbols.filter((_, i) => ![ca, cb][i]!.length);
     if (missing.length) return { ok: false, status: 404, error: `${missing.join(' and ')} is not a token CoinGecko lists on ${chain.name}; give the pool address instead` };
@@ -215,8 +241,9 @@ export class PoolIndex {
     // ones paired with the other token.
     const pairs: DsPair[] = [];
     const lookups = [
-      ...ca.slice(0, 2).map((addr) => [addr, cb] as const),
-      ...cb.slice(0, 2).map((addr) => [addr, ca] as const),
+      // A symbol can have several listed addresses (PEPE has three on Ethereum, the real one last); try up to four.
+      ...ca.slice(0, 4).map((addr) => [addr, cb] as const),
+      ...cb.slice(0, 4).map((addr) => [addr, ca] as const),
     ];
     const lists = await Promise.all(
       lookups.map(([addr]) => this.get(`https://api.dexscreener.com/token-pairs/v1/${chain.ds}/${addr}`).catch(() => null) as Promise<DsPair[] | null>),
@@ -228,7 +255,9 @@ export class PoolIndex {
         if (otherSide && other.some((o) => same(o, otherSide)) && (p.liquidity?.usd ?? 0) > 0) pairs.push(p);
       }
     });
-    let matches = pairs.filter((p) => !parsed.dex || p.dexId.toLowerCase().includes(parsed.dex));
+    // DexScreener files some Aerodrome pools under "aero".
+    const dexMatch = (id: string) => !parsed.dex || id.includes(parsed.dex) || (parsed.dex === 'aerodrome' && id === 'aero');
+    let matches = pairs.filter((p) => dexMatch(p.dexId.toLowerCase()));
     if (parsed.version) {
       const v = matches.filter((p) => (p.labels ?? []).some((l) => l.toLowerCase() === parsed.version));
       // DexScreener leaves the label off most v2-style pools; only narrow when the label is present somewhere.

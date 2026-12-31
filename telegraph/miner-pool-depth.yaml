@@ -1,0 +1,101 @@
+version: "1"
+kind: miner
+slug: argus-pool-depth
+protocol: generic
+name: Argus Pool Depth
+description: "Total liquidity in US dollars of one DEX pool, given by address or by name (WETH/USDC 0.05% Uniswap v3, Aerodrome DEGEN/WETH, SOL/USDC Raydium) or asked as a plain-English question. On Ethereum, Base and Arbitrum it reads the token balances the pool contract holds at a pinned block, prices them with Chainlink's on-chain USD feeds and confirms them on a second RPC; on Solana, Avalanche, BNB Chain, Polygon and OP Mainnet, and for tokens without a price feed, it uses the DexScreener pool index with token addresses checked against CoinGecko's lists. Every answer is a full sentence with the figure, the pool, the chain, the time and the source. A pool that can't be found is refused with the reason, never guessed, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#plain-english-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 5
+cache_ttl_sec: 15
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: pool must be at most 120 characters
+    param: pool
+    property: length
+    value_num: 120
+    operator: lte
+input_schema:
+  type: object
+  required: [pool, chain]
+  properties:
+    pool:
+      type: string
+      description: "Pool address (0x... on EVM chains, base58 on Solana), or its name: the token pair plus the DEX and fee tier if stated, such as WETH/USDC 0.05% Uniswap v3"
+    chain:
+      type: string
+      description: "Chain of the pool: ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism"
+    question:
+      type: string
+      description: "The complete question in plain words, copied word for word. At most 6000 characters."
+output_schema:
+  type: object
+  properties:
+    liquidity_usd: { type: number }
+    pool: { type: string }
+    pool_query: { type: string }
+    chain: { type: string }
+    dex: { type: string }
+    tokens: { type: array }
+    block_number: { type: number }
+    as_of: { type: string }
+    method: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /pool-depth
+    external_path: /telegraph/miner/pool-depth
+    method: GET
+    description: "Total liquidity (reserves) in US dollars of one DEX pool, read on-chain on Ethereum, Base and Arbitrum and from the DexScreener pool index on other chains, answered as a full sentence with the figure, pool, chain, time and source."
+    intents: [LIQUIDITY_DEPTH_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: pool
+            type: string
+            intents: ["*"]
+            description: "Pool address, or its name: the token pair plus the DEX and fee tier if stated, such as WETH/USDC 0.05% Uniswap v3 or SOL/USDC Raydium"
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "Chain of the pool: ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism"
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The complete question in plain words, copied word for word with every detail in it. At most 6000 characters."
+intent_mapping:
+  LIQUIDITY_DEPTH_VERIFY_GENERAL:
+    endpoint: /pool-depth
+    input:
+      pool:
+        from: pool
+        how: "The pool's address if given, otherwise its name: the token pair, plus the DEX, version and fee tier if stated."
+      chain:
+        from: chain
+        how: "Lowercase chain name: ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism."
+      question:
+        from: question
+    output:
+      liquidity_usd:
+        path: liquidity_usd
+        unit: US dollars
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: answer
+  supported_intents:
+    - LIQUIDITY_DEPTH_VERIFY_GENERAL

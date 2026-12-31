@@ -1,0 +1,104 @@
+version: "1"
+kind: miner
+slug: argus-grammar
+protocol: generic
+name: Argus Grammar and Spelling Check
+description: "Spelling and grammar errors in an English text, each with its correction and the rule behind it, plus the fully corrected text. Checked on Argus's own server with Harper, an open-source offline rule-based checker (Apache-2.0), and a few agreement rules of Argus's own; the text is never sent to an outside service or logged. British, American, Australian, Canadian and Indian English; when no dialect is named, British spelling such as colour is not marked as an error. Takes the text, or a plain-English question with the text quoted in it, and answers with a full sentence. Text that is not English is refused, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#plain-english-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 5
+cache_ttl_sec: 3600
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: text must be at most 6000 characters
+    param: text
+    property: length
+    value_num: 6000
+    operator: lte
+input_schema:
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      description: "The text to check, exactly as given, without the instruction around it"
+    language:
+      type: string
+      description: "Optional English dialect: en-US, en-GB, en-AU, en-CA or en-IN"
+    question:
+      type: string
+      description: "The complete question in plain words, copied word for word. At most 6000 characters."
+output_schema:
+  type: object
+  properties:
+    has_errors: { type: boolean }
+    error_count: { type: integer }
+    spelling_errors: { type: integer }
+    grammar_errors: { type: integer }
+    corrected_text: { type: string }
+    corrections: { type: array }
+    dialect: { type: string }
+    checked_at: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /grammar
+    external_path: /telegraph/miner/grammar
+    method: GET
+    description: "Spelling and grammar errors in an English text with a correction for each and the corrected text, checked offline with Harper. Answers with a full sentence."
+    intents: [GRAMMAR_SPELL_CHECK_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: ["*"]
+            description: "The text to check, exactly as given, without the instruction around it"
+        optional:
+          - name: language
+            type: string
+            intents: ["*"]
+            description: "English dialect if the question names one: en-US, en-GB, en-AU, en-CA or en-IN"
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The complete question in plain words, copied word for word with every detail in it. At most 6000 characters."
+intent_mapping:
+  GRAMMAR_SPELL_CHECK_GENERAL:
+    endpoint: /grammar
+    input:
+      text:
+        from: text
+        how: "Only the text to be checked, copied exactly with its errors left in."
+      language:
+        from: language
+      question:
+        from: question
+    output:
+      has_errors:
+        path: has_errors
+      error_count:
+        path: error_count
+      corrected_text:
+        path: corrected_text
+      corrections:
+        path: corrections
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: answer
+  supported_intents:
+    - GRAMMAR_SPELL_CHECK_GENERAL

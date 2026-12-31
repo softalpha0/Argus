@@ -685,6 +685,24 @@ Live check on 29 Dec 2026: "Please send the invoice by Friday." into Japanese is
 
 **Registration.** 29 Dec 2026: `7645` translation **live** (5 of 5 passed).
 
+## Plain-English miners
+
+Three keyless miners that take a whole question in plain words as well as fields, and answer with a full sentence that gives the figure, its unit, the time and the source. If they can't answer, they say why instead of guessing.
+
+| Intent | Endpoint | YAML | Answer |
+|---|---|---|---|
+| `LIQUIDITY_DEPTH_VERIFY_GENERAL` | `GET /telegraph/miner/pool-depth?question=How deep is the WETH/USDC 0.05% Uniswap v3 pool on Ethereum?` | [`miner-pool-depth.yaml`](telegraph/miner-pool-depth.yaml) | `liquidity_usd` of one DEX pool. The same reading as the keyed liquidity miner `6666` (on-chain on Ethereum, Base and Arbitrum; the DexScreener pool index elsewhere), without an API key |
+| `SERVER_UPTIME_MONITOR_GENERAL` | `GET /telegraph/miner/uptime?target=github.com` | [`miner-uptime.yaml`](telegraph/miner-uptime.yaml) | `up`, `http_status`, `response_ms` and the TLS certificate, from one live check of a public site (two checks two seconds apart before anything is called down), plus the site's status page where it has one. Also uptime arithmetic: allowed downtime for an SLA, or uptime from downtime or from checks passed |
+| `GRAMMAR_SPELL_CHECK_GENERAL` | `GET /telegraph/miner/grammar?text=Their going to the store tomorow.` | [`miner-grammar.yaml`](telegraph/miner-grammar.yaml) | Each spelling and grammar error with its fix, and the corrected text. Checked on Argus's own server with [Harper](https://github.com/automattic/harper) 3.2.0 (Apache-2.0), plus a few agreement rules of Argus's own |
+
+Code: [`poolDepth.ts`](server/src/telegraph/poolDepth.ts), [`uptime.ts`](server/src/telegraph/uptime.ts), [`grammar.ts`](server/src/telegraph/grammar.ts).
+
+- **Uptime safety.** The miner resolves DNS itself and refuses private, loopback, link-local, carrier-NAT, documentation and multicast addresses (IPv4 and IPv6). It connects to the exact address it checked, and checks every redirect hop the same way, so it can't be pointed at an internal service. Only ports 80, 443 and 1024 and above. Argus checks a site when it is asked and keeps no history, so a question about uptime over past days gets the live state and a note saying so.
+- **Grammar privacy.** Texts are checked offline and never sent to another service. They aren't logged either; only their length is. When the question names no dialect, the text is checked as both American and British English and the reading with fewer errors is used, so "colour" isn't called a misspelling. Text that isn't English is refused. Harper is rule-based and can miss errors, so "no errors found" carries a lower confidence.
+- **Pool index fix.** The pool index now tries up to four listed addresses per token symbol (the real PEPE is the third "PEPE" in CoinGecko's Ethereum list), uses the canonical USDT, USDC and WBNB on BNB Chain and WPOL on Polygon, and matches Aerodrome pools that DexScreener files as `aero`. This also improves the fallback of miner `6666`.
+
+**Registration.** Not registered yet.
+
 ## Run it yourself
 
 Requires Node.js 20 or newer. Works on Windows, macOS and Linux.

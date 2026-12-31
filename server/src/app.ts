@@ -41,6 +41,9 @@ import { BusinessData, loadBusinessDataYamls, registerBusinessDataMiners } from 
 import { ExtraData, loadExtraDataYamls, registerExtraDataMiners } from './telegraph/extraData.js';
 import { SecData, loadSecDataYamls, registerSecDataMiners } from './telegraph/secData.js';
 import { TextData, loadTextDataYamls, registerTextDataMiners } from './telegraph/textData.js';
+import { PoolDepth, loadPoolDepthYamls, registerPoolDepthMiner } from './telegraph/poolDepth.js';
+import { Uptime, loadUptimeYamls, registerUptimeMiner } from './telegraph/uptime.js';
+import { GrammarCheck, loadGrammarYamls, registerGrammarMiner } from './telegraph/grammar.js';
 import { registerAgentCard } from './telegraph/erc8004.js';
 import { registerX402Sales, type X402SalesLedger } from './x402/sales.js';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -81,6 +84,9 @@ export interface AppDeps {
   extraData?: ExtraData;
   secData?: SecData;
   textData?: TextData;
+  poolDepth?: PoolDepth;
+  uptime?: Uptime;
+  grammar?: GrammarCheck;
   /** Risk checks sold over x402, when selling is on. */
   x402Sales?: X402SalesLedger;
 }
@@ -182,6 +188,8 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     registerMiner(app, miner, { apiKey: config.telegraphMiner.apiKey, yaml, stats: opts.minerStats ?? null, logger: app.log as never });
   }
 
+  // One pool reader shared by the keyed liquidity miner and the keyless plain-English one.
+  const poolLiquidity = opts.poolLiquidityMiner ?? new PoolLiquidityMiner();
   if (config.liquidityMiner.enabled) {
     let yaml: string | null = null;
     try {
@@ -189,7 +197,7 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     } catch {
       /* not shipped */
     }
-    registerPoolLiquidityMiner(app, opts.poolLiquidityMiner ?? new PoolLiquidityMiner(), {
+    registerPoolLiquidityMiner(app, poolLiquidity, {
       apiKey: config.liquidityMiner.apiKey,
       yaml,
       stats: opts.liquidityMinerStats ?? null,
@@ -255,6 +263,19 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     // Translation (MyMemory, Google Translate).
     registerTextDataMiners(app, opts.textData ?? new TextData(), {
       yamls: loadTextDataYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    // Plain-English miners: pool liquidity without a key, website uptime, and grammar and spelling (Harper, offline).
+    registerPoolDepthMiner(app, opts.poolDepth ?? new PoolDepth(poolLiquidity), {
+      yamls: loadPoolDepthYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    registerUptimeMiner(app, opts.uptime ?? new Uptime(), {
+      yamls: loadUptimeYamls(path.resolve(here, '../../telegraph')),
+      logger: app.log as never,
+    });
+    registerGrammarMiner(app, opts.grammar ?? new GrammarCheck(), {
+      yamls: loadGrammarYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
     });
   }

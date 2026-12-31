@@ -1,0 +1,99 @@
+version: "1"
+kind: miner
+slug: argus-uptime
+protocol: generic
+name: Argus Uptime Check
+description: "Whether a public website or server is up right now: one live HTTP(S) check from Argus's server with the status code, the response time (DNS, connect, TLS and first-byte timings), redirects followed and the TLS certificate's validity and expiry, repeated two seconds later before anything is called down, plus the site's own status page where it has one. It also works out uptime arithmetic from figures in the question (allowed downtime for an SLA, uptime from minutes of downtime, uptime from checks passed). Private, internal and reserved addresses are never contacted. Takes a URL, a host name or a plain-English question and answers with a full sentence, by Argus (the execution layer for AI trading agents)."
+base_url: https://tradeargusio.xyz
+auth:
+  type: none
+docs:
+  website: https://tradeargusio.xyz
+  documentation: https://github.com/softalpha0/Argus#plain-english-miners
+  repository: https://github.com/softalpha0/Argus
+rate_limit_per_sec: 5
+cache_ttl_sec: 30
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+input_schema:
+  type: object
+  required: [target]
+  properties:
+    target:
+      type: string
+      description: "The website or server to check, such as https://example.com or example.com, or the uptime figures to work out"
+    question:
+      type: string
+      description: "The complete question in plain words, copied word for word. At most 6000 characters."
+output_schema:
+  type: object
+  properties:
+    up: { type: [boolean, "null"] }
+    status: { type: string }
+    target: { type: [string, "null"] }
+    http_status: { type: [integer, "null"] }
+    response_ms: { type: [number, "null"] }
+    total_ms: { type: [number, "null"] }
+    final_url: { type: [string, "null"] }
+    tls: { type: [object, "null"] }
+    status_page: { type: [object, "null"] }
+    uptime_pct: { type: [number, "null"] }
+    downtime_minutes: { type: [number, "null"] }
+    dns_resolves: { type: [boolean, "null"] }
+    checked_at: { type: string }
+    answer: { type: string }
+    confidence: { type: number }
+    explanation: { type: string }
+    error: { type: string }
+endpoints:
+  - path: /uptime
+    external_path: /telegraph/miner/uptime
+    method: GET
+    description: "One live check of a public website or server (status code, response time, TLS certificate, status page), checked twice before it is called down, or an uptime figure worked out from numbers in the question. Answers with a full sentence."
+    intents: [SERVER_UPTIME_MONITOR_GENERAL]
+    params:
+      query:
+        required:
+          - name: target
+            type: string
+            intents: ["*"]
+            description: "The website or server to check, such as https://example.com or example.com, or the uptime figures to work out"
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The complete question in plain words, copied word for word with every detail in it. At most 6000 characters."
+intent_mapping:
+  SERVER_UPTIME_MONITOR_GENERAL:
+    endpoint: /uptime
+    input:
+      target:
+        from: target
+        how: "The URL or host name to check, exactly as written in the question; or, for an arithmetic question, the figures."
+      question:
+        from: question
+    output:
+      up:
+        path: up
+      status:
+        path: status
+      http_status:
+        path: http_status
+      response_ms:
+        path: response_ms
+        unit: milliseconds
+      uptime_pct:
+        path: uptime_pct
+        unit: percent
+      checked_at:
+        path: checked_at
+      answer:
+        path: answer
+errors:
+  message_path: error
+semantics:
+  signal_mapping:
+    confidence_field: confidence
+    reason_field: answer
+  supported_intents:
+    - SERVER_UPTIME_MONITOR_GENERAL
