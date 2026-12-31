@@ -7,6 +7,7 @@ import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import type { Config } from './config.js';
+import { limitedReason, type DocStore } from './db/DocStore.js';
 import type { FastifyRequest } from 'fastify';
 import { marketOf, type Exchange } from './exchange/Exchange.js';
 import type { ExecutionManager } from './engine/ExecutionManager.js';
@@ -55,6 +56,8 @@ const webDist = path.resolve(here, '../../web/dist');
 
 export interface AppDeps {
   logger?: boolean;
+  /** The record store, to report limited mode (Postgres unreachable at start-up) on /healthz. */
+  db?: DocStore;
   exchange?: Exchange;
   manager?: ExecutionManager;
   store?: Store;
@@ -109,7 +112,10 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
   // Compress socket frames: book snapshots are repetitive JSON and shrink several times over.
   await app.register(websocket, { options: { perMessageDeflate: { threshold: 1024 } } });
 
-  app.get('/healthz', async () => ({ ok: true }));
+  app.get('/healthz', async () => {
+    const limited = opts.db ? limitedReason(opts.db) : null;
+    return limited ? { ok: true, storage: 'files', limited_mode: true, reason: limited } : { ok: true };
+  });
 
   app.get('/api/config', async () => ({
     env: config.env,
@@ -277,6 +283,8 @@ export async function buildApp(config: Config, opts: AppDeps = {}): Promise<Fast
     registerGrammarMiner(app, opts.grammar ?? new GrammarCheck(), {
       yamls: loadGrammarYamls(path.resolve(here, '../../telegraph')),
       logger: app.log as never,
+      // Load Harper at start-up in production, so the first request doesn't wait about a second for it.
+      warm: config.production && !opts.grammar,
     });
   }
 

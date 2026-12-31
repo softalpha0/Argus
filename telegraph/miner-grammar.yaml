@@ -43,6 +43,8 @@ output_schema:
     spelling_errors: { type: integer }
     grammar_errors: { type: integer }
     corrected_text: { type: string }
+    text_checked: { type: string }
+    notes: { type: array }
     corrections: { type: array }
     dialect: { type: string }
     checked_at: { type: string }

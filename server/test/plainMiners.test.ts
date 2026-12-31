@@ -74,6 +74,7 @@ describe('pool depth: answers', () => {
   };
   const calls: [unknown, unknown][] = [];
   const miner = {
+    readPools: async () => ({ status: 404, body: { error: 'not read on-chain in this test' } }),
     quote: async (pool: unknown, chain: unknown) => {
       calls.push([pool, chain]);
       if (pool === 'FAKE/USDC') return { status: 404, body: { error: 'FAKE is not a token CoinGecko lists on Ethereum' } };
@@ -356,9 +357,9 @@ describe('grammar: answers', () => {
     const r = await g.check({ text: 'Their going to the store tomorow and they was late.' });
     expect(r.body).toMatchObject({ has_errors: true, error_count: 3, spelling_errors: 1, grammar_errors: 2, dialect: 'American', corrected_text: "They're going to the store tomorrow and they were late." });
     expect(r.body.answer).toBe(
-      'Found 3 errors (1 spelling, 2 grammar): "Their going" → "They\'re going"; "tomorow" → "tomorrow"; "was" → "were". Corrected text: "They\'re going to the store tomorrow and they were late." Checked offline with Harper 3.2.0 in American English (no dialect was named) on 31 Dec 2026 at 18:00 UTC.',
+      'Found 3 errors (1 spelling, 2 grammar): "Their" → "They\'re"; "tomorow" → "tomorrow"; "was" → "were". Corrected text: "They\'re going to the store tomorrow and they were late." Checked offline with Harper 3.2.0 in American English (no dialect was named) on 31 Dec 2026 at 18:00 UTC.',
     );
-    expect((r.body.corrections as { found_by: string }[]).map((c) => c.found_by)).toEqual(['Harper', 'Harper', 'Argus']);
+    expect((r.body.corrections as { found_by: string }[]).map((c) => c.found_by)).toEqual(['Argus', 'Harper', 'Argus']);
   });
   it("lets an Argus agreement rule replace Harper's spelling-only fix", async () => {
     const r = await g.check({ text: 'She dont like it.' });
@@ -401,7 +402,7 @@ describe('plain-English miners in the app', () => {
   it('serve their routes (GET and POST) and their YAMLs', async () => {
     const app = await buildApp(loadConfig({}), {
       logger: false,
-      poolDepth: new PoolDepth({ quote: async () => ({ status: 404, body: { error: 'none' } }) } as unknown as PoolLiquidityMiner),
+      poolDepth: new PoolDepth({ readPools: async () => ({ status: 404, body: { error: 'none' } }), quote: async () => ({ status: 404, body: { error: 'none' } }) } as unknown as PoolLiquidityMiner),
       uptime: new Uptime({ probe: async () => ({ ok: false, stage: 'dns', code: 'ENOTFOUND', message: 'x', ip: null }), statusPage: async () => null, now: () => NOW, region: null }),
       grammar: new GrammarCheck({ lint: async () => [], now: () => NOW }),
     });

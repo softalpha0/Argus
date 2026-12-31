@@ -3,7 +3,7 @@ kind: miner
 slug: argus-pool-depth
 protocol: generic
 name: Argus Pool Depth
-description: "Total liquidity in US dollars of one DEX pool, given by address or by name (WETH/USDC 0.05% Uniswap v3, Aerodrome DEGEN/WETH, SOL/USDC Raydium) or asked as a plain-English question. On Ethereum, Base and Arbitrum it reads the token balances the pool contract holds at a pinned block, prices them with Chainlink's on-chain USD feeds and confirms them on a second RPC; on Solana, Avalanche, BNB Chain, Polygon and OP Mainnet, and for tokens without a price feed, it uses the DexScreener pool index with token addresses checked against CoinGecko's lists. Every answer is a full sentence with the figure, the pool, the chain, the time and the source. A pool that can't be found is refused with the reason, never guessed, by Argus (the execution layer for AI trading agents)."
+description: "Liquidity depth for a trade, asked as a plain-English question or as fields. For a DEX pool (by address or name, such as WETH/USDC 0.05% Uniswap v3) on Ethereum, Base or Arbitrum it reads the pool on-chain at a pinned block: total value priced with Chainlink's on-chain USD feeds and confirmed on a second RPC, and, for a stated trade size (50 ETH, $250,000 of USDC into ETH), a real quote from the DEX's own quoter contract (Uniswap v3, PancakeSwap v3, Aerodrome Slipstream) or pool math (Uniswap v2, Aerodrome) with the amount out, average price, price before and after, price impact and fee; with no size, the effective bid, ask and spread for $10,000 and the price impact of $10,000 and $100,000 trades. For an exchange pair such as BTC-USDT on Binance, Coinbase, Kraken, OKX, Bybit, Bitstamp or KuCoin it reads the exchange's public order book: best bid and ask, spread, depth within 1% of the mid, and the average fill and slippage for a stated size; an exchange that can't be reached is reported, never swapped for another. Pools on Solana, Avalanche, BNB Chain, Polygon and OP Mainnet get total value from the DexScreener pool index. Every answer is a full sentence with the figures, units, venue, time and source, by Argus (the execution layer for AI trading agents)."
 base_url: https://tradeargusio.xyz
 auth:
   type: none
@@ -28,10 +28,16 @@ input_schema:
   properties:
     pool:
       type: string
-      description: "Pool address (0x... on EVM chains, base58 on Solana), or its name: the token pair plus the DEX and fee tier if stated, such as WETH/USDC 0.05% Uniswap v3"
+      description: "Pool address (0x... on EVM chains, base58 on Solana), its name (the token pair plus the DEX and fee tier if stated, such as WETH/USDC 0.05% Uniswap v3), or an exchange pair such as BTC-USDT"
     chain:
       type: string
-      description: "Chain of the pool: ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism"
+      description: "Chain of the pool (ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism), or the exchange for an order book (binance, coinbase, kraken, okx, bybit, bitstamp or kucoin)"
+    amount:
+      type: string
+      description: "Trade size as stated, such as 50 ETH or $250,000"
+    side:
+      type: string
+      description: "sell or buy"
     question:
       type: string
       description: "The complete question in plain words, copied word for word. At most 6000 characters."
@@ -39,6 +45,24 @@ output_schema:
   type: object
   properties:
     liquidity_usd: { type: number }
+    trade: { type: object }
+    trades: { type: array }
+    impacts: { type: array }
+    price_unit: { type: string }
+    price_before: { type: number }
+    effective_bid_10k: { type: number }
+    effective_ask_10k: { type: number }
+    spread_bps_10k: { type: number }
+    fee_pct: { type: number }
+    venue: { type: string }
+    pair: { type: string }
+    best_bid: { type: number }
+    best_ask: { type: number }
+    mid: { type: number }
+    spread_bps: { type: number }
+    bid_depth_1pct: { type: number }
+    ask_depth_1pct: { type: number }
+    fills: { type: array }
     pool: { type: string }
     pool_query: { type: string }
     chain: { type: string }
@@ -55,7 +79,7 @@ endpoints:
   - path: /pool-depth
     external_path: /telegraph/miner/pool-depth
     method: GET
-    description: "Total liquidity (reserves) in US dollars of one DEX pool, read on-chain on Ethereum, Base and Arbitrum and from the DexScreener pool index on other chains, answered as a full sentence with the figure, pool, chain, time and source."
+    description: "Liquidity depth for a trade: a DEX pool's total value plus an on-chain quote for the stated size (amount out, average price, price impact, fee) or the impact of $10,000 and $100,000 trades, or an exchange's public order book (best bid and ask, spread, depth within 1%, fill for a size), answered as a full sentence with the figures, venue, time and source."
     intents: [LIQUIDITY_DEPTH_VERIFY_GENERAL]
     params:
       query:
@@ -63,12 +87,20 @@ endpoints:
           - name: pool
             type: string
             intents: ["*"]
-            description: "Pool address, or its name: the token pair plus the DEX and fee tier if stated, such as WETH/USDC 0.05% Uniswap v3 or SOL/USDC Raydium"
+            description: "Pool address, its name (the token pair plus the DEX and fee tier if stated, such as WETH/USDC 0.05% Uniswap v3), or an exchange pair such as BTC-USDT"
           - name: chain
             type: string
             intents: ["*"]
-            description: "Chain of the pool: ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism"
+            description: "Chain of the pool (ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism), or the exchange for an order book (binance, coinbase, kraken, okx, bybit, bitstamp or kucoin)"
         optional:
+          - name: amount
+            type: string
+            intents: ["*"]
+            description: "Trade size as stated, such as 50 ETH or $250,000"
+          - name: side
+            type: string
+            intents: ["*"]
+            description: "sell or buy"
           - name: question
             type: string
             intents: ["*"]
@@ -79,10 +111,16 @@ intent_mapping:
     input:
       pool:
         from: pool
-        how: "The pool's address if given, otherwise its name: the token pair, plus the DEX, version and fee tier if stated."
+        how: "The pool's address if given, otherwise its name: the token pair, plus the DEX, version and fee tier if stated. For an exchange order book, the pair such as BTC-USDT."
       chain:
         from: chain
-        how: "Lowercase chain name: ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism."
+        how: "Lowercase chain name (ethereum, base, arbitrum, solana, avalanche, bsc, polygon or optimism), or the exchange name for an order book (binance, coinbase, kraken, okx, bybit, bitstamp or kucoin)."
+      amount:
+        from: amount
+        how: "The trade size exactly as stated, with its unit, such as 50 ETH or $250,000. Leave out if no size is stated."
+      side:
+        from: side
+        how: "sell or buy, if the question says. Leave out otherwise."
       question:
         from: question
     output:

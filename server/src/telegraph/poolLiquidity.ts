@@ -533,8 +533,23 @@ export interface LiquidityAnswer {
   other_matches?: { pool: Address; dex: string; fee_bps: number | null; liquidity_usd: number }[];
 }
 
+/** Pools read at one pinned block, deepest first. */
+export interface PoolsRead {
+  chain: ChainSettings;
+  block: bigint;
+  primary: ChainRpc;
+  second: ChainRpc | null;
+  named: NamedPool | null;
+  measured: MeasuredPool[];
+}
+export interface MeasuredPool {
+  shape: PoolShape;
+  priced: { ok: true; tokens: PricedToken[]; derived: boolean; staleVolatileFeed: boolean };
+  total: number;
+}
+
 /** `final` marks a refusal that must stand (the chain gave conflicting data), so no other source is tried. */
-type Result = { status: number; body: LiquidityAnswer | IndexedAnswer | { error: string }; final?: true };
+export type Result = { status: number; body: LiquidityAnswer | IndexedAnswer | { error: string }; final?: true };
 
 /** Fee in basis points -> "0.05%". */
 const pct = (bps: number | null) => (bps === null ? '' : ` ${Number((bps / 100).toPrecision(4))}%`);
@@ -590,7 +605,11 @@ export class PoolLiquidityMiner {
     return { status: onChain.status, body: { error: `${(onChain.body as { error: string }).error}. The pool index could not answer either: ${r.error}` } };
   }
 
-  private async measure(chainKey: ChainSettings['key'], pool: string): Promise<Result> {
+  /**
+   * Finds and reads the pool (or every pool a name matches) at one pinned block, deepest first. Used by `measure`
+   * and by the trade quotes of the plain-English pool depth miner.
+   */
+  async readPools(chainKey: ChainSettings['key'], pool: string): Promise<PoolsRead | Result> {
     const chain = CHAINS[chainKey];
     const rpcs = this.rpcsFor(chainKey);
     // Pin one block both RPCs have: a little behind the slower one's head.
@@ -620,7 +639,7 @@ export class PoolLiquidityMiner {
     }
 
     const nowSec = Math.floor(this.now() / 1000);
-    const measured: { shape: PoolShape; priced: Extract<Awaited<ReturnType<typeof priceTokens>>, { ok: true }>; total: number }[] = [];
+    const measured: MeasuredPool[] = [];
     let lastProblem: Result | null = null;
     const results = await Promise.all(
       addresses.map(async (addr): Promise<(typeof measured)[number] | Result> => {
@@ -641,6 +660,18 @@ export class PoolLiquidityMiner {
     }
     if (!measured.length) return lastProblem ?? { status: 503, body: { error: 'No pool could be read' } };
     measured.sort((x, y) => y.total - x.total);
+    return { chain, block, primary, second, named, measured };
+  }
+
+  private async measure(chainKey: ChainSettings['key'], pool: string): Promise<Result> {
+    const read = await this.readPools(chainKey, pool);
+    if (!('measured' in read)) return read;
+    return this.answerFrom(read, pool);
+  }
+
+  /** The answer for pools already read: the deepest one, its balances confirmed on a second RPC at the same block. */
+  async answerFrom(read: PoolsRead, pool: string): Promise<Result> {
+    const { chain, block, second, named, measured } = read;
     const best = measured[0]!;
 
     // Confirm the balances on a second, independent RPC at the same block.

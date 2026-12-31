@@ -57,7 +57,7 @@ async function main() {
     x402Sales = new X402SalesLedger(db, scoped(config.env, 'x402-sales'), logger.child({ mod: 'x402-sales' }));
     await x402Sales.init();
   }
-  const app = await buildApp(config, { exchange, manager, store, accounts, apiKeys, idempotency, webhooks, telegraphLedger, minerStats, liquidityMinerStats, x402Sales });
+  const app = await buildApp(config, { db, exchange, manager, store, accounts, apiKeys, idempotency, webhooks, telegraphLedger, minerStats, liquidityMinerStats, x402Sales });
 
   if (!config.liveConfigured) app.log.warn(config.liveNotConfiguredReason);
 

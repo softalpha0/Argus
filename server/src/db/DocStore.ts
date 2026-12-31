@@ -154,15 +154,49 @@ export class PgDocStore implements DocStore {
   }
 }
 
-/** Postgres when DATABASE_URL is set, otherwise files under DATA_DIR. */
-export async function openDocStore(opts: { databaseUrl: string | null; dataDir: string }, logger: Logger): Promise<DocStore> {
+/** Why the store is running on files although DATABASE_URL is set (Postgres was unreachable at start-up), or null. */
+export function limitedReason(store: DocStore): string | null {
+  return (store as { limited?: string }).limited ?? null;
+}
+
+/**
+ * Postgres when DATABASE_URL is set, otherwise files under DATA_DIR. When Postgres can't be reached at start-up
+ * (three tries, a few seconds apart), Argus starts anyway in limited mode on files under DATA_DIR, logs it and
+ * reports it on /healthz, so the miners and the paper app stay up; records written then stay in those files.
+ */
+export async function openDocStore(
+  opts: { databaseUrl: string | null; dataDir: string },
+  logger: Logger,
+  deps: { makePg?: (url: string) => PgDocStore | Promise<PgDocStore>; tries?: number; waitMs?: number } = {},
+): Promise<DocStore> {
   if (!opts.databaseUrl) {
     logger.info({ dir: opts.dataDir }, 'storing data in files');
     return new FileDocStore(opts.dataDir);
   }
-  const { default: pgLib } = await import('pg');
-  const store = new PgDocStore(new pgLib.Pool({ connectionString: opts.databaseUrl, max: 5 }));
-  await store.init();
-  logger.info('storing data in Postgres');
-  return store;
+  const makePg =
+    deps.makePg ??
+    (async (url: string) => {
+      const { default: pgLib } = await import('pg');
+      return new PgDocStore(new pgLib.Pool({ connectionString: url, max: 5, connectionTimeoutMillis: 10_000 }));
+    });
+  const tries = deps.tries ?? 3;
+  let lastErr = '';
+  for (let i = 1; i <= tries; i++) {
+    const store = await makePg(opts.databaseUrl);
+    try {
+      await store.init();
+      logger.info('storing data in Postgres');
+      return store;
+    } catch (err) {
+      // The message can name the host, never the password: pg doesn't put the connection string in its errors.
+      lastErr = (err as Error).message.replace(/postgres(?:ql)?:\/\/[^\s]+/gi, '[database url]');
+      logger.warn({ attempt: i, err: lastErr }, 'Postgres not reachable');
+      await store.close().catch(() => {});
+      if (i < tries) await new Promise((r) => setTimeout(r, (deps.waitMs ?? 3000) * i));
+    }
+  }
+  const files = new FileDocStore(opts.dataDir) as FileDocStore & { limited?: string };
+  files.limited = `Postgres was unreachable at start-up (${lastErr}); running on files under DATA_DIR until the next restart`;
+  logger.error({ err: lastErr, dir: opts.dataDir }, 'LIMITED MODE: Postgres unreachable at start-up; storing data in files');
+  return files;
 }
